@@ -1,0 +1,116 @@
+import asyncio
+from telethon import utils
+from managers.keywords import parse_count_arg
+from managers import process_manager
+from utils import localization as i18n
+from utils.ui import send_notification
+from .exclusions import handle_toggle_exclude
+from .tasks import handle_delete_messages, handle_delete_my_messages, handle_delete_range
+
+range_starts = {}
+
+def forget(key):
+	entry = range_starts.pop(key, None)
+	if entry:
+		entry[1].cancel()
+
+def remember(key, edge):
+	forget(key)
+	loop = asyncio.get_running_loop()
+	range_starts[key] = edge, loop.call_later(900, range_starts.pop, key, None)
+
+def external_reply(event):
+	header = getattr(event.message, 'reply_to', None)
+	peer = getattr(header, 'reply_to_peer_id', None)
+	if peer is None:
+		return False
+	try:
+		return utils.get_peer_id(peer) != event.chat_id
+	except (TypeError, ValueError):
+		return True
+
+async def _delete_cmd_msg(event):
+	try:
+		await event.delete()
+	except Exception:
+		pass
+
+async def _start_delete_task(db_user_id, chat_id, coro):
+	return await process_manager.start(db_user_id, chat_id, 'delete', coro)
+
+async def process_delete_command(event, db_user_id, cmds_dict, is_outgoing):
+	if not is_outgoing:
+		return False
+
+	text = event.message.message or ""
+	clean_text = text.strip().lower()
+	if not clean_text:
+		return False
+
+	cmds_dict = cmds_dict or {}
+	delete_kw = (cmds_dict.get('delete_keyword') or 'delete').strip().lower()
+	range_start_kw = (cmds_dict.get('delete_start_keyword') or 'delstart').strip().lower()
+	range_end_kw = (cmds_dict.get('delete_end_keyword') or 'delend').strip().lower()
+	delete_me_kw = (cmds_dict.get('delete_me_keyword') or 'delme').strip().lower()
+	exclude_kw = (cmds_dict.get('delete_exclude_keyword') or 'delexclude').strip().lower()
+
+	commands = (delete_kw, range_start_kw, range_end_kw, delete_me_kw, exclude_kw)
+	if clean_text in commands or any(parse_count_arg(clean_text, kw) for kw in (delete_kw, delete_me_kw)):
+		if external_reply(event):
+			await send_notification(db_user_id, 'يجب الرد على رسالة من نفس المحادثة.')
+			return True
+
+	if exclude_kw and clean_text == exclude_kw and event.message.reply_to_msg_id:
+		await _delete_cmd_msg(event)
+		await handle_toggle_exclude(event, db_user_id, event.message.reply_to_msg_id)
+		return True
+
+	if range_start_kw and clean_text == range_start_kw:
+		edge_id = event.message.reply_to_msg_id or event.message.id
+		remember((db_user_id, event.chat_id), edge_id)
+		await _delete_cmd_msg(event)
+		return True
+
+	if range_end_kw and clean_text == range_end_kw:
+		edge_id = event.message.reply_to_msg_id or event.message.id
+		key = (db_user_id, event.chat_id)
+		entry = range_starts.get(key)
+		if not entry or entry[1].when() <= asyncio.get_running_loop().time():
+			forget(key)
+			await send_notification(db_user_id, i18n.get_msg('delete.range_no_start'))
+			return True
+		low, high = sorted((entry[0], edge_id))
+		work = handle_delete_range(event, db_user_id, low, high, cmd_msg_id=event.message.id)
+		if await _start_delete_task(db_user_id, event.chat_id, work):
+			forget(key)
+		return True
+
+	delme_count = parse_count_arg(clean_text, delete_me_kw)
+	if (delete_me_kw and clean_text == delete_me_kw) or delme_count is not None:
+		await _start_delete_task(
+			db_user_id,
+			event.chat_id,
+			handle_delete_my_messages(event, db_user_id, count=delme_count, cmd_msg_id=event.message.id),
+		)
+		return True
+
+	if delete_kw and clean_text == delete_kw and event.message.reply_to_msg_id:
+		reply_id = event.message.reply_to_msg_id
+		msg_id = event.message.id
+		await _start_delete_task(
+			db_user_id,
+			event.chat_id,
+			handle_delete_range(event, db_user_id, reply_id, msg_id, cmd_msg_id=msg_id),
+		)
+		return True
+
+	del_count = parse_count_arg(clean_text, delete_kw)
+	if (delete_kw and clean_text == delete_kw) or del_count is not None:
+		await _start_delete_task(
+			db_user_id,
+			event.chat_id,
+			handle_delete_messages(event, db_user_id, count=del_count, cmd_msg_id=event.message.id),
+		)
+		return True
+
+	return False

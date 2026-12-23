@@ -1,0 +1,108 @@
+from datetime import datetime, timezone
+import asyncio
+from types import SimpleNamespace as Record
+from unittest.mock import AsyncMock, Mock, patch
+from telethon import types, Button, errors
+from database import models, db
+from handlers.user import block_transfer as transfers
+from handlers.user.report import flow
+from managers import session_manager as sessions, client_events
+from utils import ui
+from tests.support import Case
+
+def notice(title='⚠️ تم نقل قناة: تجربة إليك.', label='رفض نقل القناة', size=46):
+	button = Button.inline(label, b'x' * size)
+	url = types.MessageEntityTextUrl(0, 1, 'https://t.me/TelegramTipsAR/45')
+	return Record(date=datetime.now(timezone.utc), chat_id=777000, sender_id=777000, out=False, fwd_from=None, message=title + '\nنقل',
+		get_entities_text=lambda: [(url, 'نقل')], id=10, reply_markup=types.ReplyInlineMarkup([types.KeyboardButtonRow([button])]))
+
+class Events(Case):
+	async def test_templates(self):
+		for title, label in [('⚠️ تم نقل مجموعة: تجربة إليك.', 'رفض نقل المجموعة'),
+			('⚠️ Channel Transferred to You: A', 'Reject Channel Transfer'),
+			('⚠️ Group Transferred to You: A', 'Reject Group Transfer')]:
+			self.assertTrue(transfers.classify(notice(title, label)))
+		for msg in [notice(label='إنهاء الجلسة'), notice(size=59), notice(label='رفض نقل المجموعة'),
+			notice(title='⚠️ تم رفض نقل قناة: تجربة'), notice(title='تم نقل قناة: تجربة إليك.')]:
+			self.assertIsNone(transfers.classify(msg))
+		msg = notice()
+		msg.fwd_from = True
+		self.assertFalse(transfers.original(msg))
+
+	async def test_rejection(self):
+		await models.update_settings(2, block_transfer=1)
+		client = AsyncMock()
+		msg = notice()
+		after = notice()
+		after.date = msg.date
+		after.reply_markup = None
+		after.message += '\n❌ تم رفض النقل'
+		client.get_messages.side_effect = [after]
+		event = Record(message=msg, client=client, get_input_chat=AsyncMock(return_value=types.InputPeerSelf()))
+		with patch.object(transfers, 'send_notification', AsyncMock()) as notify:
+			await transfers.check_block_transfer(event, 2)
+			await transfers.check_block_transfer(event, 2)
+			notify.assert_not_awaited()
+		client.assert_awaited_once()
+
+	async def test_logout(self):
+		await models.save_session(2, 'demo')
+		with patch.object(sessions, 'make_client', return_value=AsyncMock(side_effect=TimeoutError)):
+			self.assertFalse(await sessions.logout_client(2))
+		self.assertTrue(await db.fetchone('SELECT 1 FROM sessions WHERE logout_pending=1'))
+		with patch.object(sessions, 'make_client', return_value=AsyncMock(side_effect=errors.AuthKeyUnregisteredError(None))):
+			self.assertTrue(await sessions.logout_client(2))
+		self.assertFalse(await db.fetchone('SELECT 1 FROM sessions'))
+
+	async def test_reconnect(self):
+		await models.save_session(2, 'demo')
+		first = AsyncMock()
+		first.connect.side_effect = OSError
+		second = AsyncMock()
+		second.add_event_handler = Mock()
+		second._telyx_bound = False
+		second.disconnected = asyncio.get_running_loop().create_future()
+		second.disconnected.set_result(None)
+		async def pause(delay):
+			if second.add_event_handler.called:
+				await models.update_settings(2, is_active=0)
+		with patch.object(sessions, 'make_client', side_effect=[first, second]), patch.object(asyncio, 'sleep', pause):
+			await sessions.watch(2)
+		client_events.register_user_client_handlers(second, 2)
+		second.add_event_handler.assert_called_once()
+		self.assertFalse(sessions.clients)
+		self.assertEqual(await models.get_session(2), 'demo')
+
+	async def test_report(self):
+		event = Record(sender_id=2, data=b'report_123456789012_skip', answer=AsyncMock())
+		ui.set_state(2, 'report_comment', {'token':'other'})
+		await flow.choose(event, None)
+		event.answer.assert_awaited_once()
+		self.assertEqual(ui.get_state(2), 'report_comment')
+		client = AsyncMock(side_effect=[types.ReportResultReported(), TimeoutError, errors.ChatAdminRequiredError(None)])
+		client.get_input_entity.return_value = types.InputPeerChannel(22, 42)
+		with patch.object(sessions, 'get_client', AsyncMock(return_value=client)), patch.object(flow, 'screen', AsyncMock()) as screen:
+			for expected in ('تم قبول البلاغ', 'تعذّر تأكيد نتيجة البلاغ', 'رفض الخادم الطلب'):
+				await flow.request(event, None, {'peer':'test', 'id':1})
+				self.assertEqual(screen.await_args.args[2], expected)
+			self.assertEqual(client.await_count, 3)
+
+	async def test_forwarded(self):
+		await models.add_muted_user(2, 4, 'test', 9, 'sender')
+		event = Record(chat_id=4, sender_id=9, out=False, delete=AsyncMock(), message=Record(fwd_from=True))
+		await client_events._handle_message(event, 2)
+		event.delete.assert_awaited_once()
+
+	async def test_unresolved(self):
+		await models.update_settings(2, block_transfer=1)
+		client = AsyncMock()
+		msg = notice()
+		client.iter_dialogs = Mock(return_value=AsyncMock())
+		client.get_messages.return_value = msg
+		event = Record(message=msg, client=client, get_input_chat=AsyncMock(return_value=types.InputPeerSelf()))
+		with patch.object(transfers, 'send_notification', AsyncMock()) as notify:
+			for number in (12, 10, 12):
+				msg.id = number
+				await transfers.check_block_transfer(event, 2)
+			self.assertEqual(notify.await_count, 2)
+			self.assertEqual(client.await_count, 2)

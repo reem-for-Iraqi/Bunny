@@ -1,0 +1,178 @@
+import asyncio
+from types import SimpleNamespace as Record
+from unittest.mock import AsyncMock, Mock, call, patch
+from telethon import errors, types
+from database import db, models, exclusions
+from handlers.user import stop_cmd
+from handlers.user.delete import checks, engine, tasks
+from handlers.user.delete import exclusions as toggles
+from handlers.user.delete.progress import Progress
+from managers import process_manager as manager
+from tests.support import Case
+from tests.test_operations import History
+
+class Deletion(Case):
+	async def asyncSetUp(self):
+		await super().asyncSetUp()
+		self.client = History(110, (105, 106, 107))
+		self.event = Record(chat_id=10, client=self.client, delete=AsyncMock())
+		self.notice = AsyncMock()
+		for module in (toggles, engine, tasks, manager, stop_cmd):
+			self.enterContext(patch.object(module, 'send_notification', self.notice))
+
+	async def test_album_retry(self):
+		read = self.client.get_messages
+		self.client.get_messages = AsyncMock(side_effect=[TimeoutError, await read(10,106), OSError, list(self.client.data.values())])
+		with patch.object(asyncio,'sleep',AsyncMock()) as sleep:
+			await toggles.handle_toggle_exclude(self.event, 1, 106)
+		self.assertEqual(sleep.await_args_list, [call(.2), call(.2)])
+		async with exclusions.shared(10) as entry:
+			self.assertEqual(entry[2], {71})
+			self.assertEqual(entry[1], {105,106,107})
+
+	async def test_no_partial(self):
+		await models.toggle_excluded_messages(10, [6])
+		for failure, attempts in [(TimeoutError,4), (ValueError,1), (None,1)]:
+			self.client.get_messages = AsyncMock(side_effect=failure, return_value=None)
+			with patch.object(asyncio, 'sleep', AsyncMock()):
+				await toggles.handle_toggle_exclude(self.event, 2, 6)
+			self.assertEqual(self.client.get_messages.await_count, attempts)
+			self.assertEqual(self.notice.await_args.args[1], checks.album_error)
+		async with exclusions.shared(10) as entry:
+			self.assertEqual(entry[1], {6})
+
+	async def test_album_incomplete(self):
+		self.client.get_messages = AsyncMock(side_effect=[self.client.data[106], []])
+		await toggles.handle_toggle_exclude(self.event, 1, 106)
+		self.assertFalse(await db.fetchall('SELECT * FROM excluded_messages'))
+
+	async def test_cancel_after_commit(self):
+		done, release = asyncio.Event(), asyncio.Event()
+		run = db.run
+		async def slow(func):
+			result = await run(func)
+			done.set()
+			await release.wait()
+			return result
+		async with exclusions.shared(10) as entry:
+			with patch.object(db, 'run', slow):
+				change = asyncio.create_task(exclusions.toggle(10, [106], 71))
+				await done.wait()
+				change.cancel()
+				work = asyncio.create_task(engine.send_batch(self.client, types.User(10), 10, [(71,[107]), (None,[80])], entry, Progress('chat',10), False))
+				await asyncio.sleep(0)
+				self.assertFalse(work.done())
+				async with asyncio.timeout(1):
+					async with exclusions.lock(11):
+						self.assertFalse(self.client.sent)
+				release.set()
+				with self.assertRaises(asyncio.CancelledError):
+					await change
+				await work
+			self.assertEqual(self.client.sent, [[80]])
+
+	async def test_write_error(self):
+		await models.toggle_excluded_messages(10, [1])
+		async with exclusions.shared(10) as entry:
+			with patch.object(exclusions, 'change', side_effect=ValueError):
+				await toggles.handle_toggle_exclude(self.event, 2, 1)
+			self.assertEqual(entry[1], {1})
+			self.assertIn('تعذّر حفظ', self.notice.await_args.args[1])
+
+	async def test_entity_backoff(self):
+		self.client.get_entity = AsyncMock(side_effect=TimeoutError)
+		with patch.object(asyncio, 'sleep', AsyncMock()) as sleep:
+			await tasks.handle_delete_messages(self.event, 2, cmd_msg_id=120)
+		self.assertEqual(sleep.await_args_list, [call(.2), call(.5), call(1)])
+		self.notice.assert_awaited_once_with(2, checks.permission_error)
+		self.event.delete.assert_not_awaited()
+
+	async def test_denied(self):
+		self.client.get_permissions = AsyncMock(return_value=Record(is_creator=False,delete_messages=False))
+		self.assertFalse(await checks.has_delete_permission(self.client,object.__new__(types.Chat),10))
+		self.client.get_permissions.assert_awaited_once()
+
+	async def test_retry_filter(self):
+		self.client.delete_messages = AsyncMock(side_effect=[errors.FloodWaitError(None, capture=2), None])
+		async def pause(seconds):
+			self.assertGreaterEqual(seconds, 2)
+			await models.toggle_excluded_messages(10, [7])
+		progress = Progress('x',10)
+		async with exclusions.shared(10) as entry, asyncio.timeout(2):
+			with patch.object(asyncio, 'sleep', pause):
+				await engine.send_batch(self.client, types.User(10),10,[(None,[7]),(None,[5])],entry,progress,False)
+		self.assertEqual(self.client.delete_messages.await_args_list, [call(10,[7,5]),call(10,[5])])
+		self.assertEqual(progress.unknown, 1)
+
+	async def test_partial_and_denied(self):
+		self.client.get_entity = AsyncMock(return_value=types.Chat(10,'Test',types.ChatPhotoEmpty(),2,None,1))
+		self.client.get_permissions = AsyncMock(side_effect=[Record(is_creator=True), errors.ChatAdminRequiredError(None)])
+		self.client.delete_messages = AsyncMock(side_effect=TimeoutError)
+		await tasks.handle_delete_messages(self.event,2)
+		self.client.delete_messages.assert_awaited_once()
+		self.assertIn('50 رسالة', self.notice.await_args.args[1])
+		self.assertIn('الصلاحية', self.notice.await_args.args[1])
+
+	async def test_cancel_inflight(self):
+		sent = asyncio.Event()
+		self.client.add_event_handler = Mock()
+		self.client.remove_event_handler = Mock()
+		async def submit(chat, ids):
+			update = self.client.add_event_handler.call_args.args[0]
+			await update(Record(chat_id=10, deleted_ids=[105,106,107,107,109]))
+			sent.set()
+			await asyncio.Event().wait()
+		self.client.delete_messages = submit
+		await models.toggle_excluded_messages(10, [109])
+		await manager.start(2,10,'delete',tasks.handle_delete_messages(self.event,2))
+		await asyncio.wait_for(sent.wait(), 2)
+		await stop_cmd.process_stop_command(self.event,2,'stop','stop')
+		self.notice.assert_awaited_once()
+		text = self.notice.await_args.args[1]
+		self.assertIn('حذف 3 رسالة', text)
+		self.assertIn('46 رسالة', text)
+		self.client.remove_event_handler.assert_called_once()
+
+	async def test_cancel_between(self):
+		sent = asyncio.Event()
+		self.client.after_first = AsyncMock(side_effect=sent.set)
+		with patch.object(engine.config,'DELETE_BATCH_DELAY',60):
+			await manager.start(2,10,'delete',tasks.handle_delete_messages(self.event,2))
+			await asyncio.wait_for(sent.wait(), 2)
+			await manager.stop(2)
+		self.notice.assert_awaited_once()
+		self.assertIn('تأكيد حذف 50', self.notice.await_args.args[1])
+
+	async def test_delayed_confirmation(self):
+		progress = Progress('Test', 10)
+		progress.begin([12,11,10])
+		progress.begin([8,7])
+		await progress.update(Record(chat_id=10, deleted_ids=[11,10,8,11,5]))
+		self.assertEqual((progress.deleted,progress.unknown), (3,2))
+
+	async def test_real_client_listener_cleanup(self):
+		from telethon import TelegramClient, events
+		from telethon.sessions import StringSession
+		client = TelegramClient(StringSession(), 1, 'test')
+		progress = Progress('test',-1000000000012)
+		progress.attach(client, object.__new__(types.Channel))
+		progress.begin([91,92,93])
+		update = events.MessageDeleted.build(types.UpdateDeleteChannelMessages(12,[91,91,92],0,2))
+		await progress.update(update)
+		await progress.update(events.MessageDeleted.build(types.UpdateDeleteChannelMessages(11,[93],0,1)))
+		self.assertEqual((progress.deleted,progress.unknown),(2,1))
+		progress.detach(client)
+		self.assertFalse(client.list_event_handlers())
+
+	async def test_stop_during_permission_wait(self):
+		wait = asyncio.Event()
+		async def blocked(chat):
+			wait.set()
+			raise errors.FloodWaitError(None, capture=60)
+		self.client.get_entity = blocked
+		await manager.start(2,10,'delete',tasks.handle_delete_messages(self.event,2,cmd_msg_id=120))
+		await asyncio.wait_for(wait.wait(), 1)
+		await asyncio.wait_for(manager.stop(2,10),1)
+		self.assertFalse(self.client.sent)
+		self.event.delete.assert_not_awaited()
+		self.notice.assert_awaited_once()

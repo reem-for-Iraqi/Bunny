@@ -1,0 +1,65 @@
+# Telyx 1.6 · Operations
+
+[العربية](operations-ar.md) · [Project](../README.md)
+
+## Review before enabling
+
+Transfer protection watches new messages from 777000. A matching notification triggers one rejection attempt. If its button remains unchanged, the fallback can permanently delete a channel or supergroup for everyone. It checks the current owner, a matching pair of admin events near the notification, the notification again and the setting. A known count above five blocks deletion. **After two consecutive unavailable counts, deletion can proceed even if the actual count exceeds five.** Membership can change between checks. Turn the feature off before an intentional transfer. Use only disposable chats for live tests.
+
+The service allows five simultaneous operations per user, one per chat. The minimum send interval is 100 ms. Continuous lists repeat until stopped. Changing reply mode applies to new operations. Shared deletion exclusions are scoped to the chat. Range starts expire after 15 minutes. An unqualified delete can target the entire history. Test moderation only in a chat you control.
+
+## New installation
+
+Use Docker Engine with Compose v2, a private Linux host and the repository root. Keep credentials, user data and recovery copies outside Git. Create the local configuration once.
+
+~~~sh
+umask 077
+cp .env.example .env
+~~~
+
+Edit .env locally. API_ID and OWNER_ID are positive decimal IDs. API_HASH belongs to the Telegram application, BOT_TOKEN to the bot, and ADMIN_USERNAME_TO_CONNECT is the support username. Do not post these values. Leave the Compose key path unchanged.
+
+Build locally before the first registry release. Use the same shell for the following commands.
+
+~~~sh
+export TELYX_IMAGE=telyx:local
+docker build --pull -t "$TELYX_IMAGE" .
+docker compose config -q
+docker compose run --rm bot python /app/prepare.py --init-key
+docker compose run --rm bot python /app/prepare.py
+docker compose up -d
+docker compose logs --tail 40 bot
+~~~
+
+Use --init-key only on a new, empty installation. The runtime uses UID 10001, a read-only root filesystem and separate named volumes for /state and /keys. No public ports are needed. Do not use docker compose down -v on a real installation. Keep the Compose project name stable.
+
+To link a new approved account, the account holder uses a trusted terminal and python login.py with authorized access to their own environment. Never share server credentials or submit codes to the bot. Stop the service during local maintenance. In the container the equivalent command is docker compose run --rm bot python /app/login.py. Start it again with docker compose up -d.
+
+## Existing data and updates
+
+Stop the old service. Keep a verified independent backup of the original database including SQLite sidecars, media, bot session, logs, configuration and encryption key. Restore copies into the volumes before first startup. Preserve relative paths and make them writable by UID 10001. Keep a separate protected copy of the key.
+
+| Source | Container |
+|---|---|
+| database/account_manager.db and sidecars | /state/database/ |
+| data/media/ | /state/data/media/ |
+| bot_session.session and sidecars | /state/ |
+| logs/ | /state/logs/ |
+| Existing TELYX_KEY_FILE | /keys/session.key |
+
+Run prepare.py without --init-key and verify existing user records before starting. A missing database can produce an empty installation. Do not run two instances with the same sessions. Valid encrypted sessions retain their format. Processes in memory do not resume after a restart.
+
+Once main is published, authenticate Docker to ghcr.io on the host with package read access. Remove the local TELYX_IMAGE override. Pin a known commit tag in .env for reproducible upgrades or follow main. Back up before updating.
+
+~~~sh
+unset TELYX_IMAGE
+docker compose pull
+docker compose up -d
+docker compose logs --tail 40 bot
+~~~
+
+For rollback, stop the service and restore the prior image tag with its matching backup and key. Keep image and data backups independent. If startup fails, check volume ownership and the original key before retrying. Never regenerate a key for an existing encrypted database.
+
+## Verification
+
+Run the checks in the project README with Python 3.12. The stress test simulates traffic. CI builds the Linux image, checks non-root execution, loads a simulated encrypted session across disposable containers and scans the image. No test contacts Telegram. Publishing is restricted to main after both jobs succeed. A successful build does not deploy a server. View runs under Actions → Telyx.

@@ -1,0 +1,159 @@
+from telethon import events, Button
+from utils import localization as i18n
+from utils.ui import send_or_edit, set_state, get_state, get_back_button
+from database import models
+import config
+import json
+
+from managers import process_manager
+from managers import list_notices
+from handlers.user.mute_incoming import clear_queues
+from handlers.user.list_editor import create_list_start, create_list_process, save_list
+
+def can_edit(row, user_id):
+	return bool(row and row['user_id'] == user_id and (not row['is_ready'] or user_id == config.OWNER_ID))
+
+async def lists_dashboard(event, client):
+	user_id = event.sender_id
+	set_state(user_id, None)
+	
+	settings = await models.get_settings(user_id)
+	active_list_name = None
+	if settings and settings['active_list_id']:
+		list_data = await models.get_list(settings['active_list_id'], user_id)
+		if list_data:
+			active_list_name = list_data['name']
+			
+	title_text = i18n.get_msg('lists.title')
+	if active_list_name:
+		title_text = i18n.get_msg('lists.title_active').replace('{list_name}', active_list_name)
+	
+	buttons = [
+		[Button.inline(i18n.get_msg('lists.choose_ready'), b'lists_ready')],
+		[Button.inline(i18n.get_msg('lists.custom_lists'), b'lists_custom')],
+		get_back_button(i18n.get_msg('lists.back'), b'main_menu')
+	]
+	await send_or_edit(event, client, title_text, buttons)
+
+async def view_ready_lists(event, client):
+	user_id = event.sender_id
+	set_state(user_id, None)
+	lists = await models.get_lists(user_id, include_ready=True)
+	
+	buttons = []
+	if user_id == config.OWNER_ID:
+		buttons.append([Button.inline(i18n.get_msg('lists.create_ready'), b'lists_create_ready')])
+
+	for l in lists:
+		if user_id == config.OWNER_ID:
+			buttons.append([Button.inline(l['name'], f"list_manage_{l['list_id']}".encode('utf-8'))])
+		else:
+			buttons.append([Button.inline(l['name'], f"list_select_{l['list_id']}".encode('utf-8'))])
+			
+	buttons.append(get_back_button(i18n.get_msg('settings.back'), b'user_lists'))
+	await send_or_edit(event, client, i18n.get_msg('lists.choose_ready'), buttons)
+
+async def view_custom_lists(event, client):
+	user_id = event.sender_id
+	set_state(user_id, None)
+	lists = await models.get_lists(user_id, include_ready=False)
+	
+	buttons = [[Button.inline(i18n.get_msg('lists.create'), b'lists_custom_create')]]
+	for l in lists:
+		buttons.append([Button.inline(l['name'], f"list_manage_{l['list_id']}".encode('utf-8'))])
+		
+	buttons.append(get_back_button(i18n.get_msg('settings.back'), b'user_lists'))
+	await send_or_edit(event, client, i18n.get_msg('lists.custom_lists'), buttons)
+
+async def manage_list(event, client):
+	user_id = event.sender_id
+	list_id = int(event.data.decode('utf-8').split('_')[2])
+	
+	list_data = await models.get_list(list_id, user_id)
+	if not can_edit(list_data, user_id): return
+	is_ready = list_data['is_ready'] if list_data else False
+	back_action = b'lists_ready' if is_ready else b'lists_custom'
+	
+	buttons = [
+		[Button.inline(i18n.get_msg('lists.set_active'), f"list_select_{list_id}".encode('utf-8'))],
+		[Button.inline(i18n.get_msg('lists.add_items', default='إضافة إلى القائمة'), f"list_append_{list_id}".encode('utf-8'))],
+		[Button.inline(i18n.get_msg('lists.delete'), f"list_delete_{list_id}".encode('utf-8'))],
+		get_back_button(i18n.get_msg('settings.back'), back_action)
+	]
+	await send_or_edit(event, client, i18n.get_msg('lists.title'), buttons)
+
+async def append_to_list_start(event, client):
+	user_id = event.sender_id
+	list_id = int(event.data.decode('utf-8').split('_')[2])
+	
+	list_data = await models.get_list(list_id, user_id)
+	if not can_edit(list_data, user_id): return
+	if not list_data: return
+	
+	try:
+		items = json.loads(list_data['content']) if list_data['content'] else []
+	except ValueError:
+		return
+		
+	is_ready = list_data['is_ready']
+	
+	data = {
+		'name': list_data['name'],
+		'items': items,
+		'is_ready': is_ready,
+		'is_append': True,
+		'list_id': list_id
+	}
+	set_state(user_id, 'list_ask_content', data)
+	
+	back_action = b'lists_ready' if is_ready else b'lists_custom'
+	msg = f"{i18n.get_msg('lists.ask_content')}\n\nعدد الرسائل الموجودة حالياً: {len(items)}"
+	
+	await send_or_edit(
+		event, client,
+		msg,
+		buttons=[get_back_button(i18n.get_msg('lists.cancel'), back_action)]
+	)
+
+async def select_list(event, client):
+	user_id = event.sender_id
+	list_id = int(event.data.decode().split('_')[2])
+	if not await models.get_list(list_id, user_id):
+		return await lists_dashboard(event, client)
+	settings = await models.get_settings(user_id)
+	if settings['active_list_id'] != list_id:
+		await models.update_settings(user_id, active_list_id=list_id)
+		if settings['active_list_id']:
+			await clear_queues(user_id, settings['active_list_id'])
+	await lists_dashboard(event, client)
+
+async def delete_list(event, client):
+	user_id = event.sender_id
+	list_id = int(event.data.decode().split('_')[2])
+	row = await models.get_list(list_id, user_id)
+	if not can_edit(row, user_id):
+		return
+	name, notify = await models.remove_list(list_id, user_id, with_name=True)
+	list_notices.start(name, notify)
+	await clear_queues(list_id=list_id)
+	for uid, tasks in list(process_manager.active_processes.items()):
+		for chat_id, task in list(tasks.items()):
+			if getattr(task, 'list_id', None) == list_id:
+				await process_manager.stop(uid, chat_id)
+	if row['is_ready']:
+		await view_ready_lists(event, client)
+	else:
+		await view_custom_lists(event, client)
+
+def register_lists_handlers(bot):
+	bot.add_event_handler(lambda e: lists_dashboard(e, bot), events.CallbackQuery(data=b'user_lists'))
+	bot.add_event_handler(lambda e: view_ready_lists(e, bot), events.CallbackQuery(data=b'lists_ready'))
+	bot.add_event_handler(lambda e: view_custom_lists(e, bot), events.CallbackQuery(data=b'lists_custom'))
+	bot.add_event_handler(lambda e: create_list_start(e, bot), events.CallbackQuery(pattern=b'lists_create_ready|lists_custom_create'))
+	bot.add_event_handler(lambda e: save_list(e, bot), events.CallbackQuery(data=b'list_save'))
+	bot.add_event_handler(lambda e: manage_list(e, bot), events.CallbackQuery(pattern=b'list_manage_.*'))
+	bot.add_event_handler(lambda e: append_to_list_start(e, bot), events.CallbackQuery(pattern=b'list_append_.*'))
+	bot.add_event_handler(lambda e: select_list(e, bot), events.CallbackQuery(pattern=b'list_select_.*'))
+	bot.add_event_handler(lambda e: delete_list(e, bot), events.CallbackQuery(pattern=b'list_delete_.*'))
+	bot.add_event_handler(lambda e: create_list_process(e, bot), events.NewMessage(func=lambda e: get_state(e.sender_id) and get_state(e.sender_id).startswith('list_ask_')))
+

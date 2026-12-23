@@ -1,0 +1,86 @@
+import asyncio
+import logging
+from contextlib import aclosing
+from telethon.errors import ChatAdminRequiredError, FloodWaitError
+import config
+from database import exclusions
+from utils.ui import send_notification
+from .checks import has_delete_permission, permission_error
+
+async def batches(messages, count):
+	batch = []
+	used = 0
+	size = 0
+	previous = None
+	async for msg in messages:
+		if previous is not None and msg.id >= previous:
+			continue
+		previous = msg.id
+		gid = getattr(msg, 'grouped_id', None)
+		if gid and batch and batch[-1][0] == gid:
+			batch[-1][1].append(msg.id)
+		else:
+			if count is not None and used >= count:
+				break
+			if size >= config.DELETE_BATCH_SIZE:
+				yield batch
+				batch = []
+				size = 0
+			batch.append((gid, [msg.id]))
+			used += 1
+		size += 1
+	if batch:
+		yield batch
+
+async def send_batch(client, chat, chat_id, batch, entry, progress, own):
+	for attempt in range(2):
+		if not await has_delete_permission(client, chat, chat_id, own):
+			progress.reason = permission_error
+			return False
+		async with exclusions.lock(chat_id):
+			_, ids, groups = entry
+			selected = [mid for gid, unit in batch if gid not in groups and ids.isdisjoint(unit) for mid in unit]
+		if not selected:
+			progress.excluded += len(batch)
+			return True
+		progress.begin(selected)
+		try:
+			await client.delete_messages(chat_id, selected)
+			return True
+		except ChatAdminRequiredError:
+			progress.discard(selected)
+			progress.reason = 'توقف الحذف لفقدان الصلاحية'
+			return False
+		except FloodWaitError as exc:
+			progress.discard(selected)
+			if attempt:
+				progress.reason = 'توقف الحذف بسبب حد الطلبات'
+				return False
+			await asyncio.sleep(exc.seconds + 1)
+		except Exception as exc:
+			logging.warning("Deletion not confirmed: %s", type(exc).__name__)
+			return True
+
+async def execute_delete_units(client, chat, chat_id, user_id, progress, messages, count, own):
+	progress.attach(client, chat)
+	try:
+		async with exclusions.shared(chat_id) as entry, aclosing(batches(messages, count)) as stream:
+			first = True
+			async for batch in stream:
+				if not first:
+					await asyncio.sleep(config.DELETE_BATCH_DELAY)
+				first = False
+				if not await send_batch(client, chat, chat_id, batch, entry, progress, own):
+					break
+	except Exception as exc:
+		logging.warning("Deletion stopped: %s", type(exc).__name__)
+		progress.reason = 'تعذّر إكمال الحذف'
+	finally:
+		progress.detach(client)
+	progress.sent = True
+	notice = asyncio.create_task(send_notification(user_id, progress.summary()))
+	try:
+		await asyncio.shield(notice)
+	except asyncio.CancelledError:
+		await notice
+		raise
