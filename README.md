@@ -1,5 +1,18 @@
 # Telyx 1.0.0
 
+## دليل المستخدم · User guides
+
+| اللغة · Language | الفهرس · Features | البداية · First steps | الأوامر · Commands |
+|---|---|---|---|
+| العربية | [دليل الاستخدام](docs/guide/ar/README.md) | [ابدأ من هنا](docs/guide/ar/intro.md) | [دليل الأوامر](docs/guide/ar/commands.md) |
+| English | [User guide](docs/guide/en/README.md) | [Get started](docs/guide/en/intro.md) | [Command reference](docs/guide/en/commands.md) |
+
+للتحميل والبحث دون إنترنت افتح ملف HTML في المتصفح. Download the HTML file and open it in a browser to search offline.
+
+[Telyx_Guide_AR.html](docs/guide/Telyx_Guide_AR.html) · [Telyx_Guide_EN.html](docs/guide/Telyx_Guide_EN.html)
+
+## التثبيت والتشغيل · Installation and operations
+
 [دليل التشغيل بالعربية](docs/operations-ar.md) · [English operations guide](docs/operations-en.md)
 
 خدمة لإدارة جلسات تيليجرام والقوائم والعمليات. راجع إعداد رفض نقل الملكية قبل التشغيل. يتيح هذا الإعداد حذف محادثة للجميع نهائيًا حتى عند تعذّر تحديد عدد الأعضاء مرتين.

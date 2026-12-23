@@ -1,0 +1,19 @@
+[Guide index](README.md) · [العربية](../ar/speed.md)
+
+# Set timing and order
+
+Choose how long to wait between messages and how to order the items.
+
+**Dashboard → Settings (إدارة الإعدادات)**
+
+1. Tap Sending interval (سرعة الإرسال) and enter a number in milliseconds. The default is 1,000 milliseconds, or one second.
+2. Enter `2000` for two seconds. The minimum is `100`. Actual delivery depends on connectivity and Telegram.
+3. Tap Sending order (حالة الإرسال) to switch between list order and shuffle.
+4. Restart the task to apply the settings.
+
+> For replies that follow a sequence, select In order (يرسل بالترتيب وحدة بعد وحدة).
+
+## Related guides
+
+- [Send a list continuously](send.md)
+- [Reply to incoming messages](reply.md)
