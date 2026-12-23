@@ -1,4 +1,4 @@
-# Telyx 1.6
+# Telyx 1.0.0
 
 [دليل التشغيل بالعربية](docs/operations-ar.md) · [English operations guide](docs/operations-en.md)
 
@@ -47,3 +47,16 @@ export TELYX_IMAGE=telyx:check
 To keep this image across terminal sessions, set TELYX_IMAGE=telyx:check in .env. Select the downloaded image instead of running the local build steps.
 
 لاستمرار استخدام الصورة بعد إغلاق الطرفية، أضف TELYX_IMAGE=telyx:check إلى ملف الإعدادات وتجاوز خطوة البناء المحلي.
+
+## v1.0.0 · الإصدار الرسمي الأول
+
+[Release downloads · تنزيل الإصدار](https://github.com/reem-for-Iraqi/Telyx/releases/tag/v1.0.0)
+
+For this release set TELYX_IMAGE=ghcr.io/reem-for-iraqi/telyx:v1.0.0 in .env. The release archive is tagged v1.0.0. The temporary CI artifact above uses the check tag.
+
+لتثبيت الإصدار المحدد أضف TELYX_IMAGE=ghcr.io/reem-for-iraqi/telyx:v1.0.0 في ملف الإعدادات. صورة الإصدار الدائمة تحمل وسم v1.0.0، وصورة الاختبار المؤقتة تحمل وسم check.
+
+~~~sh
+sha256sum -c SHA256SUMS
+docker load -i Telyx-v1.0.0-linux-amd64.tar.gz
+~~~

@@ -1,4 +1,4 @@
-# Telyx 1.6 · Operations
+# Telyx 1.0.0 · Operations
 
 [العربية](operations-ar.md) · [Project](../README.md)
 
