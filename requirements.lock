@@ -1,0 +1,8 @@
+cffi==2.1.1
+cryptg==0.6.1
+cryptography==50.0.0
+pyaes==1.6.1
+pyasn1==0.6.5
+pycparser==3.12
+rsa==4.9.1
+telethon==1.45.0

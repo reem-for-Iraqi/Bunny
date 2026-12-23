@@ -1,0 +1,23 @@
+from telethon import events
+from database import models
+from utils.ui import set_state
+
+async def check(event):
+	if not event.is_private or getattr(event, 'out', False):
+		raise events.StopPropagation
+	user_id = event.sender_id
+	user = await models.get_user(user_id)
+	if user and user['is_approved'] and not user['is_paused']:
+		return
+	set_state(user_id, None)
+	if user and user['is_paused']:
+		await event.respond('انت ممنوع من الاستخدام حاليا تواصل مع المالك')
+	elif getattr(event, 'raw_text', '') == '/start':
+		return
+	else:
+		await event.respond('لا توجد عضوية فعالة')
+	raise events.StopPropagation
+
+def register_access(bot):
+	bot.add_event_handler(check, events.NewMessage())
+	bot.add_event_handler(check, events.CallbackQuery())

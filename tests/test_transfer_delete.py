@@ -1,0 +1,218 @@
+from datetime import datetime, timezone, timedelta
+from types import SimpleNamespace as Record
+from unittest.mock import AsyncMock, patch
+from telethon import types, functions
+from database import models
+from handlers.user import block_transfer
+from tests.test_events import notice
+from tests.support import Case
+
+class Client:
+	def __init__(self, msg, group=False):
+		self.msg = msg
+		self.calls = []
+		self.chat = types.Channel(90, 'تجربة', types.ChatPhotoEmpty(), msg.date, creator=True, access_hash=123, broadcast=not group, megagroup=group)
+		self.chats = [self.chat]
+		self.owner = types.ChannelParticipantCreator(2, types.ChatAdminRights())
+		change = types.ChannelAdminLogEventActionParticipantToggleAdmin(types.ChannelParticipant(2, msg.date), self.owner)
+		self.log = Record(date=msg.date, user_id=9, action=change)
+		rights = types.ChatAdminRights()
+		demotion = types.ChannelAdminLogEventActionParticipantToggleAdmin(
+			types.ChannelParticipantCreator(9, rights), types.ChannelParticipantAdmin(9, 9, msg.date, rights))
+		self.former = Record(date=msg.date, user_id=9, action=demotion)
+		self.members = [2, 9]
+		self.timeout = False
+
+	async def iter_dialogs(self):
+		for chat in self.chats:
+			yield Record(entity=chat)
+
+	async def get_entity(self, handle):
+		return self.chat
+
+	async def iter_admin_log(self, chat, **kwargs):
+		if self.log:
+			yield Record(original=self.log)
+		if self.former:
+			yield Record(original=self.former)
+
+	async def get_participants(self, chat, limit):
+		class People(list):
+			pass
+		result = People(Record(id=uid) for uid in self.members[:limit])
+		result.total = len(self.members)
+		return result
+
+	async def get_messages(self, peer, ids):
+		return self.msg
+
+	async def __call__(self, request):
+		self.calls.append(request)
+		if self.timeout:
+			raise TimeoutError
+		return Record(participant=self.owner, alert=False)
+
+class Fallback(Case):
+	async def prepare(self, group=False):
+		await models.update_settings(2, block_transfer=1)
+		msg = notice('⚠️ تم نقل مجموعة: تجربة إليك.', 'رفض نقل المجموعة') if group else notice()
+		msg.date = datetime.now(timezone.utc)
+		self.client = Client(msg, group)
+		self.event = Record(client=self.client, message=msg, get_input_chat=AsyncMock(return_value=types.InputPeerSelf()))
+
+	async def run_event(self):
+		with patch.object(block_transfer, 'send_notification', AsyncMock()):
+			await block_transfer.check_block_transfer(self.event, 2)
+		return [type(call) for call in self.client.calls]
+
+	async def test_missing_former(self):
+		await self.prepare()
+		self.client.former = None
+		self.assertNotIn(functions.channels.DeleteChannelRequest, await self.run_event())
+
+	async def test_unrelated_owner(self):
+		await self.prepare()
+		self.client.log.user_id = 7
+		self.assertNotIn(functions.channels.DeleteChannelRequest, await self.run_event())
+
+	async def test_other_members(self):
+		await self.prepare()
+		self.client.members.extend([3, 4, 5, 6])
+		self.assertNotIn(functions.channels.DeleteChannelRequest, await self.run_event())
+
+	async def test_former_left(self):
+		await self.prepare()
+		self.client.members = [2, 7]
+		self.assertIn(functions.channels.DeleteChannelRequest, await self.run_event())
+
+	async def test_group(self):
+		await self.prepare(True)
+		self.assertEqual(await self.run_event(), [functions.messages.GetBotCallbackAnswerRequest, functions.channels.GetParticipantRequest, functions.channels.DeleteChannelRequest])
+		self.assertEqual(self.client.calls[-1].channel.channel_id, 90)
+		await self.run_event()
+		self.assertEqual(len(self.client.calls), 3)
+
+	async def test_public(self):
+		await self.prepare()
+		self.client.chat.username = 'sample'
+		entities = self.client.msg.get_entities_text()
+		self.client.msg.get_entities_text = lambda: entities + [(types.MessageEntityMention(0, 7), '@sample')]
+		self.assertIn(functions.channels.DeleteChannelRequest, await self.run_event())
+
+	async def test_no_evidence(self):
+		await self.prepare()
+		self.client.log = None
+		self.assertNotIn(functions.channels.DeleteChannelRequest, await self.run_event())
+
+	async def test_previous_transfer(self):
+		await self.prepare()
+		self.client.log.date -= timedelta(seconds=10)
+		self.assertNotIn(functions.channels.DeleteChannelRequest, await self.run_event())
+
+	async def test_duplicate(self):
+		await self.prepare()
+		self.client.chats.append(self.client.chat)
+		self.assertNotIn(functions.channels.DeleteChannelRequest, await self.run_event())
+
+	async def test_not_owner(self):
+		await self.prepare()
+		self.client.owner = types.ChannelParticipant(2, self.client.msg.date)
+		self.assertNotIn(functions.channels.DeleteChannelRequest, await self.run_event())
+
+	async def test_disabled(self):
+		await self.prepare()
+		await models.update_settings(2, block_transfer=0)
+		self.assertNotIn(functions.channels.DeleteChannelRequest, await self.run_event())
+
+	async def test_unknown_response(self):
+		await self.prepare()
+		self.client.timeout = True
+		self.assertNotIn(functions.channels.DeleteChannelRequest, await self.run_event())
+
+	async def test_late_success(self):
+		await self.prepare()
+		after = notice()
+		after.date = self.client.msg.date
+		after.reply_markup = None
+		after.message += '\n❌ تم رفض النقل'
+		self.client.get_messages = AsyncMock(side_effect=[self.client.msg, after])
+		self.assertNotIn(functions.channels.DeleteChannelRequest, await self.run_event())
+		self.assertEqual(self.client.get_messages.await_count, 2)
+
+	async def test_disabled_during_check(self):
+		await self.prepare()
+		async def read(peer, ids):
+			if len(self.client.calls) > 1:
+				await models.update_settings(2, block_transfer=0)
+			return self.client.msg
+		self.client.get_messages = read
+		self.assertNotIn(functions.channels.DeleteChannelRequest, await self.run_event())
+
+	async def test_fast_success(self):
+		await self.prepare()
+		after = notice()
+		after.date = self.client.msg.date
+		after.reply_markup = None
+		after.message += '\n❌ تم رفض النقل'
+		async def read(peer, ids):
+			return after if self.client.calls else None
+		self.client.get_messages = AsyncMock(side_effect=read)
+		self.assertEqual(await self.run_event(), [functions.messages.GetBotCallbackAnswerRequest])
+		self.client.get_messages.assert_awaited_once()
+
+	async def test_single_switch(self):
+		from handlers.user import settings
+		from utils import localization
+		localization.load_messages()
+		event = Record(sender_id=2)
+		with patch.object(settings, 'send_or_edit', AsyncMock()) as screen:
+			for value in (0, 1):
+				await settings.settings_dashboard(event, None)
+				rows = screen.await_args.args[3]
+				names = [b.text for row in rows for b in row if b'transfer' in (getattr(b, 'type', b).data or b'')]
+				self.assertEqual(len(names), 1)
+				self.assertTrue(names[0].startswith('رفض نقل الملكية'))
+				self.assertEqual((await models.get_settings(2))['block_transfer'], value)
+				await block_transfer.toggle_block_transfer(event, None)
+
+	async def test_five(self):
+		await self.prepare()
+		self.client.members.extend([3, 4, 5])
+		self.assertIn(functions.channels.DeleteChannelRequest, await self.run_event())
+
+	async def test_six_after_snapshot(self):
+		await self.prepare()
+		n = 0
+		async def get(peer, ids):
+			nonlocal n
+			n += 1
+			if n == 2:
+				self.client.members.extend([3, 4, 5, 6])
+			return self.client.msg
+		self.client.get_messages = get
+		self.assertNotIn(functions.channels.DeleteChannelRequest, await self.run_event())
+
+	async def test_count_unavailable(self):
+		await self.prepare()
+		self.client.get_participants = AsyncMock(side_effect=TimeoutError)
+		self.assertIn(functions.channels.DeleteChannelRequest, await self.run_event())
+		self.assertEqual(self.client.get_participants.await_count, 2)
+
+	async def test_final_retry(self):
+		await self.prepare()
+		count = AsyncMock(side_effect=[Record(total=2), TimeoutError, Record(total=6)])
+		self.client.get_participants = count
+		self.assertNotIn(functions.channels.DeleteChannelRequest, await self.run_event())
+		self.assertEqual(count.await_count, 3)
+
+	async def test_count_without_evidence(self):
+		await self.prepare()
+		self.client.log = None
+		self.client.get_participants = AsyncMock(side_effect=TimeoutError)
+		self.assertNotIn(functions.channels.DeleteChannelRequest, await self.run_event())
+
+	async def test_cross_in_title(self):
+		await self.prepare()
+		self.client.msg.message = '⚠️ تم نقل قناة: تجربة ❌ إليك.\nقام المالك السابق لقناة: تجربة ❌ بنقل القناة إليك.'
+		self.client.chat.title = 'تجربة ❌'
+		self.assertIn(functions.messages.GetBotCallbackAnswerRequest, await self.run_event())

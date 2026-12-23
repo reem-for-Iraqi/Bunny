@@ -1,0 +1,80 @@
+name: Telyx
+on:
+  push:
+    branches: [main, 'setup/**']
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: telyx-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1
+        with:
+          python-version: '3.12'
+      - run: python -m pip install -r requirements-dev.txt
+      - run: python -m pip check
+      - run: ruff check --select F,E722 .
+      - name: Check for secrets
+        run: |
+          detect-secrets scan > "$RUNNER_TEMP/scan.json"
+          python -c 'import json,os,sys; hits=json.load(open(os.environ["RUNNER_TEMP"]+"/scan.json"))["results"]; print(list(hits)); sys.exit(bool(hits))'
+      - run: python -W error -m unittest discover -s tests
+      - run: pip-audit --no-deps --disable-pip -r requirements.lock
+      - run: python -m tests.stress_delete
+  image:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+      - run: cp .env.example .env && docker compose config -q
+      - run: docker build --pull -t telyx:check .
+      - run: sh docker/smoke.sh telyx:check
+      - run: docker save -o "$RUNNER_TEMP/image.tar" telyx:check
+      - name: Scan image
+        run: |
+          docker run --rm -v "$RUNNER_TEMP/image.tar:/image.tar:ro" aquasec/trivy:0.69.3 image \
+            --input /image.tar --scanners vuln --ignore-unfixed --severity HIGH,CRITICAL --exit-code 1
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+        with:
+          name: container
+          path: ${{ runner.temp }}/image.tar
+          retention-days: 1
+  publish:
+    needs: [verify, image]
+    if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: container
+      - run: docker load -i image.tar
+      - name: Publish verified image
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          echo "$GH_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+          image="ghcr.io/${GITHUB_REPOSITORY,,}"
+          docker tag telyx:check "$image:$GITHUB_SHA"
+          docker tag telyx:check "$image:main"
+          docker push "$image:$GITHUB_SHA"
+          docker push "$image:main"

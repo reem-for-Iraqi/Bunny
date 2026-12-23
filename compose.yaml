@@ -1,0 +1,27 @@
+name: telyx
+services:
+  bot:
+    image: ${TELYX_IMAGE:-ghcr.io/reem-for-iraqi/telyx:main}
+    env_file: .env
+    environment:
+      TELYX_KEY_FILE: /keys/session.key
+    restart: unless-stopped
+    init: true
+    read_only: true
+    cap_drop: [ALL]
+    security_opt:
+      - no-new-privileges:true
+    tmpfs:
+      - /tmp:rw,noexec,nosuid,size=64m,mode=1777
+    volumes:
+      - state:/state
+      - keys:/keys
+    stop_grace_period: 45s
+    logging:
+      driver: json-file
+      options:
+        max-size: 10m
+        max-file: "3"
+volumes:
+  state:
+  keys:

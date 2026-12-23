@@ -1,0 +1,85 @@
+import asyncio
+from types import SimpleNamespace as Record
+from unittest.mock import AsyncMock, patch
+from telethon import events
+from database import models, db
+from handlers.owner import members
+from handlers.user import interaction_reply, mute_incoming, sending_task, kick_all
+from handlers.user.delete import commands
+from managers import access, client_events, process_manager as manager, session_manager
+from tests.support import Case
+
+class Controls(Case):
+	async def test_pause(self):
+		await models.save_session(2, 'demo')
+		await manager.start(2, 3, 'send', asyncio.sleep(30))
+		event = Record(sender_id=1, data=b'member_pause_2')
+		with patch.object(members, 'members_dashboard', AsyncMock()):
+			await members.member_manage(event, None)
+		self.assertFalse(manager.is_running(2, 3))
+		self.assertEqual(await models.get_session(2), 'demo')
+		with self.assertRaises(events.StopPropagation):
+			await access.check(Record(sender_id=2, is_private=True, respond=AsyncMock()))
+
+	async def test_stop_first(self):
+		await models.update_commands(delete_keyword='stop')
+		await manager.start(2, 7, 'send', asyncio.sleep(30))
+		event = Record(sender_id=2, out=True, chat_id=7, is_group=False, delete=AsyncMock(), message=Record(chat_id=7, message='stop'))
+		with patch.object(commands, 'process_delete_command', AsyncMock()) as delete:
+			await client_events._handle_message(event, 2)
+			delete.assert_not_awaited()
+		self.assertFalse(manager.is_running(2, 7))
+
+	async def test_stop_kick(self):
+		await manager.start(2, 7, 'kick', asyncio.sleep(30))
+		await manager.start(2, 8, 'send', asyncio.sleep(30))
+		event = Record(sender_id=2, out=True, chat_id=7, is_group=False, delete=AsyncMock(), message=Record(chat_id=7, message='stopkick'))
+		with patch.object(kick_all, 'handle_kickall', AsyncMock()) as kick:
+			await client_events._handle_message(event, 2)
+			kick.assert_not_called()
+		self.assertFalse(manager.is_running(2, 7))
+		self.assertTrue(manager.is_running(2, 8))
+
+	async def test_interaction(self):
+		state = interaction_reply.InteractionState(['a', 'b'], '', '', None, 8)
+		await manager.start(2, 3, 'interaction', state)
+		event = Record(chat_id=3, id=1, client=None)
+		with patch.object(interaction_reply, 'send_item', AsyncMock(side_effect=[OSError, None])) as send:
+			await interaction_reply.process_interaction_reply(event, 2)
+			await interaction_reply.process_interaction_reply(event, 2)
+			self.assertEqual([args.args[2] for args in send.await_args_list], ['a', 'b'])
+		self.assertFalse(manager.is_running(2, 3))
+
+	async def test_switch(self):
+		await models.add_muted_user(2, 6, 'demo', 5, 'user')
+		await models.add_list(2, 'first', ['a', 'b'])
+		await models.add_list(2, 'second', ['c', 'd'])
+		event = Record(chat_id=6, sender_id=5, delete=AsyncMock(), client=None)
+		with patch.object(mute_incoming, 'send_item', AsyncMock()) as send:
+			for i in (1, 2):
+				await models.update_settings(2, mute_reply=1, active_list_id=i)
+				await mute_incoming.process_mute_incoming(event, 2)
+			self.assertEqual([args.args[2] for args in send.await_args_list], ['a', 'c'])
+		await session_manager.clear_tasks(2)
+		self.assertFalse(mute_incoming.queues)
+
+	async def test_repeat(self):
+		event = Record(chat_id=3, client=None)
+		await models.update_settings(2, interval_ms=1)
+		settings = await models.get_settings(2)
+		complete = asyncio.Event()
+		seen = []
+		async def send(client, chat, item, *args, **kwargs):
+			seen.append(item)
+			if len(seen) == 3:
+				complete.set()
+		with patch.object(sending_task, 'send_item', send):
+			await sending_task.start_sending_task(event, None, 2, settings, ['a', 'b'], loop_forever=True)
+			await asyncio.wait_for(complete.wait(), 2)
+			await manager.stop(2)
+		self.assertEqual(seen, ['a', 'b', 'a'])
+
+	async def test_disabled(self):
+		await db.execute('UPDATE users SET is_approved = 0 WHERE user_id=2')
+		self.assertFalse(await session_manager.start_session(2))
+		self.assertNotIn(2, session_manager.workers)

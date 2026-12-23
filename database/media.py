@@ -1,0 +1,38 @@
+import json
+import logging
+from pathlib import Path
+
+def paths(content):
+	for item in json.loads(content):
+		if isinstance(item, dict) and item.get('file_path'):
+			yield Path(item['file_path']).resolve()
+
+def drop_lists(conn, user_id, list_id=None):
+	sql = "SELECT * FROM lists WHERE user_id = ?"
+	rows = conn.execute(sql, (user_id,)).fetchall()
+	files = set()
+	notify = {}
+	for row in rows:
+		key = row['list_id']
+		if list_id is not None and key != list_id:
+			continue
+		if row['is_ready']:
+			notify[row['name']] = tuple(r[0] for r in conn.execute(
+				"SELECT s.user_id FROM settings s JOIN users u ON s.user_id=u.user_id WHERE s.active_list_id=? AND u.is_approved=1", (key,)
+			))
+		files.update(paths(row['content']))
+		conn.execute("UPDATE settings SET active_list_id = NULL WHERE active_list_id = ?", (key,))
+		conn.execute("DELETE FROM lists WHERE list_id = ?", (key,))
+	if files:
+		for content, in conn.execute("SELECT content FROM lists"):
+			files.difference_update(paths(content))
+	return files, notify
+
+def cleanup(files, user_id):
+	root = Path('data/media').resolve()
+	for path in files:
+		if path.is_relative_to(root / str(user_id)) and path.is_file():
+			try:
+				path.unlink()
+			except OSError:
+				logging.warning("Media cleanup failed for user %s", user_id)

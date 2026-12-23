@@ -1,0 +1,67 @@
+import logging
+import typing
+from telethon import TelegramClient, events
+
+last_messages: typing.Dict[int, int] = {}
+user_states: typing.Dict[int, str] = {}
+user_data: typing.Dict[int, dict] = {}
+
+def set_state(user_id: int, state: str, data: dict = None):
+	old = user_data.get(user_id)
+	if old and old is not data and old.get('drafts'):
+		from database.media import cleanup
+		from pathlib import Path
+		cleanup({Path(path).resolve() for path in old['drafts']}, user_id)
+	if state is None:
+		user_states.pop(user_id, None)
+	else:
+		user_states[user_id] = state
+	if data is None:
+		user_data.pop(user_id, None)
+	else:
+		user_data[user_id] = data
+
+def get_state(user_id: int) -> str:
+	return user_states.get(user_id)
+
+def get_data(user_id: int) -> dict:
+	return user_data.get(user_id, {})
+
+async def send_or_edit(event: typing.Union[events.NewMessage.Event, events.CallbackQuery.Event], client: TelegramClient, text: str, buttons: list = None, force_new: bool = False, **kwargs):
+	user_id = getattr(event, 'sender_id', None)
+	if not user_id:
+		user_id = event.chat_id
+		
+	if not force_new and user_id in last_messages:
+		try:
+			msg = await client.edit_message(user_id, last_messages[user_id], text, buttons=buttons, **kwargs)
+			if msg:
+				return msg
+		except Exception:
+			pass
+			
+	msg = await client.send_message(user_id, text, buttons=buttons, **kwargs)
+	if user_id in last_messages:
+		try:
+			await client.delete_messages(user_id, last_messages[user_id])
+		except Exception:
+			pass
+	last_messages[user_id] = msg.id
+	return msg
+
+def get_back_button(text: str, data: bytes):
+	from telethon import Button
+	return [Button.inline(text, data)]
+
+async def send_notification(user_id: int, text: str):
+	from managers import session_manager
+	from telethon import Button
+	from utils import localization as i18n
+	try:
+		if session_manager.bot_client:
+			buttons = [[Button.inline(i18n.get_msg('delete.close_btn'), b'close_notif')]]
+			return await session_manager.bot_client.send_message(user_id, text, buttons=buttons)
+	except Exception as e:
+		logging.error(f"Notification error for user {user_id}: {e}")
+	return None
+
