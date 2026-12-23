@@ -7,7 +7,7 @@ Telyx cycles through the list until you stop it.
 **Settings (إدارة الإعدادات) → Reply mode (حالة الرد)**
 
 1. Choose a list and set the sending interval.
-2. Select Send until stopped (يرسل طول الوقت حتى الإيقاف).
+2. Select Send until stopped (يرسل طول الوقت).
 3. Send `start` in the target chat. Send it as a reply to tie the outgoing messages to that message.
 4. Send `stop` in the same chat to end the loop.
 

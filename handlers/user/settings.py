@@ -19,7 +19,7 @@ async def settings_dashboard(event, client):
 	
 	buttons = [
 		[Button.inline(i18n.text(user_id, 'settings.language'), b'language_menu')],
-		[Button.inline(f"{i18n.text(user_id, 'settings.interval')}: {settings['interval_ms']}ms", b'settings_interval')],
+		[Button.inline(f"{i18n.text(user_id, 'settings.interval').rstrip(':')}: {settings['interval_ms']}ms", b'settings_interval')],
 		[Button.inline(f"{i18n.text(user_id, 'settings.random')}: {random_text}", b'settings_random')],
 		[Button.inline(f"{i18n.text(user_id, 'settings.reply_status')}: {status_text}", b'settings_status')],
 		[Button.inline(f"{i18n.text(user_id, 'settings.mute_reply')}: {mute_reply_text}", b'settings_mute_reply')],

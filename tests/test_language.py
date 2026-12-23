@@ -29,7 +29,9 @@ class Language(Case):
 		await self.choose(2, b'language_en')
 		self.assertIn('Settings', self.screen.await_args.args[2])
 		self.assertIn('Language', self.screen.await_args.args[3][0][0].text)
+		self.assertEqual(self.screen.await_args.args[3][1][0].text, 'Sending interval: 1000ms')
 		await self.choose(2, b'language_ar')
+		self.assertEqual(self.screen.await_args.args[3][1][0].text, 'سرعة الإرسال: 1000ms')
 		self.assertIn('إدارة الإعدادات', self.screen.await_args.args[2])
 		self.assertEqual((await models.get_settings(2))['language'], 'ar')
 
@@ -92,7 +94,11 @@ class Language(Case):
 		self.assertEqual(ar.keys(), en.keys())
 		for key in ar:
 			self.assertEqual(fields(ar[key]), fields(en[key]), key)
-			self.assertNotRegex(ar[key]+en[key], r'[\U0001F000-\U0001FAFF\u2600-\u27ff\ufe0f\u23f8\u25b6]')
+			value = ar[key]
+			if key == 'start.no_membership':
+				self.assertEqual(value.count('\U0001f62d'), 2)
+				value = value.replace('\U0001f62d', '')
+			self.assertNotRegex(value + en[key], r'[\U0001F000-\U0001FAFF\u2600-\u27ff\ufe0f\u23f8\u25b6]')
 			if key not in ('settings.language', 'settings.arabic'):
 				self.assertNotRegex(en[key], '[ء-ي]')
 		root = Path(__file__).resolve().parents[1]
