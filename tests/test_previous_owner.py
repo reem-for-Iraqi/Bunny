@@ -42,7 +42,7 @@ class Owner(Case):
 		after = notice()
 		after.date = self.msg.date
 		after.id = self.msg.id
-		after.message += '\n❌ تم رفض النقل'
+		after.message += '\n\u274c تم رفض النقل'
 		after.reply_markup = None
 		self.client.get_messages = AsyncMock(return_value=after)
 		await block_transfer.check_block_transfer(self.event, 2)

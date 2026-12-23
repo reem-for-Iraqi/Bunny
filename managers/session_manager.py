@@ -1,3 +1,4 @@
+from utils import localization as i18n
 import asyncio
 import logging
 import random
@@ -85,14 +86,14 @@ async def watch(user_id):
 			await asyncio.shield(client.disconnected)
 		except invalid:
 			await db.execute("DELETE FROM sessions WHERE user_id = ? AND logout_pending = 0", (user_id,))
-			await send_notification(user_id, 'انتهت صلاحية الجلسة')
+			await send_notification(user_id, i18n.text(user_id, 'start.expired'))
 			return
 		except temporary as e:
 			logging.warning('Reconnect: %s', type(e).__name__)
 			wait = getattr(e, 'seconds', 0)
 		except Exception as e:
 			logging.warning("Connection paused: %s", type(e).__name__)
-			await send_notification(user_id, 'تعذّر الاتصال، تم الاحتفاظ بالجلسة للمراجعة')
+			await send_notification(user_id, i18n.text(user_id, 'start.connection'))
 			return
 		finally:
 			clients.pop(user_id, None)

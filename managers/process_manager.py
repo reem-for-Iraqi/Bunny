@@ -1,3 +1,4 @@
+from utils import localization as i18n
 import asyncio
 import logging
 from utils.ui import send_notification
@@ -40,11 +41,11 @@ async def start(user_id, chat_id, kind, work):
 				work.close()
 			return False
 	if user_id in blocked:
-		error = 'العمليات موقوفة حاليًا'
+		error = i18n.text(user_id, 'tasks.paused')
 	elif is_running(user_id, chat_id):
-		error = 'توجد عملية جارية في هذه المحادثة'
+		error = i18n.text(user_id, 'tasks.busy')
 	elif len(active_processes.get(user_id, {})) >= limit:
-		error = 'يرجى ايقاف احدى العمليات'
+		error = i18n.text(user_id, 'tasks.limit')
 	if error:
 		if asyncio.iscoroutine(work):
 			work.close()
@@ -81,7 +82,7 @@ async def stop(user_id, chat_id=None, kind=None):
 			task.stop_reported = True
 			progress = getattr(task, 'delete_progress', None)
 			if not progress:
-				await send_notification(user_id, f'تم إيقاف الحذف في «{key}» قبل بدء التنفيذ.')
+				await send_notification(user_id, i18n.text(user_id, 'delete.before', chat=key))
 			elif not progress.sent:
-				await send_notification(user_id, progress.summary(stopped=True))
+				await send_notification(user_id, progress.summary(stopped=True, user_id=user_id))
 	return count

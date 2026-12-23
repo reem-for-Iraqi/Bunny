@@ -1,9 +1,6 @@
 import asyncio
 from telethon import errors, types
 
-permission_error = 'تعذّر التحقق من صلاحية الحذف، حاول مرة أخرى.'
-album_error = 'تعذّر تحديد الرسالة أو الألبوم، حاول مرة أخرى.'
-
 async def read(func, *args, **kwargs):
 	for delay in (0.2, 0.5, 1, None):
 		try:

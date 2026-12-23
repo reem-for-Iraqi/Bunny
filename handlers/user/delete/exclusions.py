@@ -1,18 +1,18 @@
 from database import models
 from utils import localization as i18n
 from utils.ui import send_notification
-from .checks import resolve_message_group, album_error
+from .checks import resolve_message_group
 
 async def handle_toggle_exclude(event, db_user_id, reply_id):
 	try:
 		msg_ids, group_id = await resolve_message_group(event.client, event.chat_id, reply_id)
 	except Exception:
-		return await send_notification(db_user_id, album_error)
+		return await send_notification(db_user_id, i18n.text(db_user_id, 'delete.album'))
 	try:
 		is_excluded, count = await models.toggle_excluded_messages(event.chat_id, msg_ids, group_id)
 	except Exception:
-		return await send_notification(db_user_id, 'تعذّر حفظ الاستثناء، حاول مرة أخرى.')
+		return await send_notification(db_user_id, i18n.text(db_user_id, 'delete.save'))
 	chat = getattr(event, 'chat', None)
 	name = getattr(chat, 'title', None) or getattr(chat, 'first_name', None) or str(event.chat_id)
 	key = 'delete.exclude_added' if is_excluded else 'delete.exclude_removed'
-	await send_notification(db_user_id, i18n.get_msg(key, chat=name, count=count))
+	await send_notification(db_user_id, i18n.text(db_user_id, key, chat=name, count=count))

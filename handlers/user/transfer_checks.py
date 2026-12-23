@@ -46,7 +46,7 @@ def classify(msg):
 	title, _, body = raw.partition('\n')
 	prefix, _, name = title.replace('：', ':').partition(':')
 	prefix = normalize(prefix)
-	if not prefix.startswith('⚠'):
+	if not prefix.startswith('\u26a0'):
 		return None
 	prefix = prefix[1:].strip()
 	if prefix not in templates:
@@ -61,7 +61,7 @@ def classify(msg):
 	if not name or not body or not tips(msg):
 		return None
 	tail = normalize(body.splitlines()[-1])
-	if re.fullmatch(r'❌\s*(?:تم رفض النقل|(?:the )?transfer (?:was )?rejected)[.!]?', tail):
+	if re.fullmatch(r'\u274c\s*(?:تم رفض النقل|(?:the )?transfer (?:was )?rejected)[.!]?', tail):
 		if not getattr(msg.reply_markup, 'rows', None):
 			return kind, name, None
 		return None

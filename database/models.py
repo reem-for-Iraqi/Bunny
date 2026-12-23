@@ -22,7 +22,9 @@ async def remove_user(user_id):
 		for table in ('sessions', 'settings', 'users'):
 			conn.execute(f"DELETE FROM {table} WHERE user_id = ?", (user_id,))
 		return files
+	from utils import localization
 	files = await db.run(remove)
+	localization.remember(user_id, "ar")
 	media.cleanup(files, user_id)
 
 async def get_all_users():

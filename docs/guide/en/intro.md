@@ -8,8 +8,9 @@ Telyx helps you send saved replies, organize messages and manage groups from you
 
 1. Send `/start` to open the dashboard.
 2. If you see Request membership (طلب عضوية), tap it to contact the owner. Once approved, send `/start` again.
-3. If you see Add session (إضافة جلسة), follow the account setup guide below. A session lets Telyx act through your account.
-4. If your account is linked, tap Start bot (تشغيل البوت) if shown. Then try your first reply.
+3. To switch to English, open إدارة الإعدادات (Settings), tap اللغة / Language and choose English. Telyx saves the language for your account only. Chat commands stay the same.
+4. If you see Add session (إضافة جلسة), follow the account setup guide below. A session lets Telyx act through your account.
+5. If your account is linked, tap Start bot (تشغيل البوت) if shown. Then try your first reply.
 
 > Use `/start` in the bot to open the dashboard. Use `start` without the slash in the chat where you want Telyx to send messages.
 

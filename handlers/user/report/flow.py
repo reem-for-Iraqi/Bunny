@@ -1,3 +1,4 @@
+from utils import localization as i18n
 import re
 import secrets
 from telethon import Button, types, errors, events, utils
@@ -7,12 +8,12 @@ from utils.ui import send_or_edit, set_state, get_state, get_data, get_back_butt
 
 async def screen(event, client, text, buttons=None):
 	rows = list(buttons or [])
-	rows.append(get_back_button('رجوع', b'main_menu'))
+	rows.append(get_back_button(i18n.text(event.sender_id, 'settings.return'), b'main_menu'))
 	await send_or_edit(event, client, text, buttons=rows, parse_mode=None)
 
 async def start_report_flow(event, client):
 	set_state(event.sender_id, 'report_links', {})
-	await screen(event, client, 'أرسل رابط رسالة واحدة للإبلاغ عنها')
+	await screen(event, client, i18n.text(event.sender_id, 'report.link'))
 
 async def handle_links_input(event, client):
 	user_id = event.sender_id
@@ -21,7 +22,7 @@ async def handle_links_input(event, client):
 	link = (event.raw_text or '').strip()
 	match = re.fullmatch(r'https://t\.me/(c/[0-9]{1,16}|[A-Za-z0-9_]{1,32})/([0-9]{1,10})', link)
 	if not match or not 0 < int(match[2]) < 2**31 or (match[1].startswith('c/') and not int(match[1][2:])):
-		return await screen(event, client, 'رابط غير صالح، أرسل رابط رسالة واحدة')
+		return await screen(event, client, i18n.text(user_id, 'report.invalid'))
 	name, number = match.groups()
 	target = types.PeerChannel(int(name[2:])) if name.startswith('c/') else '@' + name
 	await request(event, client, {'peer': target, 'id': int(number)})
@@ -32,7 +33,7 @@ async def request(event, client, data, option=b'', text=''):
 	set_state(user_id, None)
 	user_client = await session_manager.get_client(user_id)
 	if not user_client:
-		return await screen(event, client, 'الحساب غير متصل')
+		return await screen(event, client, i18n.text(user_id, 'report.offline'))
 	if not isinstance(data['peer'], types.InputPeerChannel):
 		target = data['peer']
 		try:
@@ -41,16 +42,16 @@ async def request(event, client, data, option=b'', text=''):
 			peer = None
 		if not isinstance(peer, types.InputPeerChannel) or (isinstance(target, types.PeerChannel)
 			and utils.get_peer_id(target) != utils.get_peer_id(peer)):
-			return await screen(event, client, 'تعذر تحديد القناة أو المجموعة')
+			return await screen(event, client, i18n.text(user_id, 'report.missing'))
 		data['peer'] = peer
 	try:
 		answer = await user_client(ReportRequest(data['peer'], [data['id']], option, text))
 	except errors.FloodWaitError as e:
-		return await screen(event, client, f'انتظر {e.seconds} ثانية')
+		return await screen(event, client, i18n.text(user_id, 'report.wait', seconds=e.seconds))
 	except errors.RPCError:
-		return await screen(event, client, 'رفض الخادم الطلب')
+		return await screen(event, client, i18n.text(user_id, 'report.rejected'))
 	except Exception:
-		return await screen(event, client, 'تعذّر تأكيد نتيجة البلاغ')
+		return await screen(event, client, i18n.text(user_id, 'report.unknown'))
 	token = secrets.token_hex(6)
 	data['token'] = token
 	if isinstance(answer, types.ReportResultChooseOption):
@@ -61,18 +62,18 @@ async def request(event, client, data, option=b'', text=''):
 	if isinstance(answer, types.ReportResultAddComment):
 		data.update(option=answer.option, optional=answer.optional)
 		set_state(user_id, 'report_comment', data)
-		rows = [[Button.inline('تخطي', f'report_{token}_skip'.encode())]] if answer.optional else []
-		return await screen(event, client, 'أرسل تعليقك على البلاغ', rows)
+		rows = [[Button.inline(i18n.text(user_id, 'report.skip'), f'report_{token}_skip'.encode())]] if answer.optional else []
+		return await screen(event, client, i18n.text(user_id, 'report.comment'), rows)
 	if isinstance(answer, types.ReportResultReported):
-		return await screen(event, client, 'تم قبول البلاغ')
-	await screen(event, client, 'تعذّر تأكيد نتيجة البلاغ')
+		return await screen(event, client, i18n.text(user_id, 'report.accepted'))
+	await screen(event, client, i18n.text(user_id, 'report.unknown'))
 
 async def choose(event, client):
 	user_id = event.sender_id
 	_, token, choice = event.data.decode().split('_')
 	data = get_data(user_id)
 	if not data or token != data.get('token'):
-		return await event.answer('انتهت صلاحية الزر')
+		return await event.answer(i18n.text(user_id, 'report.expired'))
 	if choice == 'skip':
 		if get_state(user_id) == 'report_comment' and data.get('optional'):
 			await request(event, client, data, data['option'])

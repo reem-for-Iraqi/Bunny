@@ -10,15 +10,18 @@ async def mute_dashboard(event, client):
 	
 	buttons = []
 	if muted_list:
-		buttons.append([Button.inline(i18n.get_msg('mute.unmute_all'), b'mute_clear_all')])
+		buttons.append([Button.inline(i18n.text(user_id, 'mute.unmute_all'), b'mute_clear_all')])
 		
 	for m in muted_list:
-		display_text = f"{m['target_user_name']} | {m['chat_name']}"
+		chat = m['chat_name']
+		if m['chat_id'] > 0 and chat in ('Private', ''):
+			chat = i18n.text(user_id, 'mute.private')
+		display_text = f"{m['target_user_name']} | {chat}"
 		buttons.append([Button.inline(display_text, f"mute_remove_{m['id']}".encode('utf-8'))])
 		
-	buttons.append(get_back_button(i18n.get_msg('settings.back'), b'main_menu'))
+	buttons.append(get_back_button(i18n.text(user_id, 'settings.back'), b'main_menu'))
 	
-	text = i18n.get_msg('mute.title') if muted_list else i18n.get_msg('mute.no_muted')
+	text = i18n.text(user_id, 'mute.title') if muted_list else i18n.text(user_id, 'mute.no_muted')
 	await send_or_edit(event, client, text, buttons)
 
 async def remove_muted(event, client):
@@ -28,7 +31,7 @@ async def remove_muted(event, client):
 	if peer:
 		await unmuted(user_id, *peer)
 	
-	await send_or_edit(event, client, i18n.get_msg('mute.deleted'))
+	await send_or_edit(event, client, i18n.text(user_id, 'mute.deleted'))
 	import asyncio
 	await asyncio.sleep(1)
 	await mute_dashboard(event, client)
@@ -38,7 +41,7 @@ async def clear_all_muted(event, client):
 	await models.clear_muted_users(user_id)
 	await unmuted(user_id)
 	
-	await send_or_edit(event, client, i18n.get_msg('mute.deleted'))
+	await send_or_edit(event, client, i18n.text(user_id, 'mute.deleted'))
 	import asyncio
 	await asyncio.sleep(1)
 	await mute_dashboard(event, client)

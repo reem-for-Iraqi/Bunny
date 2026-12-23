@@ -59,7 +59,7 @@ async def send_notification(user_id: int, text: str):
 	from utils import localization as i18n
 	try:
 		if session_manager.bot_client:
-			buttons = [[Button.inline(i18n.get_msg('delete.close_btn'), b'close_notif')]]
+			buttons = [[Button.inline(i18n.text(user_id, 'delete.close_btn'), b'close_notif')]]
 			return await session_manager.bot_client.send_message(user_id, text, buttons=buttons)
 	except Exception as e:
 		logging.error(f"Notification error for user {user_id}: {e}")

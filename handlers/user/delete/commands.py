@@ -57,7 +57,7 @@ async def process_delete_command(event, db_user_id, cmds_dict, is_outgoing):
 	commands = (delete_kw, range_start_kw, range_end_kw, delete_me_kw, exclude_kw)
 	if clean_text in commands or any(parse_count_arg(clean_text, kw) for kw in (delete_kw, delete_me_kw)):
 		if external_reply(event):
-			await send_notification(db_user_id, 'يجب الرد على رسالة من نفس المحادثة.')
+			await send_notification(db_user_id, i18n.text(db_user_id, 'delete.same'))
 			return True
 
 	if exclude_kw and clean_text == exclude_kw and event.message.reply_to_msg_id:
@@ -77,7 +77,7 @@ async def process_delete_command(event, db_user_id, cmds_dict, is_outgoing):
 		entry = range_starts.get(key)
 		if not entry or entry[1].when() <= asyncio.get_running_loop().time():
 			forget(key)
-			await send_notification(db_user_id, i18n.get_msg('delete.range_no_start'))
+			await send_notification(db_user_id, i18n.text(db_user_id, 'delete.range_no_start'))
 			return True
 		low, high = sorted((entry[0], edge_id))
 		work = handle_delete_range(event, db_user_id, low, high, cmd_msg_id=event.message.id)

@@ -10,7 +10,7 @@ from managers import session_manager as sessions, client_events
 from utils import ui
 from tests.support import Case
 
-def notice(title='⚠️ تم نقل قناة: تجربة إليك.', label='رفض نقل القناة', size=46):
+def notice(title='\u26a0\ufe0f تم نقل قناة: تجربة إليك.', label='رفض نقل القناة', size=46):
 	button = Button.inline(label, b'x' * size)
 	url = types.MessageEntityTextUrl(0, 1, 'https://t.me/TelegramTipsAR/45')
 	return Record(date=datetime.now(timezone.utc), chat_id=777000, sender_id=777000, out=False, fwd_from=None, message=title + '\nنقل',
@@ -18,12 +18,12 @@ def notice(title='⚠️ تم نقل قناة: تجربة إليك.', label='ر�
 
 class Events(Case):
 	async def test_templates(self):
-		for title, label in [('⚠️ تم نقل مجموعة: تجربة إليك.', 'رفض نقل المجموعة'),
-			('⚠️ Channel Transferred to You: A', 'Reject Channel Transfer'),
-			('⚠️ Group Transferred to You: A', 'Reject Group Transfer')]:
+		for title, label in [('\u26a0\ufe0f تم نقل مجموعة: تجربة إليك.', 'رفض نقل المجموعة'),
+			('\u26a0\ufe0f Channel Transferred to You: A', 'Reject Channel Transfer'),
+			('\u26a0\ufe0f Group Transferred to You: A', 'Reject Group Transfer')]:
 			self.assertTrue(transfers.classify(notice(title, label)))
 		for msg in [notice(label='إنهاء الجلسة'), notice(size=59), notice(label='رفض نقل المجموعة'),
-			notice(title='⚠️ تم رفض نقل قناة: تجربة'), notice(title='تم نقل قناة: تجربة إليك.')]:
+			notice(title='\u26a0\ufe0f تم رفض نقل قناة: تجربة'), notice(title='تم نقل قناة: تجربة إليك.')]:
 			self.assertIsNone(transfers.classify(msg))
 		msg = notice()
 		msg.fwd_from = True
@@ -36,7 +36,7 @@ class Events(Case):
 		after = notice()
 		after.date = msg.date
 		after.reply_markup = None
-		after.message += '\n❌ تم رفض النقل'
+		after.message += '\n\u274c تم رفض النقل'
 		client.get_messages.side_effect = [after]
 		event = Record(message=msg, client=client, get_input_chat=AsyncMock(return_value=types.InputPeerSelf()))
 		with patch.object(transfers, 'send_notification', AsyncMock()) as notify:

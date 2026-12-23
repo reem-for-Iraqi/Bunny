@@ -24,14 +24,14 @@ async def lists_dashboard(event, client):
 		if list_data:
 			active_list_name = list_data['name']
 			
-	title_text = i18n.get_msg('lists.title')
+	title_text = i18n.text(user_id, 'lists.title')
 	if active_list_name:
-		title_text = i18n.get_msg('lists.title_active').replace('{list_name}', active_list_name)
+		title_text = i18n.text(user_id, 'lists.title_active').replace('{list_name}', active_list_name)
 	
 	buttons = [
-		[Button.inline(i18n.get_msg('lists.choose_ready'), b'lists_ready')],
-		[Button.inline(i18n.get_msg('lists.custom_lists'), b'lists_custom')],
-		get_back_button(i18n.get_msg('lists.back'), b'main_menu')
+		[Button.inline(i18n.text(user_id, 'lists.choose_ready'), b'lists_ready')],
+		[Button.inline(i18n.text(user_id, 'lists.custom_lists'), b'lists_custom')],
+		get_back_button(i18n.text(user_id, 'lists.back'), b'main_menu')
 	]
 	await send_or_edit(event, client, title_text, buttons)
 
@@ -42,7 +42,7 @@ async def view_ready_lists(event, client):
 	
 	buttons = []
 	if user_id == config.OWNER_ID:
-		buttons.append([Button.inline(i18n.get_msg('lists.create_ready'), b'lists_create_ready')])
+		buttons.append([Button.inline(i18n.text(user_id, 'lists.create_ready'), b'lists_create_ready')])
 
 	for l in lists:
 		if user_id == config.OWNER_ID:
@@ -50,20 +50,20 @@ async def view_ready_lists(event, client):
 		else:
 			buttons.append([Button.inline(l['name'], f"list_select_{l['list_id']}".encode('utf-8'))])
 			
-	buttons.append(get_back_button(i18n.get_msg('settings.back'), b'user_lists'))
-	await send_or_edit(event, client, i18n.get_msg('lists.choose_ready'), buttons)
+	buttons.append(get_back_button(i18n.text(user_id, 'settings.back'), b'user_lists'))
+	await send_or_edit(event, client, i18n.text(user_id, 'lists.choose_ready'), buttons)
 
 async def view_custom_lists(event, client):
 	user_id = event.sender_id
 	set_state(user_id, None)
 	lists = await models.get_lists(user_id, include_ready=False)
 	
-	buttons = [[Button.inline(i18n.get_msg('lists.create'), b'lists_custom_create')]]
+	buttons = [[Button.inline(i18n.text(user_id, 'lists.create'), b'lists_custom_create')]]
 	for l in lists:
 		buttons.append([Button.inline(l['name'], f"list_manage_{l['list_id']}".encode('utf-8'))])
 		
-	buttons.append(get_back_button(i18n.get_msg('settings.back'), b'user_lists'))
-	await send_or_edit(event, client, i18n.get_msg('lists.custom_lists'), buttons)
+	buttons.append(get_back_button(i18n.text(user_id, 'settings.back'), b'user_lists'))
+	await send_or_edit(event, client, i18n.text(user_id, 'lists.custom_lists'), buttons)
 
 async def manage_list(event, client):
 	user_id = event.sender_id
@@ -75,12 +75,12 @@ async def manage_list(event, client):
 	back_action = b'lists_ready' if is_ready else b'lists_custom'
 	
 	buttons = [
-		[Button.inline(i18n.get_msg('lists.set_active'), f"list_select_{list_id}".encode('utf-8'))],
-		[Button.inline(i18n.get_msg('lists.add_items', default='إضافة إلى القائمة'), f"list_append_{list_id}".encode('utf-8'))],
-		[Button.inline(i18n.get_msg('lists.delete'), f"list_delete_{list_id}".encode('utf-8'))],
-		get_back_button(i18n.get_msg('settings.back'), back_action)
+		[Button.inline(i18n.text(user_id, 'lists.set_active'), f"list_select_{list_id}".encode('utf-8'))],
+		[Button.inline(i18n.text(user_id, 'lists.add_items'), f"list_append_{list_id}".encode('utf-8'))],
+		[Button.inline(i18n.text(user_id, 'lists.delete'), f"list_delete_{list_id}".encode('utf-8'))],
+		get_back_button(i18n.text(user_id, 'settings.back'), back_action)
 	]
-	await send_or_edit(event, client, i18n.get_msg('lists.title'), buttons)
+	await send_or_edit(event, client, i18n.text(user_id, 'lists.title'), buttons)
 
 async def append_to_list_start(event, client):
 	user_id = event.sender_id
@@ -107,12 +107,12 @@ async def append_to_list_start(event, client):
 	set_state(user_id, 'list_ask_content', data)
 	
 	back_action = b'lists_ready' if is_ready else b'lists_custom'
-	msg = f"{i18n.get_msg('lists.ask_content')}\n\nعدد الرسائل الموجودة حالياً: {len(items)}"
+	msg = f"{i18n.text(user_id, 'lists.ask_content')}\n\n{i18n.text(user_id, 'lists.count', count=len(items))}"
 	
 	await send_or_edit(
 		event, client,
 		msg,
-		buttons=[get_back_button(i18n.get_msg('lists.cancel'), back_action)]
+		buttons=[get_back_button(i18n.text(user_id, 'lists.cancel'), back_action)]
 	)
 
 async def select_list(event, client):

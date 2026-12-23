@@ -1,3 +1,4 @@
+from utils import localization as i18n
 import asyncio
 import logging
 from utils.ui import send_notification
@@ -7,7 +8,7 @@ pending = set()
 async def deliver(name, recipients):
 	for user_id in recipients:
 		try:
-			await send_notification(user_id, f'تم حذف القائمة «{name}» من قبل المالك')
+			await send_notification(user_id, i18n.text(user_id, 'lists.removed', name=name))
 		except Exception as exc:
 			logging.warning('List notification failed: %s', type(exc).__name__)
 

@@ -1,3 +1,4 @@
+from utils import localization as i18n
 import asyncio
 import logging
 import re
@@ -16,9 +17,9 @@ async def lookup(client, msg, owner, match):
 		logging.debug('Previous owner unavailable: %s', type(exc).__name__)
 	return None
 
-async def contact(client, uid, user):
-	label = 'فتح المحادثة مع المالك السابق'
-	text = f'المالك السابق · ID {uid}'
+async def contact(client, uid, user, owner=None):
+	label = i18n.text(owner, 'block_transfer.contact')
+	text = i18n.text(owner, 'block_transfer.previous', uid=uid)
 	if not isinstance(user, types.User) or user.min or user.id != uid:
 		try:
 			user = await asyncio.wait_for(client.get_entity(types.PeerUser(uid)), 2)
@@ -26,7 +27,7 @@ async def contact(client, uid, user):
 			pass
 	if isinstance(user, types.User) and user.id == uid:
 		if user.deleted or user.bot:
-			return text + ' · الحساب غير متاح', None
+			return text + ' · ' + i18n.text(owner, 'block_transfer.unavailable'), None
 		name = ' '.join(utils.get_display_name(user).split())[:80]
 		if name:
 			text += ' · ' + name
@@ -40,16 +41,16 @@ async def notify(bot, client, owner, mid, result):
 	if not result:
 		return
 	try:
-		info, button = await contact(client, *result)
+		info, button = await contact(client, *result, owner=owner)
 		if not await enabled(owner):
 			return
-		text = f'إشعار نقل {mid}\n{info}'
-		close = [[Button.inline('إغلاق', b'close_notif')]]
+		text = i18n.text(owner, 'block_transfer.notice', mid=mid) + '\n' + info
+		close = [[Button.inline(i18n.text(owner, 'delete.close_btn'), b'close_notif')]]
 		if button:
 			try:
 				return await bot.send_message(owner, text, buttons=[[button]] + close, parse_mode=None)
 			except errors.BadRequestError:
-				text += '\nتعذّر إرفاق زر الحساب.'
+				text += '\n' + i18n.text(owner, 'block_transfer.failed')
 		await bot.send_message(owner, text, buttons=close, parse_mode=None)
 	except Exception as exc:
 		logging.warning('Previous owner notification failed: %s', type(exc).__name__)

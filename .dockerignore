@@ -5,6 +5,7 @@
 !login.py
 !prepare.py
 !messages.json
+!messages.en.json
 !database/
 !database/*.py
 !managers/

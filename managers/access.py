@@ -1,3 +1,4 @@
+from utils import localization as i18n
 from telethon import events
 from database import models
 from utils.ui import set_state
@@ -11,11 +12,11 @@ async def check(event):
 		return
 	set_state(user_id, None)
 	if user and user['is_paused']:
-		await event.respond('انت ممنوع من الاستخدام حاليا تواصل مع المالك')
+		await event.respond(i18n.text(event.sender_id, 'start.paused'))
 	elif getattr(event, 'raw_text', '') == '/start':
 		return
 	else:
-		await event.respond('لا توجد عضوية فعالة')
+		await event.respond(i18n.text(event.sender_id, 'start.inactive'))
 	raise events.StopPropagation
 
 def register_access(bot):

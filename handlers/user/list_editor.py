@@ -16,8 +16,8 @@ async def create_list_start(event, client):
 	back_action = b'lists_ready' if is_ready else b'lists_custom'
 	await send_or_edit(
 		event, client,
-		i18n.get_msg('lists.ask_name'),
-		buttons=[get_back_button(i18n.get_msg('lists.cancel'), back_action)]
+		i18n.text(user_id, 'lists.ask_name'),
+		buttons=[get_back_button(i18n.text(user_id, 'lists.cancel'), back_action)]
 	)
 
 def lines(text):
@@ -67,9 +67,9 @@ async def create_list_process(event, client):
 		data['items'] = []
 		set_state(user_id, 'list_ask_content', data)
 		buttons = [
-			get_back_button(i18n.get_msg('lists.cancel'), back_action)
+			get_back_button(i18n.text(user_id, 'lists.cancel'), back_action)
 		]
-		await send_or_edit(event, client, i18n.get_msg('lists.ask_content'), buttons)
+		await send_or_edit(event, client, i18n.text(user_id, 'lists.ask_content'), buttons)
 		
 	elif state == 'list_ask_content':
 		if event.message.media and not isinstance(event.message.media, types.MessageMediaWebPage):
@@ -83,16 +83,16 @@ async def create_list_process(event, client):
 			data['items'].extend(new_items)
 			set_state(user_id, 'list_ask_content', data)
 			if new_items[0]['type'] != 'text':
-				msg = i18n.get_msg('lists.media_added', default='تم إضافة ملف الوسائط بنجاح (الإجمالي: {count})')
+				msg = i18n.text(user_id, 'lists.media_added')
 			else:
-				msg = i18n.get_msg('lists.added_success')
+				msg = i18n.text(user_id, 'lists.added_success')
 			msg = msg.replace('{count}', str(len(data['items'])))
 		else:
-			msg = 'تعذر إضافة الملف، حاول مرة أخرى.'
+			msg = i18n.text(user_id, 'lists.failed')
 		buttons = []
 		if len(data['items']) > 0:
-			buttons.append([Button.inline(i18n.get_msg('lists.save'), b'list_save')])
-		buttons.append(get_back_button(i18n.get_msg('lists.cancel'), back_action))
+			buttons.append([Button.inline(i18n.text(user_id, 'lists.save'), b'list_save')])
+		buttons.append(get_back_button(i18n.text(user_id, 'lists.cancel'), back_action))
 		
 		await send_or_edit(event, client, msg, buttons)
 

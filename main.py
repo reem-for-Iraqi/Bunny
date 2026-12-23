@@ -27,7 +27,7 @@ async def main():
 	incident = await startup.initialize(setup_logging)
 	if incident is None:
 		raise SystemExit(1)
-	i18n.load_messages()
+	await i18n.load_preferences()
 	
 	bot = TelegramClient('bot_session', config.API_ID, config.API_HASH, sequential_updates=True)
 	
@@ -48,7 +48,7 @@ async def main():
 
 	try:
 		if config.OWNER_ID and conflicts(await models.get_commands()):
-			await bot.send_message(config.OWNER_ID, 'هذا الامر مستخدم مسبقا')
+			await bot.send_message(config.OWNER_ID, i18n.text(config.OWNER_ID, 'owner.conflict'))
 		users = await db.fetchall("SELECT user_id FROM users WHERE is_approved = 1 AND is_paused = 0")
 		for user in users:
 			await session_manager.start_session(user[0])

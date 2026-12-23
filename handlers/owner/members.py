@@ -17,10 +17,10 @@ async def members_dashboard(event, client):
 		name = u['username'] if u['username'] else str(u['user_id'])
 		buttons.append([Button.inline(f"{i} - {name}", f"member_show_{u['user_id']}".encode('utf-8'))])
 		
-	buttons.append([Button.inline(i18n.get_msg('owner.add_member_btn'), b'member_add')])
-	buttons.append(get_back_button(i18n.get_msg('settings.back'), b'main_menu'))
+	buttons.append([Button.inline(i18n.text(user_id, 'owner.add_member_btn'), b'member_add')])
+	buttons.append(get_back_button(i18n.text(user_id, 'settings.back'), b'main_menu'))
 	
-	await send_or_edit(event, client, i18n.get_msg('start.manage_members_btn'), buttons)
+	await send_or_edit(event, client, i18n.text(user_id, 'start.manage_members_btn'), buttons)
 
 async def add_member_start(event, client):
 	user_id = event.sender_id
@@ -30,8 +30,8 @@ async def add_member_start(event, client):
 	set_state(user_id, 'member_add')
 	await send_or_edit(
 		event, client,
-		i18n.get_msg('owner.ask_member'),
-		buttons=[get_back_button(i18n.get_msg('lists.cancel'), b'owner_members')]
+		i18n.text(user_id, 'owner.ask_member'),
+		buttons=[get_back_button(i18n.text(user_id, 'lists.cancel'), b'owner_members')]
 	)
 
 async def add_member_process(event, client):
@@ -56,10 +56,10 @@ async def add_member_process(event, client):
 		if existing_user and existing_user['is_approved']:
 			await send_or_edit(
 				event, client,
-				i18n.get_msg('owner.member_exists'),
+				i18n.text(user_id, 'owner.member_exists'),
 				buttons=[
-					get_back_button(i18n.get_msg('start.manage_members_btn'), b'owner_members'),
-					get_back_button(i18n.get_msg('settings.back'), b'main_menu')
+					get_back_button(i18n.text(user_id, 'start.manage_members_btn'), b'owner_members'),
+					get_back_button(i18n.text(user_id, 'settings.back'), b'main_menu')
 				]
 			)
 			set_state(user_id, None)
@@ -74,11 +74,11 @@ async def add_member_process(event, client):
 		await session_manager.start_session(entity.id)
 
 		await members_dashboard(event, client)
-	except Exception as e:
+	except Exception:
 		await send_or_edit(
 			event, client,
-			f"Error: {e}",
-			buttons=[get_back_button(i18n.get_msg('settings.back'), b'owner_members')]
+			i18n.text(user_id, 'owner.lookup_error'),
+			buttons=[get_back_button(i18n.text(user_id, 'settings.back'), b'owner_members')]
 		)
 
 async def member_manage(event, client):
@@ -93,17 +93,17 @@ async def member_manage(event, client):
 	from database import db
 	from managers import session_manager
 	if action == 'show':
-		toggle = ('استئناف الاستخدام', 'resume') if row['is_paused'] else ('إيقاف الاستخدام مؤقتًا', 'pause')
+		toggle = (i18n.text(event.sender_id, 'owner.resume'), 'resume') if row['is_paused'] else (i18n.text(event.sender_id, 'owner.pause'), 'pause')
 		buttons = [
-			[Button.inline('إزالة العضوية', f'member_remove_{target}'.encode())],
-			[Button.inline('إزالة العضوية مع البيانات', f'member_purge_{target}'.encode())],
+			[Button.inline(i18n.text(event.sender_id, 'owner.remove'), f'member_remove_{target}'.encode())],
+			[Button.inline(i18n.text(event.sender_id, 'owner.purge'), f'member_purge_{target}'.encode())],
 			[Button.inline(toggle[0], f'member_{toggle[1]}_{target}'.encode())],
-			get_back_button('رجوع', b'owner_members')
+			get_back_button(i18n.text(event.sender_id, 'settings.return'), b'owner_members')
 		]
 		return await send_or_edit(event, client, f"{row['username'] or ''} · {target}", buttons)
 	if action == 'purge':
-		buttons = [[Button.inline('تأكيد إزالة العضوية مع البيانات', f'member_confirm_{target}'.encode())], get_back_button('رجوع', b'owner_members')]
-		return await send_or_edit(event, client, f'حذف بيانات العضو {target} نهائيًا؟', buttons)
+		buttons = [[Button.inline(i18n.text(event.sender_id, 'owner.confirm'), f'member_confirm_{target}'.encode())], get_back_button(i18n.text(event.sender_id, 'settings.return'), b'owner_members')]
+		return await send_or_edit(event, client, i18n.text(event.sender_id, 'owner.question', target=target), buttons)
 	if action == 'resume':
 		await db.execute("UPDATE users SET is_paused = 0 WHERE user_id = ?", (target,))
 		await session_manager.start_session(target)

@@ -20,10 +20,10 @@ import main
 async def check():
 	assert os.getuid() == 10001
 	assert main.main and flow.request
-	localization.load_messages()
-	assert localization.MESSAGES
+	assert localization.text(42, 'start.settings_btn') == 'إدارة الإعدادات'
 	await db.init_db()
 	await models.add_user(42, 'test')
+	await models.update_settings(42, language='en')
 	await models.save_session(42, 'simulation')
 
 asyncio.run(check())
@@ -32,5 +32,8 @@ compose python /app/prepare.py
 compose python - <<'PY'
 import asyncio
 from database import models
+from utils import localization
+asyncio.run(localization.load_preferences())
+assert localization.text(42, 'start.settings_btn') == 'Settings'
 assert asyncio.run(models.get_session(42)) == 'simulation'
 PY

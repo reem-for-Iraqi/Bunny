@@ -1,5 +1,5 @@
 from telethon import events, types
-from .checks import permission_error
+from utils import localization as i18n
 
 class Progress:
 	def __init__(self, name, chat_id):
@@ -51,21 +51,22 @@ class Progress:
 		if hasattr(client, 'remove_event_handler'):
 			client.remove_event_handler(self.update, events.MessageDeleted)
 
-	def summary(self, stopped=False):
+	def summary(self, stopped=False, user_id=None):
 		unknown = self.unknown
 		if stopped:
-			title = 'تم إيقاف الحذف'
+			key = 'delete.stopped'
 		elif self.reason:
-			if self.reason == permission_error and not self.deleted and not unknown:
-				return permission_error
-			title = 'توقف الحذف لتعذّر التحقق من الصلاحية' if self.reason == permission_error else self.reason
+			if self.reason == 'delete.permission' and not self.deleted and not unknown:
+				return i18n.text(user_id, self.reason)
+			key = 'delete.unverified' if self.reason == 'delete.permission' else self.reason
 		elif not self.deleted and not unknown:
-			title = 'جميع الرسائل مستثناة' if self.excluded else 'لا توجد رسائل للحذف'
+			key = 'delete.excluded' if self.excluded else 'delete.empty'
 		else:
-			title = 'انتهت عملية الحذف'
-		text = f'{title} في «{self.name}».'
+			key = 'delete.done'
+		title = i18n.text(user_id, key)
+		text = i18n.text(user_id, 'delete.summary', title=title, chat=self.name)
 		if self.deleted or (stopped and not unknown):
-			text += f' تأكد حذف {self.deleted} رسالة.'
+			text += ' ' + i18n.text(user_id, 'delete.confirmed', count=self.deleted)
 		if unknown:
-			text += f' تعذّر تأكيد حذف {unknown} رسالة.'
+			text += ' ' + i18n.text(user_id, 'delete.unknown', count=unknown)
 		return text

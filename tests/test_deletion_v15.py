@@ -37,7 +37,7 @@ class Deletion(Case):
 			with patch.object(asyncio, 'sleep', AsyncMock()):
 				await toggles.handle_toggle_exclude(self.event, 2, 6)
 			self.assertEqual(self.client.get_messages.await_count, attempts)
-			self.assertEqual(self.notice.await_args.args[1], checks.album_error)
+			self.assertEqual(self.notice.await_args.args[1], 'تعذّر تحديد الرسالة أو الألبوم، حاول مرة أخرى.')
 		async with exclusions.shared(10) as entry:
 			self.assertEqual(entry[1], {6})
 
@@ -84,7 +84,7 @@ class Deletion(Case):
 		with patch.object(asyncio, 'sleep', AsyncMock()) as sleep:
 			await tasks.handle_delete_messages(self.event, 2, cmd_msg_id=120)
 		self.assertEqual(sleep.await_args_list, [call(.2), call(.5), call(1)])
-		self.notice.assert_awaited_once_with(2, checks.permission_error)
+		self.notice.assert_awaited_once_with(2, 'تعذّر التحقق من صلاحية الحذف، حاول مرة أخرى.')
 		self.event.delete.assert_not_awaited()
 
 	async def test_denied(self):

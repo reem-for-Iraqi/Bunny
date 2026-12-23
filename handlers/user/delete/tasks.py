@@ -1,9 +1,10 @@
+from utils import localization as i18n
 import logging
 import asyncio
 from contextlib import aclosing, nullcontext
 from utils.ui import send_notification
 from .engine import execute_delete_units
-from .checks import has_delete_permission, get_chat_info, resolve_message_group, permission_error, album_error
+from .checks import has_delete_permission, get_chat_info, resolve_message_group
 from .progress import Progress
 
 async def messages_in_range(client, chat_id, low, high, cmd_id, own):
@@ -27,11 +28,11 @@ async def run_delete(event, user_id, count, cmd_id, own=False, edges=None):
 		chat, name = await get_chat_info(client, chat_id)
 		progress.name = name
 	except Exception:
-		return await send_notification(user_id, permission_error)
+		return await send_notification(user_id, i18n.text(user_id, 'delete.permission'))
 	try:
 		if cmd_id:
 			if not await has_delete_permission(client, chat, chat_id, own):
-				return await send_notification(user_id, permission_error)
+				return await send_notification(user_id, i18n.text(user_id, 'delete.permission'))
 			try:
 				await event.delete()
 			except Exception:
@@ -50,7 +51,7 @@ async def run_delete(event, user_id, count, cmd_id, own=False, edges=None):
 			await execute_delete_units(client, chat, chat_id, user_id, progress, messages, count, own)
 	except Exception as e:
 		logging.warning("History unavailable: %s", type(e).__name__)
-		await send_notification(user_id, album_error if edges else 'تعذّر بدء الحذف')
+		await send_notification(user_id, i18n.text(user_id, 'delete.album') if edges else i18n.text(user_id, 'delete.failed'))
 
 async def handle_delete_messages(event, db_user_id, count=None, cmd_msg_id=None):
 	await run_delete(event, db_user_id, count, cmd_msg_id)

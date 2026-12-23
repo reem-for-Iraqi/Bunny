@@ -1,3 +1,4 @@
+from utils import localization as i18n
 import asyncio
 import json
 import logging
@@ -21,6 +22,13 @@ def reason(exc):
 	if temporary(exc):
 		return 'تعذّرت التهيئة مؤقتًا، ستتم إعادة المحاولة'
 	return 'توقّف التشغيل لحماية البيانات. راجع التهيئة وسلامة القاعدة'
+
+def reason_en(exc):
+	if isinstance(exc, (InvalidTag, FileNotFoundError)):
+		return 'Could not open or verify the session key.'
+	if temporary(exc):
+		return 'Startup failed temporarily. Retrying.'
+	return 'Startup stopped to protect data. Check configuration and database integrity.'
 
 def post(text):
 	if not config.OWNER_ID or not config.BOT_TOKEN:
@@ -72,12 +80,12 @@ class Incident:
 			return
 		self.next_try = time.time() + 300
 		self.save()
-		self.sent = await notify('⚠️ Telyx · ' + reason(exc))
+		self.sent = await notify('Telyx · ' + reason(exc) + '\n' + reason_en(exc))
 		self.save()
 
 	async def recovered(self):
 		if self.sent:
-			await notify('عاد Telyx للعمل بنجاح.')
+			await notify(i18n.text(config.OWNER_ID, 'owner.recovered'))
 		self.sent = False
 		self.next_try = 0
 		try:

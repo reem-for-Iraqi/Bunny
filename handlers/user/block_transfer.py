@@ -1,3 +1,4 @@
+from utils import localization as i18n
 import asyncio
 from handlers.user import previous_owner
 from handlers.user.transfer_delete import resolve_transfer
@@ -7,8 +8,8 @@ from database import models, db
 from handlers.user.transfer_checks import classify, SERVICE
 from utils.ui import send_notification
 
-def get_block_transfer_status(settings):
-	return 'مفعّل' if settings.get('block_transfer') else 'معطّل'
+def get_block_transfer_status(settings, user_id=None):
+	return i18n.text(user_id, 'settings.enabled') if settings.get('block_transfer') else i18n.text(user_id, 'settings.disabled')
 
 async def toggle_block_transfer(event, client):
 	from handlers.user.settings import settings_dashboard
@@ -47,7 +48,7 @@ async def check_block_transfer(event, db_user_id):
 	try:
 		peer = await event.get_input_chat()
 	except Exception:
-		await send_notification(db_user_id, f'تعذّر فحص إشعار النقل {msg.id}')
+		await send_notification(db_user_id, i18n.text(db_user_id, 'block_transfer.inspect', mid=msg.id))
 		return True
 	async with asyncio.TaskGroup() as tasks:
 		if bot:
@@ -71,7 +72,7 @@ async def reject(client, peer, msg, db_user_id, match):
 					return True
 	except Exception:
 		pass
-	await send_notification(db_user_id, f'تعذّر تأكيد النتيجة لإشعار النقل {msg.id}. راجع تيليجرام.')
+	await send_notification(db_user_id, i18n.text(db_user_id, 'block_transfer.unknown', mid=msg.id))
 	return True
 
 def register_block_transfer_handlers(bot):

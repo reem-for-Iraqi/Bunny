@@ -1,3 +1,4 @@
+from utils import localization as i18n
 from telethon import events
 from database import db
 from managers import session_manager
@@ -5,8 +6,8 @@ from utils.ui import send_or_edit, get_back_button, send_notification
 
 async def auth_start(event, client):
 	await send_or_edit(
-		event, client, 'اربط حسابك من الطرفية الموثوقة عبر login.py. لا ترسل رمز الدخول أو كلمة المرور في المحادثة.',
-		buttons=[get_back_button('رجوع', b'main_menu')]
+		event, client, i18n.text(event.sender_id, 'start.link'),
+		buttons=[get_back_button(i18n.text(event.sender_id, 'settings.return'), b'main_menu')]
 	)
 
 async def logout_handler(event, client):
@@ -15,7 +16,7 @@ async def logout_handler(event, client):
 		done = await session_manager.logout_client(event.sender_id)
 	except Exception:
 		done = False
-	text = 'تم تسجيل الخروج' if done else 'تعذّر تأكيد الخروج. تحقق من الأجهزة في تيليجرام وأعد المحاولة.'
+	text = i18n.text(event.sender_id, 'start.signed_out') if done else i18n.text(event.sender_id, 'start.unconfirmed')
 	await send_notification(event.sender_id, text)
 	await start_handler(event, client)
 

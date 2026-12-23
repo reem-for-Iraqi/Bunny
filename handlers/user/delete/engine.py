@@ -5,7 +5,7 @@ from telethon.errors import ChatAdminRequiredError, FloodWaitError
 import config
 from database import exclusions
 from utils.ui import send_notification
-from .checks import has_delete_permission, permission_error
+from .checks import has_delete_permission
 
 async def batches(messages, count):
 	batch = []
@@ -35,7 +35,7 @@ async def batches(messages, count):
 async def send_batch(client, chat, chat_id, batch, entry, progress, own):
 	for attempt in range(2):
 		if not await has_delete_permission(client, chat, chat_id, own):
-			progress.reason = permission_error
+			progress.reason = 'delete.permission'
 			return False
 		async with exclusions.lock(chat_id):
 			_, ids, groups = entry
@@ -49,12 +49,12 @@ async def send_batch(client, chat, chat_id, batch, entry, progress, own):
 			return True
 		except ChatAdminRequiredError:
 			progress.discard(selected)
-			progress.reason = 'توقف الحذف لفقدان الصلاحية'
+			progress.reason = 'delete.lost'
 			return False
 		except FloodWaitError as exc:
 			progress.discard(selected)
 			if attempt:
-				progress.reason = 'توقف الحذف بسبب حد الطلبات'
+				progress.reason = 'delete.limit'
 				return False
 			await asyncio.sleep(exc.seconds + 1)
 		except Exception as exc:
@@ -74,11 +74,11 @@ async def execute_delete_units(client, chat, chat_id, user_id, progress, message
 					break
 	except Exception as exc:
 		logging.warning("Deletion stopped: %s", type(exc).__name__)
-		progress.reason = 'تعذّر إكمال الحذف'
+		progress.reason = 'delete.incomplete'
 	finally:
 		progress.detach(client)
 	progress.sent = True
-	notice = asyncio.create_task(send_notification(user_id, progress.summary()))
+	notice = asyncio.create_task(send_notification(user_id, progress.summary(user_id=user_id)))
 	try:
 		await asyncio.shield(notice)
 	except asyncio.CancelledError:

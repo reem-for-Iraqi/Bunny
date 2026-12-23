@@ -13,6 +13,7 @@ tables = {
 	''',
 	'settings': '''
 		user_id INTEGER PRIMARY KEY,
+		language TEXT NOT NULL DEFAULT 'ar' CHECK (language IN ('ar', 'en')),
 		interval_ms INTEGER DEFAULT 1000,
 		random_send BOOLEAN DEFAULT 0,
 		reply_status TEXT DEFAULT 'continuous',

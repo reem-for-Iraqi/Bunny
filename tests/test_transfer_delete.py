@@ -55,7 +55,7 @@ class Client:
 class Fallback(Case):
 	async def prepare(self, group=False):
 		await models.update_settings(2, block_transfer=1)
-		msg = notice('⚠️ تم نقل مجموعة: تجربة إليك.', 'رفض نقل المجموعة') if group else notice()
+		msg = notice('\u26a0\ufe0f تم نقل مجموعة: تجربة إليك.', 'رفض نقل المجموعة') if group else notice()
 		msg.date = datetime.now(timezone.utc)
 		self.client = Client(msg, group)
 		self.event = Record(client=self.client, message=msg, get_input_chat=AsyncMock(return_value=types.InputPeerSelf()))
@@ -134,7 +134,7 @@ class Fallback(Case):
 		after = notice()
 		after.date = self.client.msg.date
 		after.reply_markup = None
-		after.message += '\n❌ تم رفض النقل'
+		after.message += '\n\u274c تم رفض النقل'
 		self.client.get_messages = AsyncMock(side_effect=[self.client.msg, after])
 		self.assertNotIn(functions.channels.DeleteChannelRequest, await self.run_event())
 		self.assertEqual(self.client.get_messages.await_count, 2)
@@ -153,7 +153,7 @@ class Fallback(Case):
 		after = notice()
 		after.date = self.client.msg.date
 		after.reply_markup = None
-		after.message += '\n❌ تم رفض النقل'
+		after.message += '\n\u274c تم رفض النقل'
 		async def read(peer, ids):
 			return after if self.client.calls else None
 		self.client.get_messages = AsyncMock(side_effect=read)
@@ -213,6 +213,6 @@ class Fallback(Case):
 
 	async def test_cross_in_title(self):
 		await self.prepare()
-		self.client.msg.message = '⚠️ تم نقل قناة: تجربة ❌ إليك.\nقام المالك السابق لقناة: تجربة ❌ بنقل القناة إليك.'
-		self.client.chat.title = 'تجربة ❌'
+		self.client.msg.message = '\u26a0\ufe0f تم نقل قناة: تجربة \u274c إليك.\nقام المالك السابق لقناة: تجربة \u274c بنقل القناة إليك.'
+		self.client.chat.title = 'تجربة \u274c'
 		self.assertIn(functions.messages.GetBotCallbackAnswerRequest, await self.run_event())

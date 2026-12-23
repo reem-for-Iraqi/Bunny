@@ -14,13 +14,13 @@ async def monitor_dashboard(event, client):
 		target_name = user['target_name']
 		target_id = user['target_id']
 		is_paused = user['is_paused']
-		status_icon = "⏸" if is_paused else "▶️"
-		buttons.append([Button.inline(f"{status_icon} {target_name}", f"monitor_manage_{target_id}".encode('utf-8'))])
+		status = i18n.text(user_id, 'monitor.paused' if is_paused else 'monitor.active')
+		buttons.append([Button.inline(f"{status} · {target_name}", f"monitor_manage_{target_id}".encode('utf-8'))])
 		
-	buttons.append([Button.inline(i18n.get_msg('monitor.add_btn'), b'monitor_add')])
-	buttons.append(get_back_button(i18n.get_msg('settings.back'), b'user_settings'))
+	buttons.append([Button.inline(i18n.text(user_id, 'monitor.add_btn'), b'monitor_add')])
+	buttons.append(get_back_button(i18n.text(user_id, 'settings.back'), b'user_settings'))
 	
-	await send_or_edit(event, client, i18n.get_msg('monitor.title'), buttons)
+	await send_or_edit(event, client, i18n.text(user_id, 'monitor.title'), buttons)
 
 async def manage_user_dashboard(event, client, override_target_id=None):
 	user_id = event.sender_id
@@ -36,12 +36,12 @@ async def manage_user_dashboard(event, client, override_target_id=None):
 		return
 		
 	is_paused = monitored_user['is_paused']
-	toggle_btn_text = i18n.get_msg('monitor.resume_btn') if is_paused else i18n.get_msg('monitor.pause_btn')
+	toggle_btn_text = i18n.text(user_id, 'monitor.resume_btn') if is_paused else i18n.text(user_id, 'monitor.pause_btn')
 	
 	buttons = [
 		[Button.inline(toggle_btn_text, f"monitor_toggle_{target_id}".encode('utf-8'))],
-		[Button.inline(i18n.get_msg('monitor.delete_btn'), f"monitor_delete_{target_id}".encode('utf-8'))],
-		get_back_button(i18n.get_msg('settings.back'), b'monitor_dashboard')
+		[Button.inline(i18n.text(user_id, 'monitor.delete_btn'), f"monitor_delete_{target_id}".encode('utf-8'))],
+		get_back_button(i18n.text(user_id, 'settings.back'), b'monitor_dashboard')
 	]
 	
 	await send_or_edit(event, client, monitored_user['target_name'], buttons)
@@ -71,8 +71,8 @@ async def add_monitor_start(event, client):
 	set_state(user_id, 'monitor_add')
 	await send_or_edit(
 		event, client,
-		i18n.get_msg('monitor.ask_user'),
-		buttons=[get_back_button(i18n.get_msg('settings.back'), b'monitor_dashboard')]
+		i18n.text(user_id, 'monitor.ask_user'),
+		buttons=[get_back_button(i18n.text(user_id, 'settings.back'), b'monitor_dashboard')]
 	)
 
 async def add_monitor_process(event, client):
@@ -101,8 +101,8 @@ async def add_monitor_process(event, client):
 	except Exception:
 		await send_or_edit(
 			event, client,
-			i18n.get_msg('monitor.not_found'),
-			buttons=[get_back_button(i18n.get_msg('settings.back'), b'monitor_dashboard')]
+			i18n.text(user_id, 'monitor.not_found'),
+			buttons=[get_back_button(i18n.text(user_id, 'settings.back'), b'monitor_dashboard')]
 		)
 
 async def delete_notification(event, client):
@@ -130,7 +130,7 @@ async def check_and_notify_monitored_message(event, db_user_id):
 			chat_name = getattr(chat, 'title', str(event.chat_id)) if chat else str(event.chat_id)
 			message_text = event.message.message or ""
 			
-			notification_text = i18n.get_msg('monitor.notification', user_name=user_name, chat_name=chat_name, message=message_text)
+			notification_text = i18n.text(db_user_id, 'monitor.notification', user_name=user_name, chat_name=chat_name, message=message_text)
 			
 			chat_username = getattr(chat, 'username', None)
 			if chat_username:
@@ -141,8 +141,8 @@ async def check_and_notify_monitored_message(event, db_user_id):
 			
 			buttons = [
 				[
-					Button.url(i18n.get_msg('monitor.read_btn', default="قراءة"), msg_link),
-					Button.inline(i18n.get_msg('monitor.delete_notif_btn', default="حذف"), b'delnotif')
+					Button.url(i18n.text(db_user_id, 'monitor.read_btn'), msg_link),
+					Button.inline(i18n.text(db_user_id, 'monitor.delete_notif_btn'), b'delnotif')
 				]
 			]
 			

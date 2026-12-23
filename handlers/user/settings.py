@@ -9,33 +9,34 @@ async def settings_dashboard(event, client):
 	settings = await models.get_settings(user_id)
 	set_state(user_id, None)
 	
-	random_text = i18n.get_msg('settings.random_on') if settings['random_send'] else i18n.get_msg('settings.random_off')
-	status_text = i18n.get_msg('settings.status_continuous') if settings['reply_status'] == 'continuous' else i18n.get_msg('settings.status_interaction')
+	random_text = i18n.text(user_id, 'settings.random_on') if settings['random_send'] else i18n.text(user_id, 'settings.random_off')
+	status_text = i18n.text(user_id, 'settings.status_continuous') if settings['reply_status'] == 'continuous' else i18n.text(user_id, 'settings.status_interaction')
 	mute_reply_val = settings['mute_reply'] if 'mute_reply' in settings.keys() else 0
-	mute_reply_text = i18n.get_msg('settings.mute_reply_on') if mute_reply_val else i18n.get_msg('settings.mute_reply_off')
+	mute_reply_text = i18n.text(user_id, 'settings.mute_reply_on') if mute_reply_val else i18n.text(user_id, 'settings.mute_reply_off')
 	
 	from handlers.user.block_transfer import get_block_transfer_status
-	block_transfer_status = get_block_transfer_status(settings)
+	block_transfer_status = get_block_transfer_status(settings, user_id)
 	
 	buttons = [
-		[Button.inline(f"{i18n.get_msg('settings.interval')}: {settings['interval_ms']}ms", b'settings_interval')],
-		[Button.inline(f"{i18n.get_msg('settings.random')}: {random_text}", b'settings_random')],
-		[Button.inline(f"{i18n.get_msg('settings.reply_status')}: {status_text}", b'settings_status')],
-		[Button.inline(f"{i18n.get_msg('settings.mute_reply')}: {mute_reply_text}", b'settings_mute_reply')],
+		[Button.inline(i18n.text(user_id, 'settings.language'), b'language_menu')],
+		[Button.inline(f"{i18n.text(user_id, 'settings.interval')}: {settings['interval_ms']}ms", b'settings_interval')],
+		[Button.inline(f"{i18n.text(user_id, 'settings.random')}: {random_text}", b'settings_random')],
+		[Button.inline(f"{i18n.text(user_id, 'settings.reply_status')}: {status_text}", b'settings_status')],
+		[Button.inline(f"{i18n.text(user_id, 'settings.mute_reply')}: {mute_reply_text}", b'settings_mute_reply')],
 	]
 	
 	if await models.get_session(user_id):
-		buttons.append([Button.inline(i18n.get_msg('monitor.title'), b'monitor_dashboard')])
+		buttons.append([Button.inline(i18n.text(user_id, 'monitor.title'), b'monitor_dashboard')])
 		
-	buttons.append([Button.inline(f"{i18n.get_msg('block_transfer.title')}: {block_transfer_status}", b'settings_block_transfer')])
+	buttons.append([Button.inline(f"{i18n.text(user_id, 'block_transfer.title')}: {block_transfer_status}", b'settings_block_transfer')])
 	
 	keep_online_val = settings['keep_online'] if 'keep_online' in settings.keys() else 0
-	keep_online_text = i18n.get_msg('settings.keep_online_on') if keep_online_val else i18n.get_msg('settings.keep_online_off')
-	buttons.append([Button.inline(f"{i18n.get_msg('settings.keep_online')}: {keep_online_text}", b'settings_keep_online')])
+	keep_online_text = i18n.text(user_id, 'settings.keep_online_on') if keep_online_val else i18n.text(user_id, 'settings.keep_online_off')
+	buttons.append([Button.inline(f"{i18n.text(user_id, 'settings.keep_online')}: {keep_online_text}", b'settings_keep_online')])
 	
-	buttons.append(get_back_button(i18n.get_msg('settings.back'), b'main_menu'))
+	buttons.append(get_back_button(i18n.text(user_id, 'settings.back'), b'main_menu'))
 	
-	text = i18n.get_msg('settings.title') + '\n\nرفض نقل الملكية يشمل الحذف النهائي للجميع إذا فشل الرفض وتأكد النقل وبقاء الملكية.'
+	text = i18n.text(user_id, 'settings.title') + '\n\n' + i18n.text(user_id, 'settings.warning')
 	await send_or_edit(event, client, text, buttons)
 
 async def settings_toggle(event, client):
@@ -75,8 +76,8 @@ async def ask_interval(event, client):
 	set_state(user_id, 'settings_interval')
 	await send_or_edit(
 		event, client,
-		i18n.get_msg('settings.interval_prompt'),
-		buttons=[get_back_button(i18n.get_msg('settings.back'), b'user_settings')]
+		i18n.text(user_id, 'settings.interval_prompt'),
+		buttons=[get_back_button(i18n.text(user_id, 'settings.back'), b'user_settings')]
 	)
 
 async def set_interval(event, client):
@@ -93,11 +94,28 @@ async def set_interval(event, client):
 	else:
 		await send_or_edit(
 			event, client,
-			i18n.get_msg('errors.invalid_input'),
-			buttons=[get_back_button(i18n.get_msg('settings.back'), b'user_settings')]
+			i18n.text(user_id, 'errors.invalid_input'),
+			buttons=[get_back_button(i18n.text(user_id, 'settings.back'), b'user_settings')]
 		)
 
+async def select_language(event, client):
+	user_id = event.sender_id
+	set_state(user_id, None)
+	if event.data == b'language_menu':
+		buttons = [
+			[Button.inline(i18n.text(user_id, 'settings.arabic'), b'language_ar'), Button.inline(i18n.text(user_id, 'settings.english'), b'language_en')],
+			get_back_button(i18n.text(user_id, 'settings.back'), b'user_settings')
+		]
+		return await send_or_edit(event, client, i18n.text(user_id, 'settings.choose'), buttons)
+	if event.data not in (b'language_ar', b'language_en'):
+		return
+	value = event.data[-2:].decode()
+	await models.update_settings(user_id, language=value)
+	i18n.remember(user_id, value)
+	await settings_dashboard(event, client)
+
 def register_settings_handlers(bot):
+	bot.add_event_handler(lambda e: select_language(e, bot), events.CallbackQuery(pattern=br'language_(menu|ar|en)$'))
 	bot.add_event_handler(lambda e: settings_dashboard(e, bot), events.CallbackQuery(data=b'user_settings'))
 	bot.add_event_handler(lambda e: settings_toggle(e, bot), events.CallbackQuery(pattern=b'settings_(random|status|mute_reply|keep_online)'))
 	bot.add_event_handler(lambda e: ask_interval(e, bot), events.CallbackQuery(data=b'settings_interval'))
