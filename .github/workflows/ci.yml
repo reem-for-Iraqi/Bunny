@@ -1,7 +1,7 @@
 name: Telyx
 on:
   push:
-    branches: [main, 'setup/**']
+    branches: [main]
   pull_request:
     branches: [main]
   workflow_dispatch:
@@ -47,14 +47,13 @@ jobs:
       - run: docker save -o "$RUNNER_TEMP/image.tar" telyx:check
       - name: Scan image
         run: |
-          docker run --rm -v "$RUNNER_TEMP/image.tar:/image.tar:ro" aquasec/trivy:0.69.3 image \
+          docker run --rm -v "$RUNNER_TEMP/image.tar:/image.tar:ro" aquasec/trivy:0.69.3@sha256:bcc376de8d77cfe086a917230e818dc9f8528e3c852f7b1aff648949b6258d1c image \
             --input /image.tar --scanners vuln --ignore-unfixed --severity HIGH,CRITICAL --exit-code 1
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
-        if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
         with:
           name: container
           path: ${{ runner.temp }}/image.tar
-          retention-days: 1
+          retention-days: 7
   publish:
     needs: [verify, image]
     if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'

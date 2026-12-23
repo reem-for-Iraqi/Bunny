@@ -30,3 +30,20 @@ python -W error -m unittest discover -s tests
 pip-audit --no-deps --disable-pip -r requirements.lock
 python -m tests.stress_delete
 ~~~
+
+## Docker image · صورة التشغيل
+
+[GitHub Actions](https://github.com/reem-for-Iraqi/Telyx/actions/workflows/ci.yml)
+
+افتح التشغيل الناجح ثم نزّل **container** خلال سبعة أيام. فك ضغط الملف ونفّذ الأوامر التالية من مجلد المشروع بعد وضع image.tar فيه. ارجع إلى دليل التشغيل لتهيئة بياناتك. صورة الاختبار مبنية لنظام Linux على معالجات amd64.
+
+Download **container** from a successful run within seven days. Extract image.tar and load it from the repository root on Linux amd64. Use the matching guide to initialize or restore state.
+
+~~~sh
+docker load -i image.tar
+export TELYX_IMAGE=telyx:check
+~~~
+
+To keep this image across terminal sessions, set TELYX_IMAGE=telyx:check in .env. Select the downloaded image instead of running the local build steps.
+
+لاستمرار استخدام الصورة بعد إغلاق الطرفية، أضف TELYX_IMAGE=telyx:check إلى ملف الإعدادات وتجاوز خطوة البناء المحلي.

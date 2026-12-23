@@ -4,6 +4,8 @@ COPY requirements.lock .
 RUN python -m pip wheel --no-cache-dir --wheel-dir=/wheels -r requirements.lock
 
 FROM python:3.12-slim-bookworm
+LABEL org.opencontainers.image.source="https://github.com/reem-for-Iraqi/Telyx"
+STOPSIGNAL SIGINT
 ENV PYTHONUNBUFFERED=1 PYTHONDONTWRITEBYTECODE=1 PYTHONPATH=/app TELYX_KEY_FILE=/keys/session.key HOME=/state
 WORKDIR /app
 COPY requirements.lock .
