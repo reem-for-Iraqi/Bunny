@@ -2,7 +2,7 @@
 
 # Protect a message from deletion
 
-Exclude a particular message from Telyx deletion commands.
+Exclude a particular message from Bunny deletion commands.
 
 **Target chat → Reply to a message**
 
@@ -10,7 +10,7 @@ Exclude a particular message from Telyx deletion commands.
 2. Check the notification to see whether protection was added or removed. For an album, the exclusion covers the entire album.
 3. To remove the exclusion, reply with the same command again.
 
-> Exclusions are shared across Telyx accounts in that chat. They cannot prevent manual deletion in Telegram.
+> Exclusions are shared across Bunny accounts in that chat. They cannot prevent manual deletion in Telegram.
 
 ## Related guides
 

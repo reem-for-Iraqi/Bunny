@@ -8,9 +8,9 @@ Select a row to read how the command works before using it.
 
 1. Send `/start` in the bot’s private chat to open the dashboard. Type the other commands yourself in the target chat using your linked account.
 
-> The owner can customize keywords and symbols. Telyx may remove command messages after sending, but others could still see them.
+> The owner can customize keywords and symbols. Bunny may remove command messages after sending, but others could still see them.
 
-- [`/start` Welcome to Telyx](intro.md)
+- [`/start` Welcome to Bunny](intro.md)
 - [`start` Send a list continuously](send.md)
 - [`stop` Stop one task or all tasks](stop.md)
 - [`start_【/】` Add a prefix or suffix](format.md)

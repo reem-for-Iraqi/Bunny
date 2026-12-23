@@ -1,4 +1,5 @@
 from utils import localization as i18n
+from managers.alerts import critical
 import asyncio
 import logging
 import random
@@ -86,14 +87,15 @@ async def watch(user_id):
 			await asyncio.shield(client.disconnected)
 		except invalid:
 			await db.execute("DELETE FROM sessions WHERE user_id = ? AND logout_pending = 0", (user_id,))
-			await send_notification(user_id, i18n.text(user_id, 'start.expired'))
+			await send_notification(user_id, i18n.text(user_id, 'start.expired'), urgent=True)
 			return
 		except temporary as e:
 			logging.warning('Reconnect: %s', type(e).__name__)
 			wait = getattr(e, 'seconds', 0)
 		except Exception as e:
 			logging.warning("Connection paused: %s", type(e).__name__)
-			await send_notification(user_id, i18n.text(user_id, 'start.connection'))
+			await send_notification(user_id, i18n.text(user_id, 'start.connection'), urgent=True)
+			await critical('owner.session_fault', user_id)
 			return
 		finally:
 			clients.pop(user_id, None)

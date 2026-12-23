@@ -1,4 +1,4 @@
-# Telyx 1.0.0 · Operations
+# Bunny 1.0.0 · Operations
 
 [العربية](operations-ar.md) · [Project](../README.md)
 
@@ -62,4 +62,10 @@ For rollback, stop the service and restore the prior image tag with its matching
 
 ## Verification
 
-Run the checks in the project README with Python 3.12. The stress test simulates traffic. CI builds the Linux image, checks non-root execution, loads a simulated encrypted session across disposable containers and scans the image. No test contacts Telegram. Publishing is restricted to main after both jobs succeed. A successful build does not deploy a server. View runs under Actions → Telyx.
+Run the checks in the project README with Python 3.12. The stress test simulates traffic. CI builds the Linux image, checks non-root execution, loads a simulated encrypted session across disposable containers and scans the image. No test contacts Telegram. Publishing is restricted to main after both jobs succeed. A successful build does not deploy a server. View runs under Actions → Bunny.
+
+## Name and alerts
+
+On startup the bot tries to set its default, Arabic and English display name to Bunny. The username, storage volumes, key paths and environment variable names stay unchanged.
+
+Routine reports are silent. Busy and task limit reminders are limited to one per minute per user, language and reason. Unexpected session failures and unconfirmed ownership protection outcomes trigger generic owner alerts, limited to one per issue type every 15 minutes while running. These alerts omit chat names and contents.

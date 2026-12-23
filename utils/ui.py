@@ -1,6 +1,10 @@
 import logging
 import typing
-from telethon import TelegramClient, events
+import time
+from collections import OrderedDict
+from telethon import TelegramClient, events, errors
+
+recent = OrderedDict()
 
 last_messages: typing.Dict[int, int] = {}
 user_states: typing.Dict[int, str] = {}
@@ -37,9 +41,12 @@ async def send_or_edit(event: typing.Union[events.NewMessage.Event, events.Callb
 			msg = await client.edit_message(user_id, last_messages[user_id], text, buttons=buttons, **kwargs)
 			if msg:
 				return msg
+		except errors.MessageNotModifiedError:
+			return
 		except Exception:
 			pass
 			
+	kwargs.setdefault("silent", True)
 	msg = await client.send_message(user_id, text, buttons=buttons, **kwargs)
 	if user_id in last_messages:
 		try:
@@ -53,14 +60,28 @@ def get_back_button(text: str, data: bytes):
 	from telethon import Button
 	return [Button.inline(text, data)]
 
-async def send_notification(user_id: int, text: str):
+async def send_notification(user_id: int, text: str, *, urgent=False, topic=None):
 	from managers import session_manager
 	from telethon import Button
 	from utils import localization as i18n
 	try:
 		if session_manager.bot_client:
 			buttons = [[Button.inline(i18n.text(user_id, 'delete.close_btn'), b'close_notif')]]
-			return await session_manager.bot_client.send_message(user_id, text, buttons=buttons)
+			key = user_id, topic, i18n.language(user_id)
+			if topic and not urgent:
+				now = time.monotonic()
+				if now < recent.get(key, 0):
+					return
+				recent[key] = now + 60
+				recent.move_to_end(key)
+				if len(recent) > 512:
+					recent.popitem(last=False)
+			try:
+				return await session_manager.bot_client.send_message(user_id, text, buttons=buttons, silent=not urgent)
+			except BaseException:
+				if topic and not urgent:
+					recent.pop(key, None)
+				raise
 	except Exception as e:
 		logging.error(f"Notification error for user {user_id}: {e}")
 	return None

@@ -1,4 +1,4 @@
-# Telyx 1.0.0
+# Bunny 1.0.0
 
 ## دليل المستخدم · User guides
 
@@ -9,7 +9,7 @@
 
 للتحميل والبحث دون إنترنت افتح ملف HTML في المتصفح. Download the HTML file and open it in a browser to search offline.
 
-[Telyx_Guide_AR.html](docs/guide/Telyx_Guide_AR.html) · [Telyx_Guide_EN.html](docs/guide/Telyx_Guide_EN.html)
+[Bunny_Guide_AR.html](docs/guide/Bunny_Guide_AR.html) · [Bunny_Guide_EN.html](docs/guide/Bunny_Guide_EN.html)
 
 ## التثبيت والتشغيل · Installation and operations
 

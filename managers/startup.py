@@ -80,7 +80,7 @@ class Incident:
 			return
 		self.next_try = time.time() + 300
 		self.save()
-		self.sent = await notify('Telyx · ' + reason(exc) + '\n' + reason_en(exc))
+		self.sent = await notify('Bunny · ' + reason(exc) + '\n' + reason_en(exc))
 		self.save()
 
 	async def recovered(self):

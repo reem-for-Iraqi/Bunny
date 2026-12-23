@@ -141,11 +141,6 @@ async def commands_process(event, client):
 		await models.update_commands(**kwargs)
 		set_state(user_id, None)
 		
-		msg = await event.client.send_message(user_id, i18n.text(user_id, 'owner.saved_success'))
-		import asyncio
-		await asyncio.sleep(1)
-		await msg.delete()
-		
 		await commands_dashboard(event, client)
 	else:
 		await send_or_edit(

@@ -2,7 +2,7 @@
 
 # Contact the previous owner
 
-Telyx may show a contact card when the transfer log identifies the previous owner.
+Bunny may show a contact card when the transfer log identifies the previous owner.
 
 **Bot chat → Previous owner card**
 

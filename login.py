@@ -15,7 +15,7 @@ async def main():
 	if await db.fetchone("SELECT 1 FROM sessions WHERE user_id = ?", (user_id,)):
 		print("Account already linked or logout pending.")
 		return
-	client = TelegramClient(StringSession(), config.API_ID, config.API_HASH, device_model="Telyx")
+	client = TelegramClient(StringSession(), config.API_ID, config.API_HASH, device_model="Bunny")
 	try:
 		await client.start(phone=lambda: getpass("Phone: "), code_callback=lambda: getpass("Code: "), password=lambda: getpass("Password: "))
 		me = await client.get_me()
@@ -23,7 +23,7 @@ async def main():
 			await client.log_out()
 			return
 		await models.save_session(user_id, client.session.save())
-		print("Linked. Restart Telyx.")
+		print("Linked. Restart Bunny.")
 	finally:
 		await client.disconnect()
 

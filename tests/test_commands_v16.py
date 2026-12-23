@@ -66,7 +66,7 @@ class Commands(Case):
 			await asyncio.wait_for(inside.wait(), 1)
 			with patch.object(stop_cmd, 'send_notification', AsyncMock()) as alert:
 				await client_events._handle_message(event('stop'), 2)
-				alert.assert_awaited_once_with(2, 'تم الإيقاف')
+				alert.assert_not_awaited()
 			self.assertFalse(manager.is_running(2, 6))
 			e.client.send_message.assert_not_awaited()
 			e.client.kick_participant.assert_not_awaited()
@@ -104,7 +104,7 @@ class Commands(Case):
 		for i in range(10, 15):
 			await manager.start(2, i, 'send', asyncio.sleep(30))
 		await commands.process_delete_command(event('delend'), 2, {}, True)
-		self.notice.assert_awaited_once_with(2, 'يرجى ايقاف احدى العمليات')
+		self.notice.assert_awaited_once_with(2, 'يرجى ايقاف احدى العمليات', topic='tasks.limit')
 		self.assertIs(commands.range_starts[2, 6], entry)
 		await manager.stop(2, 10)
 		with patch.object(commands, 'handle_delete_range', AsyncMock()) as run:

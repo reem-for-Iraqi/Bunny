@@ -2,7 +2,7 @@
 
 # Send a list continuously
 
-Telyx cycles through the list until you stop it.
+Bunny cycles through the list until you stop it.
 
 **Settings (إدارة الإعدادات) → Reply mode (حالة الرد)**
 

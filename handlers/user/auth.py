@@ -17,7 +17,7 @@ async def logout_handler(event, client):
 	except Exception:
 		done = False
 	text = i18n.text(event.sender_id, 'start.signed_out') if done else i18n.text(event.sender_id, 'start.unconfirmed')
-	await send_notification(event.sender_id, text)
+	await send_notification(event.sender_id, text, urgent=not done)
 	await start_handler(event, client)
 
 async def pending(user_id):

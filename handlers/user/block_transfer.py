@@ -1,4 +1,5 @@
 from utils import localization as i18n
+from managers.alerts import critical
 import asyncio
 from handlers.user import previous_owner
 from handlers.user.transfer_delete import resolve_transfer
@@ -48,7 +49,8 @@ async def check_block_transfer(event, db_user_id):
 	try:
 		peer = await event.get_input_chat()
 	except Exception:
-		await send_notification(db_user_id, i18n.text(db_user_id, 'block_transfer.inspect', mid=msg.id))
+		await send_notification(db_user_id, i18n.text(db_user_id, 'block_transfer.inspect', mid=msg.id), urgent=True)
+		await critical('owner.transfer_fault', db_user_id)
 		return True
 	async with asyncio.TaskGroup() as tasks:
 		if bot:
@@ -72,7 +74,8 @@ async def reject(client, peer, msg, db_user_id, match):
 					return True
 	except Exception:
 		pass
-	await send_notification(db_user_id, i18n.text(db_user_id, 'block_transfer.unknown', mid=msg.id))
+	await send_notification(db_user_id, i18n.text(db_user_id, 'block_transfer.unknown', mid=msg.id), urgent=True)
+	await critical('owner.transfer_fault', db_user_id)
 	return True
 
 def register_block_transfer_handlers(bot):

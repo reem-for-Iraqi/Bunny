@@ -2,7 +2,7 @@
 
 # Mute or unmute someone
 
-Telyx tries to delete that person’s incoming messages in a specific chat, subject to your permissions.
+Bunny tries to delete that person’s incoming messages in a specific chat, subject to your permissions.
 
 **Settings (إدارة الإعدادات) → Mute mode (حالة الكتم)**
 

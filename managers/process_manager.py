@@ -41,15 +41,15 @@ async def start(user_id, chat_id, kind, work):
 				work.close()
 			return False
 	if user_id in blocked:
-		error = i18n.text(user_id, 'tasks.paused')
+		error = 'tasks.paused'
 	elif is_running(user_id, chat_id):
-		error = i18n.text(user_id, 'tasks.busy')
+		error = 'tasks.busy'
 	elif len(active_processes.get(user_id, {})) >= limit:
-		error = i18n.text(user_id, 'tasks.limit')
+		error = 'tasks.limit'
 	if error:
 		if asyncio.iscoroutine(work):
 			work.close()
-		await send_notification(user_id, error)
+		await send_notification(user_id, i18n.text(user_id, error), topic=error)
 		return False
 	task = asyncio.create_task(work) if asyncio.iscoroutine(work) else work
 	add_process(user_id, chat_id, task, kind)

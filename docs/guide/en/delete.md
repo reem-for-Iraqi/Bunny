@@ -14,7 +14,7 @@ Choose recent messages or everything from one message onward, subject to your pe
 3. Sending `delete` with no count and no reply targets the entire history. Use a range to specify both endpoints.
 4. Send `stop` to interrupt a running task.
 
-> Exclusions and permissions affect the result. Check the chat if Telyx cannot confirm the count.
+> Exclusions and permissions affect the result. Check the chat if Bunny cannot confirm the count.
 
 ## Related guides
 

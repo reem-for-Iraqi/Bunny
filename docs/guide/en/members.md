@@ -2,7 +2,7 @@
 
 # Manage membership
 
-Control who can use Telyx.
+Control who can use Bunny.
 
 **Manage members (إدارة الأعضاء)**
 
@@ -11,7 +11,7 @@ Control who can use Telyx.
 3. Remove membership (إزالة العضوية) revokes access and retains data.
 4. Remove membership and data (إزالة العضوية مع البيانات) requires confirmation. Verify the ID before permanently erasing the member’s bot data.
 
-> These controls apply to Telyx membership. Double-check the selected account before removing access.
+> These controls apply to Bunny membership. Double-check the selected account before removing access.
 
 ## Related guides
 

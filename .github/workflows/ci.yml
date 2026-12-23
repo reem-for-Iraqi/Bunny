@@ -1,4 +1,4 @@
-name: Telyx
+name: Bunny
 on:
   push:
     branches: [main]
@@ -79,7 +79,7 @@ jobs:
           docker push "$image:main"
   release:
     needs: publish
-    if: github.event_name == 'push' && github.ref == 'refs/heads/main' && github.event.head_commit.message == 'Release Telyx v1.0.0'
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main' && github.event.head_commit.message == 'Release Bunny v1.0.0'
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
@@ -93,7 +93,7 @@ jobs:
           set -euo pipefail
           tag=v1.0.0
           image="ghcr.io/${GITHUB_REPOSITORY,,}"
-          archive="Telyx-$tag-linux-amd64.tar.gz"
+          archive="Bunny-$tag-linux-amd64.tar.gz"
           if gh release view "$tag" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
             echo "Release already exists"
             exit 1
@@ -106,7 +106,7 @@ jobs:
           gzip -t "$archive"
           sha256sum "$archive" | tee SHA256SUMS
           cat > notes.md <<'NOTES'
-          ## Telyx 1.0.0
+          ## Bunny 1.0.0
           أول إصدار رسمي من النسخة التي حملت رقم 1.6 أثناء التطوير. يتضمن كود المصدر وصورة Docker لنظام Linux amd64. احتفظ بمفتاح الجلسات وقاعدة البيانات قبل التحديث. راجع إعداد رفض نقل الملكية قبل التشغيل، فقد يحذف محادثة للجميع حتى عند تعذّر حساب الأعضاء مرتين.
 
           First official release of the build previously labeled 1.6 during development. Back up the database and session key before upgrading. Review transfer protection before starting. It can permanently delete chats for everyone even if two member counts fail.
@@ -115,5 +115,5 @@ jobs:
 
           `ghcr.io/reem-for-iraqi/telyx:v1.0.0`
           NOTES
-          gh release create "$tag" "$archive" SHA256SUMS --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --title "Telyx $tag" --notes-file notes.md --latest
+          gh release create "$tag" "$archive" SHA256SUMS --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --title "Bunny $tag" --notes-file notes.md --latest
           gh release view "$tag" --repo "$GITHUB_REPOSITORY" --json url,tagName,isDraft,isPrerelease,assets

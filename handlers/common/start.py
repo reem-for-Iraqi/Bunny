@@ -65,12 +65,8 @@ async def start_handler(event, client):
 
 async def stop_all_handler(event, client):
 	user_id = event.sender_id
-	deleting = any(uid == user_id and kind == 'delete' for (uid, _), kind in process_manager.kinds.items())
+	await event.answer()
 	await process_manager.stop(user_id)
-	if deleting:
-		await event.answer()
-	else:
-		await event.answer(i18n.text(user_id, 'start.stopped'), alert=True)
 	await start_handler(event, client)
 
 async def toggle_script_handler(event, client):
@@ -81,9 +77,7 @@ async def toggle_script_handler(event, client):
 	if not settings or not session_str or await pending(user_id): return
 	
 	is_active = not bool(settings['is_active'] if 'is_active' in settings.keys() else 1)
-	loading_msg = i18n.text(user_id, 'start.loading_turn_on') if is_active else i18n.text(user_id, 'start.loading_turn_off')
-	
-	await send_or_edit(event, client, loading_msg)
+	await event.answer()
 	await models.update_settings(user_id, is_active=1 if is_active else 0)
 	
 	if is_active:
@@ -94,10 +88,7 @@ async def toggle_script_handler(event, client):
 	await start_handler(event, client)
 
 async def refresh_handler(event, client):
-	await send_or_edit(event, client, i18n.text(event.sender_id, 'start.loading_refresh'))
-	
-	import asyncio
-	await asyncio.sleep(0.5)
+	await event.answer()
 	await start_handler(event, client)
 
 async def close_notif_handler(event, client):

@@ -48,9 +48,9 @@ async def notify(bot, client, owner, mid, result):
 		close = [[Button.inline(i18n.text(owner, 'delete.close_btn'), b'close_notif')]]
 		if button:
 			try:
-				return await bot.send_message(owner, text, buttons=[[button]] + close, parse_mode=None)
+				return await bot.send_message(owner, text, buttons=[[button]] + close, parse_mode=None, silent=True)
 			except errors.BadRequestError:
 				text += '\n' + i18n.text(owner, 'block_transfer.failed')
-		await bot.send_message(owner, text, buttons=close, parse_mode=None)
+		await bot.send_message(owner, text, buttons=close, parse_mode=None, silent=True)
 	except Exception as exc:
 		logging.warning('Previous owner notification failed: %s', type(exc).__name__)

@@ -6,6 +6,16 @@ from telethon import Button
 from utils import localization as i18n
 from utils.ui import send_notification
 
+async def finish(user_id, status, text):
+	if status:
+		try:
+			buttons = [[Button.inline(i18n.text(user_id, 'delete.close_btn'), b'close_notif')]]
+			await status.edit(text, buttons=buttons)
+			return
+		except Exception:
+			pass
+	await send_notification(user_id, text)
+
 async def handle_kickall(event, db_user_id):
 	client = event.client
 	chat = await event.get_chat()
@@ -61,7 +71,7 @@ async def handle_kickall(event, db_user_id):
 					except Exception: pass
 				await asyncio.sleep(0.5)
 			except ChatAdminRequiredError:
-				await send_notification(db_user_id, i18n.text(db_user_id, "kickall.no_permission"))
+				await finish(db_user_id, status_msg, i18n.text(db_user_id, "kickall.no_permission"))
 				return
 			except UserAdminInvalidError:
 				skipped += 1
@@ -76,25 +86,10 @@ async def handle_kickall(event, db_user_id):
 				skipped += 1
 
 		done_text = i18n.text(db_user_id, 'kickall.done', chat=chat_name, kicked=kicked, skipped=skipped)
-		if status_msg:
-			try:
-				buttons = [[Button.inline(i18n.text(db_user_id, 'delete.close_btn'), b'close_notif')]]
-				await status_msg.edit(done_text, buttons=buttons)
-			except Exception:
-				await send_notification(db_user_id, done_text)
-		else:
-			await send_notification(db_user_id, done_text)
-
+		await finish(db_user_id, status_msg, done_text)
 	except asyncio.CancelledError:
-		await send_notification(db_user_id, i18n.text(db_user_id, 'kickall.stopped', chat=chat_name, kicked=kicked, skipped=skipped))
+		await finish(db_user_id, status_msg, i18n.text(db_user_id, 'kickall.stopped', chat=chat_name, kicked=kicked, skipped=skipped))
 		raise
 	except Exception as e:
-		logging.error(f"Kickall error for user {db_user_id}: {e}")
-		error_text = i18n.text(db_user_id, 'kickall.error', error=str(e))
-		try:
-			if status_msg:
-				buttons = [[Button.inline(i18n.text(db_user_id, 'delete.close_btn'), b'close_notif')]]
-				await status_msg.edit(error_text, buttons=buttons)
-			else:
-				await send_notification(db_user_id, error_text)
-		except Exception: pass
+		logging.error("Removal failed: %s", type(e).__name__)
+		await finish(db_user_id, status_msg, i18n.text(db_user_id, 'kickall.error', error=type(e).__name__))

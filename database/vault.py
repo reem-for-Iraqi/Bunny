@@ -17,7 +17,7 @@ def create_key():
 def cipher():
 	key = key_path().read_bytes()
 	if len(key) != 32:
-		raise ValueError("Invalid Telyx key")
+		raise ValueError("Invalid Bunny key")
 	return AESGCM(key)
 
 def encrypt(user_id, value):

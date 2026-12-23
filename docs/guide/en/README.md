@@ -1,12 +1,12 @@
-# Telyx user guide
+# Bunny user guide
 
-[العربية](../ar/README.md) · [Interactive guide](../Telyx_Guide_EN.html)
+[العربية](../ar/README.md) · [Interactive guide](../Bunny_Guide_EN.html)
 
 Start with the first page or choose a feature. For offline search, download the interactive guide and open it in your browser.
 
 ## Getting started
 
-- [Welcome to Telyx](intro.md)
+- [Welcome to Bunny](intro.md)
 - [Link your account](account.md)
 - [Try one automatic reply](demo.md)
 - [Pause or sign out](logout.md)
