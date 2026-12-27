@@ -88,7 +88,7 @@ async def send_code(event, client, value):
 		await linking.call(attempt['client'].sign_in(attempt['phone'], code, phone_code_hash=attempt['hash']))
 	except errors.SessionPasswordNeededError:
 		set_state(user_id, 'auth_password')
-		return await screen(event, client, i18n.text(user_id, 'auth.ask_password'))
+		return await screen(event, client, i18n.text(user_id, 'auth.ask_two_step'))
 	except errors.PhoneCodeInvalidError:
 		return await screen(event, client, i18n.text(user_id, 'errors.auth_code_invalid'))
 	except errors.PhoneCodeExpiredError:
@@ -98,13 +98,13 @@ async def send_code(event, client, value):
 async def send_password(event, client, value):
 	user_id = event.sender_id
 	if not value:
-		return await screen(event, client, i18n.text(user_id, 'auth.ask_password'))
+		return await screen(event, client, i18n.text(user_id, 'auth.ask_two_step'))
 	attempt = linking.attempts[user_id]
-	await screen(event, client, i18n.text(user_id, 'auth.loading_password'))
+	await screen(event, client, i18n.text(user_id, 'auth.loading_two_step'))
 	try:
 		await linking.call(attempt['client'].sign_in(password=value))
 	except errors.PasswordHashInvalidError:
-		return await screen(event, client, i18n.text(user_id, 'errors.auth_password_invalid'))
+		return await screen(event, client, i18n.text(user_id, 'errors.auth_two_step_invalid'))
 	await complete(event, client, attempt)
 
 async def complete(event, client, attempt):

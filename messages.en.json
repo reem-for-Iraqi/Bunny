@@ -29,8 +29,8 @@
 		"loading_phone": "Checking and sending a code...",
 		"ask_code": "You received a code. Type it with spaces.\nExample: 5 6 3 3 3",
 		"loading_code": "Checking the code...",
-		"ask_password": "Send your two-step verification password:",
-		"loading_password": "Checking...",
+		"ask_two_step": "Send your two-step verification password:",
+		"loading_two_step": "Checking...",
 		"success": "Signed in successfully",
 		"already": "Your account is already linked. End the session first to link it again.",
 		"mismatch": "That number is not the account you are chatting from. Nothing was linked.",
@@ -158,7 +158,7 @@
 		"invalid_input": "Invalid input. Try again.",
 		"auth_phone_invalid": "Invalid phone number. Send it in international format.",
 		"auth_code_invalid": "The code is wrong or expired. Try again:",
-		"auth_password_invalid": "Wrong password. Enter it again:",
+		"auth_two_step_invalid": "Wrong password. Enter it again:",
 		"auth_generic": "Unexpected error: {error}. Please try again later."
 	},
 	"monitor": {
