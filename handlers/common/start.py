@@ -4,12 +4,13 @@ from utils.ui import send_or_edit, set_state
 from database import models
 from handlers.user.auth import pending
 from managers import process_manager
-from managers import session_manager
+from managers import session_manager, linking
 import config
 
 async def start_handler(event, client):
 	user_id = event.sender_id
 	set_state(user_id, None)
+	await linking.cancel(user_id)
 	user = await models.get_user(user_id)
 	force_new = isinstance(event, events.NewMessage.Event)
 	

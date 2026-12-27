@@ -7,7 +7,7 @@ from weakref import WeakValueDictionary
 from telethon import TelegramClient, errors, functions
 from telethon.sessions import StringSession
 from database import models, db, vault
-from managers import process_manager, keep_online
+from managers import process_manager, keep_online, linking
 from utils.ui import send_notification, set_state, last_messages
 import config
 
@@ -134,6 +134,7 @@ async def shutdown(user_id):
 	task = workers.pop(user_id, None)
 	if task and not task.done():
 		task.cancel()
+	await linking.cancel(user_id)
 	await clear_tasks(user_id)
 	if task:
 		await asyncio.gather(task, return_exceptions=True)
