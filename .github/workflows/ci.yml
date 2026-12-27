@@ -10,7 +10,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: telyx-${{ github.ref }}
+  group: bunny-${{ github.ref }}
   cancel-in-progress: true
 
 jobs:
@@ -43,9 +43,9 @@ jobs:
         with:
           persist-credentials: false
       - run: cp .env.example .env && docker compose config -q
-      - run: docker build --pull -t telyx:check .
-      - run: sh docker/smoke.sh telyx:check
-      - run: docker save -o "$RUNNER_TEMP/image.tar" telyx:check
+      - run: docker build --pull --label "org.opencontainers.image.source=$GITHUB_SERVER_URL/$GITHUB_REPOSITORY" -t bunny:check .
+      - run: sh docker/smoke.sh bunny:check
+      - run: docker save -o "$RUNNER_TEMP/image.tar" bunny:check
       - name: Scan image
         run: |
           docker run --rm -v "$RUNNER_TEMP/image.tar:/image.tar:ro" aquasec/trivy:0.69.3@sha256:bcc376de8d77cfe086a917230e818dc9f8528e3c852f7b1aff648949b6258d1c image \
@@ -73,9 +73,9 @@ jobs:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           echo "$GH_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
-          image="ghcr.io/${GITHUB_REPOSITORY,,}"
-          docker tag telyx:check "$image:$GITHUB_SHA"
-          docker tag telyx:check "$image:main"
+          image="ghcr.io/${GITHUB_REPOSITORY_OWNER,,}/bunny"
+          docker tag bunny:check "$image:$GITHUB_SHA"
+          docker tag bunny:check "$image:main"
           docker push "$image:$GITHUB_SHA"
           docker push "$image:main"
   release:
@@ -93,7 +93,7 @@ jobs:
         run: |
           set -euo pipefail
           tag=v1.0
-          image="ghcr.io/${GITHUB_REPOSITORY,,}"
+          image="ghcr.io/${GITHUB_REPOSITORY_OWNER,,}/bunny"
           archive="Bunny-$tag-linux-amd64.tar.gz"
           if gh release view "$tag" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
             echo "Release already exists"
@@ -112,9 +112,9 @@ jobs:
 
           Includes encrypted backups, system health and member task controls. Back up the database and session key before upgrading. Review transfer protection before starting. It can permanently delete chats for everyone even if two member counts fail.
 
-          [العربية](https://github.com/reem-for-Iraqi/Telyx/blob/v1.0/docs/operations-ar.md) · [English](https://github.com/reem-for-Iraqi/Telyx/blob/v1.0/docs/operations-en.md)
+          [العربية](${{ github.server_url }}/${{ github.repository }}/blob/v1.0/docs/operations-ar.md) · [English](${{ github.server_url }}/${{ github.repository }}/blob/v1.0/docs/operations-en.md)
 
-          `ghcr.io/reem-for-iraqi/telyx:v1.0`
+          `ghcr.io/reem-for-iraqi/bunny:v1.0`
           NOTES
           gh release create "$tag" "$archive" SHA256SUMS --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --title "Bunny $tag" --notes-file notes.md --latest
           gh release view "$tag" --repo "$GITHUB_REPOSITORY" --json url,tagName,isDraft,isPrerelease,assets

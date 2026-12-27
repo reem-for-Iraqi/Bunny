@@ -1,5 +1,10 @@
 # Bunny 1.0 · Operations
 
+
+## Upgrading an existing installation
+
+Stop the previous service and back up the data and key first. In Docker, set `COMPOSE_PROJECT_NAME` in `.env` to the previous Compose project name to reuse its volumes. Verify the state and keys mounts before startup. Use `BUNNY_IMAGE` for image overrides. Outside Docker, set `BUNNY_KEY_FILE` to the original key path. Do not initialize a new key. Database initialization updates the session label.
+
 [العربية](operations-ar.md) · [Project](../README.md)
 
 ## Review before enabling
@@ -22,8 +27,8 @@ Edit .env locally. API_ID and OWNER_ID are positive decimal IDs. API_HASH belong
 Build locally before the first registry release. Use the same shell for the following commands.
 
 ~~~sh
-export TELYX_IMAGE=telyx:local
-docker build --pull -t "$TELYX_IMAGE" .
+export BUNNY_IMAGE=bunny:local
+docker build --pull -t "$BUNNY_IMAGE" .
 docker compose config -q
 docker compose run --rm bot python /app/prepare.py --init-key
 docker compose run --rm bot python /app/prepare.py
@@ -45,14 +50,14 @@ Stop the old service. Keep a verified independent backup of the original databas
 | data/media/ | /state/data/media/ |
 | bot_session.session and sidecars | /state/ |
 | logs/ | /state/logs/ |
-| Existing TELYX_KEY_FILE | /keys/session.key |
+| Existing BUNNY_KEY_FILE | /keys/session.key |
 
 Run prepare.py without --init-key and verify existing user records before starting. A missing database can produce an empty installation. Do not run two instances with the same sessions. Valid encrypted sessions retain their format. Processes in memory do not resume after a restart.
 
-Once main is published, authenticate Docker to ghcr.io on the host with package read access. Remove the local TELYX_IMAGE override. Pin a known commit tag in .env for reproducible upgrades or follow main. Back up before updating.
+Once main is published, authenticate Docker to ghcr.io on the host with package read access. Remove the local BUNNY_IMAGE override. Pin a known commit tag in .env for reproducible upgrades or follow main. Back up before updating.
 
 ~~~sh
-unset TELYX_IMAGE
+unset BUNNY_IMAGE
 docker compose pull
 docker compose up -d
 docker compose logs --tail 40 bot
@@ -66,12 +71,12 @@ Run the checks in the project README with Python 3.12. The stress test simulates
 
 ## Name and alerts
 
-On startup the bot tries to set its default, Arabic and English display name to Bunny. The username, storage volumes, key paths and environment variable names stay unchanged.
+On startup the bot tries to set its default, Arabic and English display name to Bunny. The username stays unchanged.
 
 Routine reports are silent. Busy and task limit reminders are limited to one per minute per user, language and reason. Unexpected session failures and unconfirmed ownership protection outcomes trigger generic owner alerts, limited to one per issue type every 15 minutes while running. These alerts omit chat names and contents.
 
 ## [Advanced settings](guide/en/advanced.md)
 
-Set BACKUP_PASSWORD and keep it and a separate protected copy of the original TELYX_KEY_FILE off the server. Restoration requires both and the original owner ID. Never send secrets in chat. Backups cover the application database and registered list media. Keep deployment settings, the session key and the channel index separately.
+Set BACKUP_PASSWORD and keep it and a separate protected copy of the original BUNNY_KEY_FILE off the server. Restoration requires both and the original owner ID. Never send secrets in chat. Backups cover the application database and registered list media. Keep deployment settings, the session key and the channel index separately.
 
 The channel index lives in `database/recovery/channel.json`. For disaster recovery the database and SQLite sidecars must be absent. Keep the original key, owner ID and password. Skip fresh initialization. The service supervisor should restart Bunny after file recovery. Take an independent backup before restoring.

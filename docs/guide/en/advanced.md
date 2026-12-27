@@ -1,6 +1,6 @@
 # Advanced settings
 
-Set BACKUP_PASSWORD and keep it and a separate protected copy of the original TELYX_KEY_FILE off the server. Restoration requires both and the original owner ID. Never send secrets in chat. Backups cover the application database and registered list media. Keep deployment settings, the session key and the channel index separately.
+Set BACKUP_PASSWORD and keep it and a separate protected copy of the original BUNNY_KEY_FILE off the server. Restoration requires both and the original owner ID. Never send secrets in chat. Backups cover the application database and registered list media. Keep deployment settings, the session key and the channel index separately.
 
 Open Advanced settings and select Manage data in the owner dashboard. Create a private channel you own and give the bot permission to post and delete messages.
 

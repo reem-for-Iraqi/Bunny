@@ -8,6 +8,15 @@ from tests.support import Case
 import config
 
 class Storage(Case):
+	async def test_session_label_upgrade(self):
+		old = vault.encrypt(2, 'demo').replace(vault.prefix, 'previous:v1:', 1)
+		await db.execute("INSERT INTO sessions VALUES (2, ?, 0)", (old,))
+		await db.init_db()
+		await db.init_db()
+		self.assertEqual(await models.get_session(2), 'demo')
+		row = await db.fetchone('SELECT session_string FROM sessions WHERE user_id = 2')
+		self.assertTrue(row[0].startswith(vault.prefix))
+
 	async def test_legacy(self):
 		await db.execute("INSERT INTO sessions VALUES (2, 'demo', 0)")
 		await db.execute("ALTER TABLE commands DROP COLUMN delete_end_keyword")

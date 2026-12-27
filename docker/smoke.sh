@@ -1,6 +1,6 @@
 set -eu
-export TELYX_IMAGE="${1:-telyx:check}"
-project="telyxci$$"
+export BUNNY_IMAGE="${1:-bunny:check}"
+project="bunnyci$$"
 compose() {
 	docker compose -p "$project" -f compose.yaml run --rm --no-deps -T bot "$@"
 }

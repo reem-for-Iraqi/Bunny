@@ -60,7 +60,7 @@ class Events(Case):
 		first.connect.side_effect = OSError
 		second = AsyncMock()
 		second.add_event_handler = Mock()
-		second._telyx_bound = False
+		second._bunny_bound = False
 		second.disconnected = asyncio.get_running_loop().create_future()
 		second.disconnected.set_result(None)
 		async def pause(delay):

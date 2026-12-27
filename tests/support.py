@@ -13,7 +13,7 @@ class Case(IsolatedAsyncioTestCase):
 		temp = tempfile.TemporaryDirectory()
 		self.addCleanup(temp.cleanup)
 		self.root = Path(temp.name)
-		self.enterContext(patch.dict(os.environ, TELYX_KEY_FILE=str(self.root / 'key')))
+		self.enterContext(patch.dict(os.environ, BUNNY_KEY_FILE=str(self.root / 'key')))
 		self.enterContext(patch.multiple(config, OWNER_ID=1, DB_PATH=str(self.root / 'test.db'), DELETE_BATCH_DELAY=0))
 		self.enterContext(patch.object(process_manager, 'blocked', set()))
 		self.enterContext(patch.object(db, 'db_lock', asyncio.Lock()))

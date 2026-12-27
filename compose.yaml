@@ -1,10 +1,10 @@
-name: telyx
+name: bunny
 services:
   bot:
-    image: ${TELYX_IMAGE:-ghcr.io/reem-for-iraqi/telyx:main}
+    image: ${BUNNY_IMAGE:-ghcr.io/reem-for-iraqi/bunny:main}
     env_file: .env
     environment:
-      TELYX_KEY_FILE: /keys/session.key
+      BUNNY_KEY_FILE: /keys/session.key
     restart: unless-stopped
     init: true
     read_only: true

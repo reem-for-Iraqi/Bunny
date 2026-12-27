@@ -93,7 +93,7 @@ async def main():
 	with tempfile.TemporaryDirectory() as folder:
 		config.DB_PATH = str(Path(folder) / 'lab.db')
 		config.OWNER_ID = 0
-		os.environ['TELYX_KEY_FILE'] = str(Path(folder) / 'key')
+		os.environ['BUNNY_KEY_FILE'] = str(Path(folder) / 'key')
 		vault.create_key()
 		await db.init_db()
 		await wave(1, 50)

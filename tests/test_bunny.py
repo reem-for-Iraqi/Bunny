@@ -58,15 +58,16 @@ class Bunny(Case):
 
 	async def test_profile(self):
 		self.bot.get_me.return_value = Record(bot=True)
-		info = Record(name='Telyx', about='Telyx bot', description='Keep @Telyx and github.com/reem-for-Iraqi/Telyx')
+		info = Record(name='Previous', about='Custom bio', description='Keep @handle')
 		current = Record(name='Bunny', about='', description='')
-		self.bot.side_effect = [info, True, current, current]
+		self.bot.side_effect = [info, True, Record(name=''), True, current]
 		await profile.sync(self.bot)
 		updates = [c.args[0] for c in self.bot.await_args_list if isinstance(c.args[0], functions.bots.SetBotInfoRequest)]
-		self.assertEqual(len(updates), 1)
-		self.assertEqual(updates[0].name, 'Bunny')
-		self.assertEqual(updates[0].about, 'Bunny bot')
-		self.assertIsNone(updates[0].description)
+		self.assertEqual([u.lang_code for u in updates], ['', 'ar'])
+		for update in updates:
+			self.assertEqual(update.name, 'Bunny')
+			self.assertIsNone(update.about)
+			self.assertIsNone(update.description)
 
 	async def test_user_profile_untouched(self):
 		self.bot.get_me.return_value = Record(bot=False)

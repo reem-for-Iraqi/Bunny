@@ -3,10 +3,10 @@ from base64 import urlsafe_b64encode, urlsafe_b64decode
 from pathlib import Path
 from cryptography.hazmat.primitives.ciphers.aead import AESGCM
 
-prefix = "telyx:v1:"
+prefix = "bunny:v1:"
 
 def key_path():
-	return Path(os.getenv("TELYX_KEY_FILE", "~/.telyx/session.key")).expanduser()
+	return Path(os.getenv("BUNNY_KEY_FILE", "~/.bunny/session.key")).expanduser()
 
 def create_key():
 	path = key_path()
@@ -28,7 +28,11 @@ def encrypt(user_id, value):
 	return prefix + urlsafe_b64encode(nonce + data).decode()
 
 def decrypt(user_id, value):
-	if not value or not value.startswith(prefix):
+	if not value or ":v1:" not in value:
 		return value
-	data = urlsafe_b64decode(value[len(prefix):])
+	# Previous releases used a different application label on the same v1 envelope.
+	label, _, payload = value.partition(":v1:")
+	if not label.isascii() or not label.isalpha():
+		raise ValueError("Invalid session envelope")
+	data = urlsafe_b64decode(payload)
 	return cipher().decrypt(data[:12], data[12:], str(user_id).encode()).decode()

@@ -53,7 +53,7 @@ def upgrade(conn):
 				conn.execute(f"ALTER TABLE {name} ADD COLUMN {line}")
 	for uid, value in conn.execute("SELECT user_id, session_string FROM sessions"):
 		if value and not value.startswith(vault.prefix):
-			conn.execute("UPDATE sessions SET session_string = ? WHERE user_id = ?", (vault.encrypt(uid, value), uid))
+			conn.execute("UPDATE sessions SET session_string = ? WHERE user_id = ?", (vault.encrypt(uid, vault.decrypt(uid, value)), uid))
 	check(conn)
 	if before != fingerprint(conn, original):
 		raise ValueError("Migration changed existing records")

@@ -68,7 +68,7 @@ async def sample(toggle):
 
 async def main():
 	with tempfile.TemporaryDirectory() as folder:
-		os.environ['TELYX_KEY_FILE'] = str(Path(folder)/'key')
+		os.environ['BUNNY_KEY_FILE'] = str(Path(folder)/'key')
 		config.DB_PATH = str(Path(folder)/'load.db')
 		config.OWNER_ID = 0
 		config.DELETE_BATCH_DELAY = 0

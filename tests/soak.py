@@ -63,6 +63,6 @@ if __name__ == '__main__':
 	parser.add_argument('--seconds',type=int,default=120)
 	args = parser.parse_args()
 	with tempfile.TemporaryDirectory() as folder, chdir(folder), patch.multiple(config,OWNER_ID=1,DB_PATH='lab.db',DELETE_BATCH_DELAY=0):
-		with patch.dict(os.environ,TELYX_KEY_FILE='test.key',BACKUP_PASSWORD=os.urandom(32).hex()):
+		with patch.dict(os.environ,BUNNY_KEY_FILE='test.key',BACKUP_PASSWORD=os.urandom(32).hex()):
 			vault.create_key()
 			asyncio.run(run(args.seconds))

@@ -143,9 +143,9 @@ async def prepare_send(event, user_id, key, cmds, clean, text):
 			await process_start_command(*args, cmds['prefix_symbol'], cmds['suffix_symbol'], settings)
 
 def register_user_client_handlers(client, db_user_id):
-	if getattr(client, '_telyx_bound', False):
+	if getattr(client, '_bunny_bound', False):
 		return
 	import functools
 	handler = functools.partial(user_message_handler, db_user_id=db_user_id)
 	client.add_event_handler(handler, events.NewMessage)
-	client._telyx_bound = True
+	client._bunny_bound = True

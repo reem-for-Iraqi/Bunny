@@ -47,7 +47,7 @@ python -W error -m tests.soak --seconds 120
 
 ## Docker image · صورة التشغيل
 
-[GitHub Actions](https://github.com/reem-for-Iraqi/Telyx/actions/workflows/ci.yml)
+[GitHub Actions](../../actions/workflows/ci.yml)
 
 افتح التشغيل الناجح ثم نزّل **container** خلال سبعة أيام. فك ضغط الملف ونفّذ الأوامر التالية من مجلد المشروع بعد وضع image.tar فيه. ارجع إلى دليل التشغيل لتهيئة بياناتك. صورة الاختبار مبنية لنظام Linux على معالجات amd64.
 
@@ -55,20 +55,20 @@ Download **container** from a successful run within seven days. Extract image.ta
 
 ~~~sh
 docker load -i image.tar
-export TELYX_IMAGE=telyx:check
+export BUNNY_IMAGE=bunny:check
 ~~~
 
-To keep this image across terminal sessions, set TELYX_IMAGE=telyx:check in .env. Select the downloaded image instead of running the local build steps.
+To keep this image across terminal sessions, set BUNNY_IMAGE=bunny:check in .env. Select the downloaded image instead of running the local build steps.
 
-لاستمرار استخدام الصورة بعد إغلاق الطرفية، أضف TELYX_IMAGE=telyx:check إلى ملف الإعدادات وتجاوز خطوة البناء المحلي.
+لاستمرار استخدام الصورة بعد إغلاق الطرفية، أضف BUNNY_IMAGE=bunny:check إلى ملف الإعدادات وتجاوز خطوة البناء المحلي.
 
 ## v1.0 · الإصدار الرسمي الأول
 
-[Release downloads · تنزيل الإصدار](https://github.com/reem-for-Iraqi/Telyx/releases/tag/v1.0)
+[Release downloads · تنزيل الإصدار](../../releases/tag/v1.0)
 
-For this release set TELYX_IMAGE=ghcr.io/reem-for-iraqi/telyx:v1.0 in .env. The release archive is tagged v1.0. The temporary CI artifact above uses the check tag.
+For the original v1.0 archive, use the Compose file and settings from that release. For current installations, follow the operations guide above.
 
-لتثبيت الإصدار المحدد أضف TELYX_IMAGE=ghcr.io/reem-for-iraqi/telyx:v1.0 في ملف الإعدادات. صورة الإصدار الدائمة تحمل وسم v1.0، وصورة الاختبار المؤقتة تحمل وسم check.
+لأرشيف الإصدار الأول استخدم ملف Compose والإعدادات المرفقة بذلك الإصدار. للتثبيت الحالي اتبع دليل التشغيل أعلاه.
 
 ~~~sh
 sha256sum -c SHA256SUMS
