@@ -37,3 +37,22 @@ asyncio.run(localization.load_preferences())
 assert localization.text(42, 'start.settings_btn') == 'Settings'
 assert asyncio.run(models.get_session(42)) == 'simulation'
 PY
+compose python - <<'PY'
+import os
+import tempfile
+from pathlib import Path
+import config
+from database import archive, restore, db
+from contextlib import closing
+
+config.OWNER_ID = 42
+os.environ['BACKUP_PASSWORD'] = os.urandom(32).hex()
+with tempfile.TemporaryDirectory(dir='/state') as folder:
+	path = Path(folder)/'smoke.bunny'
+	archive.create(path)
+	config.DB_PATH = str(Path(folder)/'clean.db')
+	restore.apply(path,archive.digest(path),True)
+	with closing(db.get_connection()) as conn:
+		assert conn.execute('PRAGMA integrity_check').fetchone()[0] == 'ok'
+		assert conn.execute('SELECT language FROM settings WHERE user_id=42').fetchone()[0] == 'en'
+PY
