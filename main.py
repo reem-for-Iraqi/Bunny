@@ -13,7 +13,7 @@ import config
 from database import db, models
 from utils import localization as i18n
 from utils.logger import setup_logging
-from managers import session_manager, startup, list_notices, profile
+from managers import session_manager, startup, list_notices, profile, linking
 
 from handlers.common.start import register_start_handler
 from handlers.user.auth import register_auth_handlers
@@ -68,6 +68,7 @@ async def main():
 			task.cancel()
 		await asyncio.gather(*jobs, *list(advanced.jobs), return_exceptions=True)
 		await asyncio.gather(*(session_manager.stop_session(uid) for uid in list(session_manager.workers)))
+		await linking.close()
 		await list_notices.close()
 		recovery.discard()
 		await bot.disconnect()

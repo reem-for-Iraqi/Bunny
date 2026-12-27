@@ -6,12 +6,12 @@ Membership gives you access to the dashboard. A linked session lets you run chat
 
 **Dashboard → Add session (إضافة جلسة)**
 
-1. Tap Add session to view the instructions.
-2. Setup requires `login.py` in a trusted terminal. If you have no access, contact the owner to arrange setup. The bot chat alone cannot complete it.
-3. After linking, send `/start` and tap Start bot (تشغيل البوت) if offered. Stop bot (إيقاف البوت) means the feature is enabled.
+1. Tap Add session and send your phone number in international format.
+2. Telegram sends you a code. Type it with spaces, like `5 6 3 3 3`.
+3. If you use two-step verification, send your password. The session starts right after the success message.
 4. Tap Refresh (تنشيط) to update the dashboard. The button label alone cannot confirm a live connection.
 
-> Keep login codes, passwords and session files private. Never send them in chat.
+> Send the code and password only during the Add session steps, never to a person. The number must belong to the account you are chatting from.
 
 ## Related guides
 

@@ -15,15 +15,28 @@
 		"toggle_off_btn": "Stop bot",
 		"toggle_on_btn": "Start bot",
 		"refresh_btn": "Refresh",
-		"logout_btn": "Sign out",
+		"logout_btn": "End session",
 		"recheck": "Check sign-out again",
 		"paused": "Access is paused. Contact the owner.",
 		"inactive": "No active membership.",
-		"link": "Link your account using login.py in a trusted terminal. Never send a login code or password in chat.",
 		"signed_out": "Signed out.",
 		"unconfirmed": "Could not confirm sign-out. Check Devices in Telegram and try again.",
 		"expired": "Session expired.",
 		"connection": "Connection failed. The session was kept for review."
+	},
+	"auth": {
+		"ask_phone": "Send your phone number in international format (example: +96599999999):",
+		"loading_phone": "Checking and sending a code...",
+		"ask_code": "You received a code. Type it with spaces.\nExample: 5 6 3 3 3",
+		"loading_code": "Checking the code...",
+		"ask_password": "Send your two-step verification password:",
+		"loading_password": "Checking...",
+		"success": "Signed in successfully",
+		"already": "Your account is already linked. End the session first to link it again.",
+		"mismatch": "That number is not the account you are chatting from. Nothing was linked.",
+		"code_expired": "The code expired. Tap Add session again and type the code with spaces.",
+		"timed_out": "This attempt timed out. Tap Add session again.",
+		"wait": "Too many attempts. Try again in {seconds} seconds."
 	},
 	"settings": {
 		"title": "Settings",
@@ -142,7 +155,11 @@
 		"stopped": "Removal stopped in {chat}. Removed: {kicked}. Skipped: {skipped}."
 	},
 	"errors": {
-		"invalid_input": "Invalid input. Try again."
+		"invalid_input": "Invalid input. Try again.",
+		"auth_phone_invalid": "Invalid phone number. Send it in international format.",
+		"auth_code_invalid": "The code is wrong or expired. Try again:",
+		"auth_password_invalid": "Wrong password. Enter it again:",
+		"auth_generic": "Unexpected error: {error}. Please try again later."
 	},
 	"monitor": {
 		"title": "Watchlist",
