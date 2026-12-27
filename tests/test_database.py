@@ -18,9 +18,12 @@ class Storage(Case):
 		self.assertTrue((await db.fetchone('SELECT session_string FROM sessions'))[0].startswith(vault.prefix))
 		self.assertEqual((await models.get_commands())['start_keyword'], 'قديم')
 		self.assertEqual((await models.get_commands())['delete_end_keyword'], 'delend')
-		files = list((self.root / 'backups').glob('*.sqlite'))
+		files = list((self.root / 'backups').glob('*.sealed'))
 		self.assertEqual(len(files), 1)
-		with closing(sqlite3.connect(files[0])) as saved:
+		from database import snapshots
+		self.assertNotIn(b'demo', files[0].read_bytes())
+		with closing(sqlite3.connect(':memory:')) as saved:
+			saved.deserialize(snapshots.read(files[0]))
 			self.assertEqual(saved.execute('SELECT session_string FROM sessions').fetchone()[0], 'demo')
 
 	async def test_key(self):

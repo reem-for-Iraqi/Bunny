@@ -51,9 +51,10 @@ async def start_handler(event, client):
 	if user_id == config.OWNER_ID:
 		buttons.append([Button.inline(i18n.text(user_id, 'start.manage_commands_btn'), b'owner_commands')])
 		buttons.append([Button.inline(i18n.text(user_id, 'start.manage_members_btn'), b'owner_members')])
+		buttons.append([Button.inline(i18n.text(user_id, 'advanced.title'), b'advanced_menu')])
 
 	if process_manager.active_processes.get(user_id):
-		buttons.append([Button.inline(i18n.text(user_id, 'start.stop_all_btn'), b'stop_all_processes')])
+		buttons.append([Button.inline(i18n.text(user_id, 'advanced.mine' if user_id == config.OWNER_ID else 'start.stop_all_btn'), b'stop_all_processes')])
 		
 	buttons.append([Button.inline(i18n.text(user_id, 'mute.btn'), b'mute_dashboard')])
 	if session_str:

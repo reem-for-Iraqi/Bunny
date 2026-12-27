@@ -1,11 +1,8 @@
 import hashlib
-import os
 import sqlite3
-import tempfile
 from contextlib import closing
-from pathlib import Path
 import config
-from database import vault
+from database import vault, snapshots
 from database.schema import tables
 
 def columns(conn, table):
@@ -62,14 +59,8 @@ def upgrade(conn):
 		raise ValueError("Migration changed existing records")
 
 def backup(conn):
-	folder = Path(config.DB_PATH).resolve().parent / 'backups'
-	folder.mkdir(mode=0o700, exist_ok=True)
-	fd, name = tempfile.mkstemp(prefix='before-', suffix='.sqlite', dir=folder)
-	os.close(fd)
-	with closing(sqlite3.connect(name)) as saved, closing(sqlite3.connect('')) as trial:
-		with closing(sqlite3.connect(config.DB_PATH)) as source:
-			source.backup(saved)
-		saved.backup(trial)
+	with closing(sqlite3.connect(':memory:')) as trial:
+		trial.deserialize(snapshots.before_upgrade())
 		original = {name: columns(conn, name) for name in tables}
 		if fingerprint(conn, original) != fingerprint(trial, original):
 			raise ValueError("Backup verification failed")
@@ -79,6 +70,9 @@ def backup(conn):
 
 def initialize(conn):
 	vault.cipher()
+	if columns(conn,'sessions'):
+		check(conn)
+	snapshots.protect_old()
 	if needs_update(conn):
 		if conn.execute("SELECT 1 FROM sqlite_master WHERE type='table'").fetchone():
 			backup(conn)

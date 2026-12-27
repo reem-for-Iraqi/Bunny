@@ -1,4 +1,6 @@
 import logging
+from collections import OrderedDict
+import time
 import asyncio
 from managers.keywords import conflicts, normalize, accepts, ambiguous
 from telethon import events
@@ -7,6 +9,20 @@ from database import models
 from managers import process_manager
 
 handlers = {}
+seen = OrderedDict()
+
+def duplicate(event, uid):
+	if not getattr(event, 'out', False) or not getattr(event.message, 'id', None):
+		return False
+	key = uid, event.chat_id, event.message.id
+	now = time.monotonic()
+	if seen.get(key, 0) > now:
+		return True
+	seen[key] = now + 600
+	seen.move_to_end(key)
+	if len(seen) > 8192:
+		seen.popitem(last=False)
+	return False
 
 async def cancel_handlers(user_id):
 	tasks = list(handlers.get(user_id, ()))
@@ -24,7 +40,7 @@ async def user_message_handler(event, db_user_id):
 		from managers import session_manager
 		if session_manager.clients.get(db_user_id) is not event.client or db_user_id in process_manager.blocked:
 			return
-		if await models.allowed(db_user_id):
+		if await models.allowed(db_user_id) and not duplicate(event, db_user_id):
 			await _handle_message(event, db_user_id)
 	except AuthKeyDuplicatedError:
 		logging.error(f"AuthKeyDuplicatedError in handler for user {db_user_id}, stopping session...")

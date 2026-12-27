@@ -110,7 +110,10 @@
 		"recovered": "Bunny is running again.",
 		"lookup_error": "Could not add this member. Check the username or ID and try again.",
 		"session_fault": "Bunny could not run a session. Check the service log.",
-		"transfer_fault": "Ownership protection could not confirm an outcome. Check the service."
+		"transfer_fault": "Ownership protection could not confirm an outcome. Check the service.",
+		"backup_fault": "Backups have failed repeatedly. Check Manage data.",
+		"outage": "Multiple accounts have been offline for at least five minutes.",
+		"integrity_fault": "Database integrity check failed. Review service immediately."
 	},
 	"mute": {
 		"title": "Manage muted users",
@@ -197,5 +200,33 @@
 		"paused": "Tasks are paused.",
 		"busy": "A task is already running in this chat.",
 		"limit": "Stop one of your active tasks first."
+	},
+	"advanced": {
+		"title": "Advanced settings",
+		"mine": "Stop my tasks",
+		"data": "Manage data",
+		"health": "System health",
+		"stop": "Stop member tasks",
+		"back": "Back",
+		"confirm": "Confirm",
+		"cancel": "Cancel",
+		"none": "No active member tasks.",
+		"confirm_stop": "{count} tasks are running for {users} members. Stop all member tasks active at confirmation? Members can start again immediately.",
+		"stopped": "Stopped {count} member tasks.",
+		"bind": "Set backup channel",
+		"bind_prompt": "Forward a post from your private channel, send its full numeric ID or a private post link. You must own it and the bot needs permission to post and delete.",
+		"save": "Back up now",
+		"restore": "Restore backup",
+		"choose": "Choose a backup date or upload an encrypted backup.",
+		"upload": "Upload backup",
+		"upload_prompt": "Send the encrypted Bunny file only. Never send your password or session key.",
+		"saving": "Backup started in the background. Check the latest time in Manage data.",
+		"busy": "Backup or restore already in progress.",
+		"channel": "Channel · {channel}\nLast backup · {last}\nEvery 6 hours, keeping the latest 4 verified backups.",
+		"failure": "Operation failed. Check the file, backup settings and channel permissions before retrying.",
+		"confirm_restore": "Verify this snapshot before restoring. Active memberships: {members}. Files: {files}. Tasks will stop and current data will be replaced. Check older memberships and sessions before confirming.",
+		"restored": "Restored. Open /start after reconnecting.",
+		"rescue": "Bunny recovery mode. Database missing.",
+		"report": "Uptime (minutes) · {uptime}\nConnected · {users}\nActive tasks · {tasks}\nSystem tasks · {total}\nCPU · {cpu}%\nMemory · {memory} MiB\nPeak · {peak} MiB\nDatabase · {status}\nData and logs · {disk} MiB\nMinutes since backup · {age}"
 	}
 }

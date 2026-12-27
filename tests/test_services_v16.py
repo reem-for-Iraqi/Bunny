@@ -31,7 +31,7 @@ class Services(Case):
 			with patch.object(session_manager, 'send_notification', AsyncMock()) as send:
 				await session_manager.watch(2)
 				send.assert_not_awaited()
-		self.assertEqual(delays, [5, 15, 80])
+		self.assertEqual(delays, [0, 1, 80])
 		self.assertEqual(client.disconnect.await_count, 3)
 		self.assertEqual(await models.get_session(2), 'fake')
 

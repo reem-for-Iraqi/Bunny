@@ -54,3 +54,4 @@ Start with the first page or choose a feature. For offline search, download the 
 - [Manage membership](members.md)
 - [Create a list for everyone](global.md)
 - [Customize command keywords](custom.md)
+- [Advanced settings](advanced.md)

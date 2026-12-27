@@ -13,6 +13,8 @@ import config
 
 clients = {}
 workers = {}
+offline = {}
+network = None
 locks = WeakValueDictionary()
 bot_client = None
 invalid = (errors.SessionRevokedError, errors.SessionExpiredError, errors.AuthKeyUnregisteredError)
@@ -48,6 +50,7 @@ async def start_session(user_id):
 def cleanup(user_id, task):
 	if workers.get(user_id) is task:
 		workers.pop(user_id)
+		offline.pop(user_id, None)
 	if not task.cancelled() and task.exception():
 		logging.error("Session stopped: %s", type(task.exception()).__name__)
 
@@ -83,8 +86,12 @@ async def watch(user_id):
 			settings = await models.get_settings(user_id)
 			if settings['keep_online']:
 				keep_online.start(user_id)
-			count = 0
-			await asyncio.shield(client.disconnected)
+			disconnected = client.disconnected
+			done, _ = await asyncio.wait([disconnected], timeout=30)
+			if not done:
+				count = 0
+				offline.pop(user_id, None)
+			await asyncio.shield(disconnected)
 		except invalid:
 			await db.execute("DELETE FROM sessions WHERE user_id = ? AND logout_pending = 0", (user_id,))
 			await send_notification(user_id, i18n.text(user_id, 'start.expired'), urgent=True)
@@ -99,12 +106,23 @@ async def watch(user_id):
 			return
 		finally:
 			clients.pop(user_id, None)
-			if user_id not in process_manager.blocked:
-				await clear_tasks(user_id)
-			await disconnect(client)
-		delay = (5, 15, 30, 60, 120)[count] if count < 5 else random.uniform(270, 300)
+			try:
+				if user_id not in process_manager.blocked:
+					await clear_tasks(user_id)
+			finally:
+				await disconnect(client)
+		offline.setdefault(user_id, asyncio.get_running_loop().time())
+		delay = (0, 1, 2, 5, 10, 15, 30)[min(count, 6)]
 		count += 1
-		await asyncio.sleep(max(delay, wait))
+		if len(offline) > 1:
+			delay += random.uniform(0, 0.5)
+		if wait or not delay or not network:
+			await asyncio.sleep(max(wait, delay))
+		else:
+			try:
+				await asyncio.wait_for(network.wait(), delay)
+			except TimeoutError:
+				pass
 
 async def stop_session(user_id):
 	async with locks.setdefault(user_id, asyncio.Lock()):
@@ -112,6 +130,7 @@ async def stop_session(user_id):
 
 async def shutdown(user_id):
 	process_manager.blocked.add(user_id)
+	offline.pop(user_id, None)
 	task = workers.pop(user_id, None)
 	if task and not task.done():
 		task.cancel()

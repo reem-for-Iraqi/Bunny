@@ -1,0 +1,149 @@
+import asyncio
+import os
+import sqlite3
+from contextlib import chdir, closing
+from pathlib import Path
+from types import SimpleNamespace as Record
+from unittest.mock import AsyncMock, patch
+from cryptography.exceptions import InvalidTag
+from database import db, models, archive, restore, snapshots
+from managers import backups, recovery
+from tests.support import Case
+import config
+
+class Recovery(Case):
+	async def asyncSetUp(self):
+		await super().asyncSetUp()
+		self.enterContext(chdir(self.root))
+		self.enterContext(patch.dict(os.environ, BACKUP_PASSWORD=os.urandom(24).hex()))
+		self.addAsyncCleanup(db.close_pool)
+		await db.open_pool()
+		self.file = self.root / 'sample.bunny'
+		self.path = Path('data/media/2/demo')
+		self.path.parent.mkdir(parents=True)
+		self.path.write_bytes(os.urandom(1123456))
+		await models.add_list(2,'demo',[dict(file_path=str(self.path),type='sticker')])
+		await models.save_session(2,'example')
+
+	async def create(self):
+		await db.complete(archive.create, self.file)
+		return archive.digest(self.file)
+
+	async def test_snapshot(self):
+		digest = await self.create()
+		content = self.path.read_bytes()
+		self.path.unlink()
+		await models.update_settings(2,interval_ms=5000)
+		await db.close_pool()
+		await db.complete(restore.apply,self.file,digest)
+		self.assertEqual(await models.get_session(2),'example')
+		self.assertEqual((await models.get_settings(2))['interval_ms'],1000)
+		self.assertEqual(content,self.path.read_bytes())
+
+	async def test_corrupt(self):
+		digest = await self.create()
+		with patch.dict(os.environ,BACKUP_PASSWORD=os.urandom(24).hex()):
+			with self.assertRaises(InvalidTag):
+				await db.complete(restore.apply,self.file,digest)
+		data = bytearray(self.file.read_bytes())
+		data[200] ^= 1
+		self.file.write_bytes(data)
+		with self.assertRaises(InvalidTag):
+			await db.complete(restore.apply,self.file,archive.digest(self.file))
+		self.assertEqual(await models.get_session(2),'example')
+
+	async def test_revoked(self):
+		digest = await self.create()
+		await models.remove_user(2)
+		await db.close_pool()
+		await db.complete(restore.apply,self.file,digest)
+		self.assertFalse(await models.allowed(2))
+		self.assertIsNone(await models.get_session(2))
+
+	async def test_clean_restore(self):
+		digest = await self.create()
+		await db.close_pool()
+		with patch.object(config,'DB_PATH',str(self.root/'new.db')):
+			await db.complete(restore.apply,self.file,digest,True)
+			self.assertEqual(await models.get_session(2),'example')
+			with self.assertRaises(ValueError):
+				await db.complete(restore.apply,self.file,digest,True)
+
+	async def test_old_snapshot(self):
+		folder = snapshots.folder()
+		folder.mkdir(exist_ok=True)
+		with closing(sqlite3.connect(folder/'before-old.sqlite')) as conn:
+			conn.execute('CREATE TABLE example(name TEXT)')
+			conn.execute("INSERT INTO example VALUES ('sample')")
+			conn.commit()
+		await db.init_db()
+		self.assertFalse(list(folder.glob('*.sqlite')))
+		self.assertIn(b'sample',snapshots.read(next(folder.glob('*.sealed'))))
+
+	async def test_rotation(self):
+		bot = AsyncMock()
+		chat = Record()
+		items = [dict(id=i,doc=i) for i in range(5)]
+		data = dict(entries=items)
+		bot.get_messages.side_effect = [Record(document=Record(id=0),chat_id=11),None]
+		with patch.object(backups.utils,'get_peer_id',return_value=11):
+			await backups.rotate(bot,chat,data)
+		bot.delete_messages.assert_awaited_once_with(chat,[0])
+		self.assertEqual(len(backups.state()['entries']),4)
+
+	async def test_upload_failure(self):
+		bot = AsyncMock()
+		bot.send_file.side_effect = TimeoutError()
+		backups.store(dict(entries=[dict(id=i) for i in range(4)],channel=123,next=0))
+		with patch.object(backups,'target',AsyncMock()), self.assertRaises(TimeoutError):
+			await backups.save(bot)
+		self.assertEqual(len(backups.state()['entries']),4)
+		bot.delete_messages.assert_not_awaited()
+
+	async def test_no_confirmation(self):
+		with self.assertRaises(ValueError):
+			await recovery.confirm('invalid')
+
+	async def test_cached_permissions(self):
+		self.assertTrue(await models.allowed(2))
+		await db.execute('UPDATE users SET is_paused=1 WHERE user_id=2')
+		self.assertFalse(await models.allowed(2))
+		await models.add_user(2)
+		self.assertTrue(await models.allowed(2))
+		await asyncio.gather(*(models.get_settings(2) for _ in range(100)))
+		self.assertFalse(any('sessions' in query for query, params in db.cache))
+
+	async def test_owner_logout(self):
+		await models.save_session(1,'old')
+		digest = await self.create()
+		await db.execute('UPDATE sessions SET logout_pending=1 WHERE user_id=1')
+		await models.update_settings(1,is_active=0)
+		await models.save_session(2,'new')
+		await db.close_pool()
+		await db.complete(restore.apply,self.file,digest)
+		self.assertIsNone(await models.get_session(1))
+		self.assertTrue((await db.fetchone('SELECT logout_pending FROM sessions WHERE user_id=1'))[0])
+		self.assertFalse((await models.get_settings(1))['is_active'])
+		self.assertEqual(await models.get_session(2),'new')
+
+	async def test_closed(self):
+		db.pool.close()
+		self.assertTrue(await models.allowed(2))
+
+	async def test_sidecar(self):
+		digest = await self.create()
+		(self.root/'new.db-wal').touch()
+		with patch.object(config,'DB_PATH',str(self.root/'new.db')), self.assertRaises(ValueError):
+			await db.complete(restore.apply,self.file,digest,True)
+
+	async def test_retry_download(self):
+		bot = AsyncMock()
+		bot.send_file.return_value = Record(id=1,document=Record(id=2))
+		backups.store(dict(entries=[],channel=123,next=0))
+		with patch.object(backups,'target',AsyncMock()), patch.object(backups,'get_file',side_effect=[TimeoutError(),None]):
+			with self.assertRaises(TimeoutError):
+				await backups.save(bot)
+			self.assertTrue(backups.state()['pending'])
+			await backups.save(bot)
+		bot.send_file.assert_awaited_once()
+		self.assertEqual(len(backups.state()['entries']),1)

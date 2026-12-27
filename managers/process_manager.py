@@ -1,5 +1,7 @@
 from utils import localization as i18n
 import asyncio
+import config
+from weakref import WeakSet
 import logging
 from utils.ui import send_notification
 
@@ -7,6 +9,7 @@ active_processes = {}
 kinds = {}
 blocked = set()
 limit = 5
+silent = WeakSet()
 
 def is_running(user_id, chat_id):
 	return chat_id in active_processes.get(user_id, {})
@@ -54,6 +57,29 @@ async def start(user_id, chat_id, kind, work):
 	task = asyncio.create_task(work) if asyncio.iscoroutine(work) else work
 	add_process(user_id, chat_id, task, kind)
 	return True
+
+def member_counts():
+	counts = [len(items) for uid, items in active_processes.items() if uid != config.OWNER_ID and items]
+	return sum(counts), len(counts)
+
+async def stop_members():
+	waiting = set()
+	count = 0
+	for uid, items in list(active_processes.items()):
+		if uid == config.OWNER_ID:
+			continue
+		for key, task in list(items.items()):
+			count += 1
+			if isinstance(task, asyncio.Task):
+				silent.add(task)
+				waiting.add(task)
+			else:
+				waiting.update(task.pending)
+			task.cancel()
+			remove_process(uid, key, task)
+	if waiting:
+		await asyncio.gather(*waiting, return_exceptions=True)
+	return count
 
 async def stop(user_id, chat_id=None, kind=None):
 	targets = list(active_processes.get(user_id, {}).items())

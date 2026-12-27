@@ -69,3 +69,9 @@ Run the checks in the project README with Python 3.12. The stress test simulates
 On startup the bot tries to set its default, Arabic and English display name to Bunny. The username, storage volumes, key paths and environment variable names stay unchanged.
 
 Routine reports are silent. Busy and task limit reminders are limited to one per minute per user, language and reason. Unexpected session failures and unconfirmed ownership protection outcomes trigger generic owner alerts, limited to one per issue type every 15 minutes while running. These alerts omit chat names and contents.
+
+## [Advanced settings](guide/en/advanced.md)
+
+Set BACKUP_PASSWORD and keep it and a separate protected copy of the original TELYX_KEY_FILE off the server. Restoration requires both and the original owner ID. Never send secrets in chat. Backups cover the application database and registered list media. Keep deployment settings, the session key and the channel index separately.
+
+The channel index lives in `database/recovery/channel.json`. For disaster recovery the database and SQLite sidecars must be absent. Keep the original key, owner ID and password. Skip fresh initialization. The service supervisor should restart Bunny after file recovery. Take an independent backup before restoring.

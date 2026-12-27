@@ -5,6 +5,19 @@ from utils.ui import send_or_edit, set_state, get_state, get_data, get_back_butt
 from database import models
 import config
 import uuid
+from functools import wraps
+
+editing = set()
+
+def protect(func):
+	@wraps(func)
+	async def run(event, client):
+		editing.add(event.sender_id)
+		try:
+			return await func(event,client)
+		finally:
+			editing.discard(event.sender_id)
+	return run
 
 async def create_list_start(event, client):
 	user_id = event.sender_id
@@ -48,6 +61,7 @@ async def download(event, data):
 		path.unlink(missing_ok=True)
 		raise
 
+@protect
 async def create_list_process(event, client):
 	user_id = event.sender_id
 	state = get_state(user_id)
@@ -96,6 +110,7 @@ async def create_list_process(event, client):
 		
 		await send_or_edit(event, client, msg, buttons)
 
+@protect
 async def save_list(event, client):
 	user_id = event.sender_id
 	data = get_data(user_id)

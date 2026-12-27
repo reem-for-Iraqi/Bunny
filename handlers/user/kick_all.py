@@ -88,6 +88,14 @@ async def handle_kickall(event, db_user_id):
 		done_text = i18n.text(db_user_id, 'kickall.done', chat=chat_name, kicked=kicked, skipped=skipped)
 		await finish(db_user_id, status_msg, done_text)
 	except asyncio.CancelledError:
+		from managers.process_manager import silent
+		if asyncio.current_task() in silent:
+			if status_msg:
+				try:
+					await status_msg.delete()
+				except Exception as exc:
+					logging.debug("Cleanup failed: %s", type(exc).__name__)
+			raise
 		await finish(db_user_id, status_msg, i18n.text(db_user_id, 'kickall.stopped', chat=chat_name, kicked=kicked, skipped=skipped))
 		raise
 	except Exception as e:

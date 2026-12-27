@@ -73,3 +73,7 @@ For this release set TELYX_IMAGE=ghcr.io/reem-for-iraqi/telyx:v1.0.0 in .env. Th
 sha256sum -c SHA256SUMS
 docker load -i Telyx-v1.0.0-linux-amd64.tar.gz
 ~~~
+
+[الإعدادات المتقدمة](docs/guide/ar/advanced.md)
+
+[Advanced settings](docs/guide/en/advanced.md)

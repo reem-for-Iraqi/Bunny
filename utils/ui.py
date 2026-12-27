@@ -5,6 +5,7 @@ from collections import OrderedDict
 from telethon import TelegramClient, events, errors
 
 recent = OrderedDict()
+touched = {}
 
 last_messages: typing.Dict[int, int] = {}
 user_states: typing.Dict[int, str] = {}
@@ -18,8 +19,10 @@ def set_state(user_id: int, state: str, data: dict = None):
 		cleanup({Path(path).resolve() for path in old['drafts']}, user_id)
 	if state is None:
 		user_states.pop(user_id, None)
+		touched.pop(user_id, None)
 	else:
 		user_states[user_id] = state
+		touched[user_id] = time.monotonic()
 	if data is None:
 		user_data.pop(user_id, None)
 	else:

@@ -1,0 +1,107 @@
+import asyncio
+import logging
+import os
+import time
+from pathlib import Path
+from collections import deque
+from database import db
+from managers import session_manager as sessions, process_manager, client_events, backups
+from managers.alerts import critical
+from utils import ui, localization as i18n
+import config
+
+started = time.monotonic()
+previous = started, time.process_time()
+samples = deque(maxlen=2016)
+integrity = None
+disk = 0
+
+def measure():
+	global previous
+	now = time.monotonic()
+	cpu = time.process_time()
+	percent = (cpu-previous[1])*100/max(0.001,now-previous[0])
+	previous = now, cpu
+	try:
+		rss = int(Path('/proc/self/statm').read_text().split()[1])*os.sysconf('SC_PAGE_SIZE')/1048576
+	except (OSError, ValueError, IndexError):
+		rss = 0
+	return round(now-started), round(percent, 1), round(rss, 1), len(sessions.clients), len(process_manager.kinds), len(asyncio.all_tasks())
+
+def report(uid):
+	elapsed, cpu, memory, users, tasks, total = samples[-1] if samples else measure()
+	try:
+		entries = backups.state().get('entries', [])
+		age = int((time.time()-entries[-1]['stamp'])/60) if entries else '-'
+	except (OSError, ValueError, KeyError):
+		age = '?'
+	return i18n.text(uid, 'advanced.report', uptime=int((time.monotonic()-started)/60), cpu=cpu,
+		memory=memory, peak=max((s[2] for s in samples),default=memory), users=len(sessions.clients),
+		tasks=len(process_manager.kinds), total=total, disk=disk, age=age,
+		status={None:'-',True:'OK',False:'ERROR'}[integrity])
+
+def sizes():
+	folders = [Path('data/media'), Path(config.LOG_FILE).parent, Path(config.DB_PATH).parent]
+	return round(sum(f.stat().st_size for p in folders for f in p.rglob('*') if f.is_file() and not f.is_symlink())/1048576, 1)
+
+def cleanup():
+	from handlers.user.list_editor import editing
+	now = time.monotonic()
+	for key, stamp in list(ui.touched.items()):
+		if key not in editing and now-stamp >= 900 and ui.get_state(key) in ('list_ask_name','list_ask_content'):
+			ui.set_state(key, None)
+	for mapping in (ui.recent,client_events.seen):
+		for key, expiry in list(mapping.items()):
+			if expiry <= now:
+				mapping.pop(key,None)
+
+async def daily():
+	global disk, integrity
+	try:
+		row = await db.complete(check)
+		integrity = row == 'ok'
+	except Exception:
+		integrity = False
+	if not integrity:
+		await critical('owner.integrity_fault', None)
+	disk = await db.complete(sizes)
+
+def check():
+	from contextlib import closing
+	with closing(db.get_connection()) as conn:
+		return conn.execute('PRAGMA quick_check').fetchone()[0]
+
+async def monitor():
+	tick = 0
+	while True:
+		try:
+			samples.append(measure())
+			if tick % 3 == 0:
+				cleanup()
+			if tick % 288 == 0:
+				await daily()
+			now = asyncio.get_running_loop().time()
+			if sum(now-stamp >= 300 for stamp in sessions.offline.values()) >= 2:
+				await critical('owner.outage', None)
+			if tick % 72 == 0:
+				state = backups.state()
+				if state and time.time()-state['next'] > 600:
+					await critical('owner.backup_fault', None)
+		except Exception as exc:
+			logging.warning('Health check failed: %s',type(exc).__name__)
+		tick += 1
+		await asyncio.sleep(300)
+
+async def network(bot):
+	sessions.network = asyncio.Event()
+	connected = bot.is_connected()
+	try:
+		while True:
+			await asyncio.sleep(1 if sessions.offline else 5)
+			current = bot.is_connected()
+			if current and not connected:
+				sessions.network.set()
+				sessions.network.clear()
+			connected = current
+	finally:
+		sessions.network = None

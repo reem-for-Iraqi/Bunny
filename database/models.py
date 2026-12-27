@@ -3,7 +3,7 @@ from database import db, vault, media, exclusions
 import config
 
 async def get_user(user_id):
-	return await db.fetchone("SELECT * FROM users WHERE user_id = ?", (user_id,))
+	return await db.cached("SELECT * FROM users WHERE user_id = ?", (user_id,))
 
 async def add_user(user_id, username=None):
 	def add(conn):
@@ -43,7 +43,7 @@ async def get_session(user_id):
 	return vault.decrypt(user_id, row[0]) if row else None
 
 async def get_settings(user_id):
-	row = await db.fetchone("SELECT * FROM settings WHERE user_id = ?", (user_id,))
+	row = await db.cached("SELECT * FROM settings WHERE user_id = ?", (user_id,))
 	return dict(row) if row else None
 
 async def update_settings(user_id, **kwargs):
@@ -78,7 +78,7 @@ async def remove_list(list_id, user_id, with_name=False):
 	return (name, recipients) if with_name else list(recipients)
 
 async def get_commands():
-	row = await db.fetchone("SELECT * FROM commands LIMIT 1")
+	row = await db.cached("SELECT * FROM commands LIMIT 1")
 	if not row: return None
 	return {k: row[k] for k in row.keys()}
 
@@ -90,7 +90,7 @@ async def update_commands(**kwargs):
 	await db.execute(f"UPDATE commands SET {set_clause}", tuple(values))
 
 async def add_muted_user(db_user_id, chat_id, chat_name, target_user_id, target_user_name):
-	row = await db.fetchone("SELECT id FROM muted_users WHERE db_user_id = ? AND chat_id = ? AND target_user_id = ?", (db_user_id, chat_id, target_user_id))
+	row = await db.cached("SELECT id FROM muted_users WHERE db_user_id = ? AND chat_id = ? AND target_user_id = ?", (db_user_id, chat_id, target_user_id))
 	if not row:
 		await db.execute("INSERT INTO muted_users (db_user_id, chat_id, chat_name, target_user_id, target_user_name) VALUES (?, ?, ?, ?, ?)", (db_user_id, chat_id, chat_name, target_user_id, target_user_name))
 
@@ -112,7 +112,7 @@ async def clear_muted_users(db_user_id):
 	await db.execute("DELETE FROM muted_users WHERE db_user_id = ?", (db_user_id,))
 
 async def is_user_muted(db_user_id, chat_id, target_user_id):
-	row = await db.fetchone("SELECT id FROM muted_users WHERE db_user_id = ? AND chat_id = ? AND target_user_id = ?", (db_user_id, chat_id, target_user_id))
+	row = await db.cached("SELECT id FROM muted_users WHERE db_user_id = ? AND chat_id = ? AND target_user_id = ?", (db_user_id, chat_id, target_user_id))
 	return bool(row)
 
 async def add_monitored_user(db_user_id, target_id, target_name):
@@ -124,7 +124,7 @@ async def get_monitored_users(db_user_id):
 	return await db.fetchall("SELECT * FROM monitored_users WHERE db_user_id = ?", (db_user_id,))
 
 async def get_monitored_user(db_user_id, target_id):
-	return await db.fetchone("SELECT * FROM monitored_users WHERE db_user_id = ? AND target_id = ?", (db_user_id, target_id))
+	return await db.cached("SELECT * FROM monitored_users WHERE db_user_id = ? AND target_id = ?", (db_user_id, target_id))
 
 async def update_monitor_status(db_user_id, target_id, is_paused):
 	await db.execute("UPDATE monitored_users SET is_paused = ? WHERE db_user_id = ? AND target_id = ?", (1 if is_paused else 0, db_user_id, target_id))

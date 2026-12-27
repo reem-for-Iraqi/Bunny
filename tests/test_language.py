@@ -53,7 +53,7 @@ class Language(Case):
 		row = await models.get_settings(2)
 		self.assertEqual((row['language'], row['interval_ms']), ('ar', 4321))
 		self.assertEqual(await models.get_session(2), 'simulation')
-		self.assertTrue(list((self.root / 'backups').glob('before-*.sqlite')))
+		self.assertTrue(list((self.root / 'backups').glob('before-*.sealed')))
 
 	async def test_invalid(self):
 		await self.choose(2, b'language_es')
