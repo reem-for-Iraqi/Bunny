@@ -15,14 +15,17 @@ The service allows five simultaneous operations per user, one per chat. The mini
 
 ## New installation
 
-Use Docker Engine with Compose v2, a private Linux host and the repository root. Keep credentials, user data and recovery copies outside Git. Create the local configuration once.
+Use Docker Engine with Compose v2, a private Linux host and the repository root. Keep credentials, user data and recovery copies outside Git. Run the wizard once on the host before Compose reads the project.
 
 ~~~sh
-umask 077
-cp .env.example .env
+python3 utils/setup_env.py
 ~~~
 
-Edit .env locally. API_ID and OWNER_ID are positive decimal IDs. API_HASH belongs to the Telegram application, BOT_TOKEN to the bot, and ADMIN_USERNAME_TO_CONNECT is the support username. Do not post these values. Leave the Compose key path unchanged.
+Choose 1 for Arabic or 2 for English. The wizard hides the hash, token and optional backup password, checks formats offline and creates `.env` with mode 600 on Linux. It never replaces an existing file. Without Python on the host, copy `.env.example` to `.env` with mode 600 and edit it locally. Continue with the Docker initialization below.
+
+**Direct Python installation** After installing dependencies, run `python main.py` from the repository root. The wizard opens in a terminal when no file or configuration values are present. Confirm with `y` only for an empty installation to create the key and database. Restore the original configuration and key for upgrades. If preparation stops after saving the file, check for an existing key before resuming with `python prepare.py`. Use `--init-key` only for a fresh installation with no key or database.
+
+API_ID and OWNER_ID are positive decimal IDs. API_HASH belongs to the Telegram application, BOT_TOKEN to the bot, and ADMIN_USERNAME_TO_CONNECT is the support username. Do not post these values. Leave the Compose key path unchanged.
 
 Build locally before the first registry release. Use the same shell for the following commands.
 

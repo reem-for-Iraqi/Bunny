@@ -1,6 +1,11 @@
 import asyncio
 import os
 from pathlib import Path
+
+if __name__ == '__main__':
+	from utils.setup_env import configure
+	first_install = configure(automatic=True)
+
 from handlers.owner import advanced
 from managers import health, recovery, backups
 from utils import logger
@@ -88,6 +93,9 @@ def register(bot):
 
 if __name__ == '__main__':
 	try:
+		if first_install:
+			from prepare import prepare
+			asyncio.run(prepare(True))
 		asyncio.run(main())
 	finally:
 		logger.close()
