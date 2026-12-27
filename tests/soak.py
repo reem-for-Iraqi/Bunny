@@ -19,6 +19,7 @@ async def run(seconds):
 	next_save = start
 	peak = 0
 	await db.init_db()
+	fds = process.num_fds()
 	await db.open_pool()
 	try:
 		for uid in range(1,14):
@@ -29,14 +30,14 @@ async def run(seconds):
 		media.write_bytes(os.urandom(1200000))
 		await models.add_list(1,'sample',[dict(type='media',file_path=str(media))])
 		await wave(13,100)
-		fds = process.num_fds()
+		steady = None
 		while time.monotonic()-start < seconds:
 			rounds += 1
 			config.DELETE_BATCH_DELAY = 2 if rounds%5 == 0 else 0
 			jobs = [wave(13,200,rounds%5==0),models.update_settings(2,interval_ms=100+rounds)]
 			if time.monotonic() >= next_save:
 				path = Path('test.bunny')
-				jobs.append(db.complete(archive.create,path))
+				jobs.append(db.archive_job(archive.create,path))
 			await asyncio.gather(*jobs)
 			assert (await models.get_settings(2))['interval_ms'] == 100+rounds
 			if len(jobs) == 3:
@@ -44,15 +45,18 @@ async def run(seconds):
 				next_save = time.monotonic()+10
 				saved += 1
 				gc.collect()
+				if steady is None:
+					steady = process.num_fds()
+				assert process.num_fds() == steady
 				print(f'{time.monotonic()-start:.1f}s rounds={rounds} backups={saved} rss={process.memory_info().rss/1048576:.1f} fd={process.num_fds()}',flush=True)
 			peak = max(peak,process.memory_info().rss)
 			await asyncio.sleep(.05)
 		assert (await db.fetchone('PRAGMA integrity_check'))[0] == 'ok'
 		assert len(asyncio.all_tasks()) == 1
-		assert process.num_fds() == fds
-		print(f'OK rounds={rounds} backups={saved} sampled_peak_mib={peak/1048576:.1f}')
 	finally:
 		await db.close_pool()
+	assert process.num_fds() == fds
+	print(f'OK rounds={rounds} backups={saved} sampled_peak_mib={peak/1048576:.1f} fd_after_close={fds}')
 
 if __name__ == '__main__':
 	parser = argparse.ArgumentParser()

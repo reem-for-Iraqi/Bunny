@@ -1,5 +1,6 @@
 import asyncio
 import sqlite3
+from concurrent.futures import ThreadPoolExecutor
 from collections import OrderedDict
 from contextlib import closing
 import config
@@ -9,6 +10,7 @@ from database import snapshots
 db_lock = asyncio.Lock()
 pool = None
 cache = OrderedDict()
+archives = ThreadPoolExecutor(max_workers=1,thread_name_prefix="BunnyArchive")
 
 def get_connection():
 	conn = sqlite3.connect(config.DB_PATH, check_same_thread=False)
@@ -20,7 +22,12 @@ def invalidate():
 	cache.clear()
 
 async def complete(func, *args):
-	task = asyncio.create_task(asyncio.to_thread(func, *args))
+	return await finish(asyncio.create_task(asyncio.to_thread(func, *args)))
+
+async def archive_job(func, *args):
+	return await finish(asyncio.get_running_loop().run_in_executor(archives,func,*args))
+
+async def finish(task):
 	cancelled = False
 	while not task.done():
 		try:

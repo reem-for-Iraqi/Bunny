@@ -36,8 +36,8 @@ async def preview(bot, item=None, message=None):
 				await backups.get_file(bot, channel, item, path)
 			elif not message or not message.document or not await bot.download_media(message, file=str(path)):
 				raise ValueError('Missing document')
-			_, files, members = await db.complete(archive.verify, path)
-			pending.update(folder=folder, path=path, digest=await db.complete(archive.digest, path),
+			_, files, members = await db.archive_job(archive.verify, path)
+			pending.update(folder=folder, path=path, digest=await db.archive_job(archive.digest, path),
 				token=secrets.token_hex(12), expires=time.monotonic()+900)
 			return members, len(files), pending['token']
 		except BaseException:
@@ -65,7 +65,7 @@ async def confirm(token):
 					ui.set_state(uid, None)
 				exclusions.cache.clear()
 				await db.close_pool()
-			await db.complete(restore.apply, pending['path'], pending['digest'], rescue)
+			await db.archive_job(restore.apply, pending['path'], pending['digest'], rescue)
 		finally:
 			try:
 				try:

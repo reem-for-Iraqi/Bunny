@@ -3,12 +3,12 @@ import shutil
 import sqlite3
 import tempfile
 import time
-from contextlib import closing
+from contextlib import closing, ExitStack
 from pathlib import Path
 from database import archive, media, migration, snapshots
 import config
 
-def install_files(stage, files):
+def install_files(stage, files, rollback):
 	for name, target in files.items():
 		if target.exists() and archive.digest(target) != archive.digest(stage / name):
 			raise ValueError('Media conflict')
@@ -24,6 +24,7 @@ def install_files(stage, files):
 				out.flush()
 				os.fsync(out.fileno())
 				os.link(temp, target)
+				rollback.callback(target.unlink,missing_ok=True)
 			finally:
 				temp.unlink(missing_ok=True)
 
@@ -54,21 +55,26 @@ def apply(path, digest, recovery=False):
 	if archive.digest(path) != digest:
 		raise ValueError('Backup changed')
 	dest = Path(config.DB_PATH).resolve()
-	with tempfile.TemporaryDirectory(dir=dest.parent) as folder, closing(sqlite3.connect(':memory:')) as source:
+	with tempfile.TemporaryDirectory(dir=dest.parent) as folder, closing(sqlite3.connect(':memory:')) as source, ExitStack() as rollback:
 		stage = Path(folder)
 		data, files, _ = archive.verify(path, stage)
 		source.deserialize(data)
 		if recovery:
 			if any(os.path.lexists(str(dest)+suffix) for suffix in ('','-wal','-shm','-journal')):
 				raise ValueError('Recovery needs a clean destination')
-			install_files(stage, files)
-			snapshots.atomic(dest, data, exclusive=True)
+			install_files(stage, files, rollback)
+			try:
+				snapshots.atomic(dest, data, exclusive=True)
+			finally:
+				if dest.exists():
+					rollback.pop_all()
 			return
 		with closing(sqlite3.connect(dest)) as current:
 			migration.check(current)
 			snapshots.save(snapshots.folder(), snapshots.serialize(current), time.time_ns())
 			preserve_access(source, current)
 			files = archive.validate(source)
-			install_files(stage, files)
+			install_files(stage, files, rollback)
 			source.backup(current)
+			rollback.pop_all()
 		snapshots.prune()

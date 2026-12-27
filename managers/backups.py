@@ -30,6 +30,8 @@ async def checked(bot, peer):
 	channel = await bot.get_entity(peer)
 	if not isinstance(channel, types.Channel) or not channel.broadcast or channel.username or channel.left:
 		raise ValueError('Private channel required')
+	if any(name.active for name in channel.usernames or ()) or channel.access_hash is None:
+		raise ValueError('Private channel required')
 	for uid, owner in ((config.OWNER_ID, True), ('me', False)):
 		item = (await bot(functions.channels.GetParticipantRequest(channel, uid))).participant
 		if owner:
@@ -56,7 +58,11 @@ async def bind(bot, event):
 			else:
 				raise ValueError('Expected a channel post or ID')
 		channel = await checked(bot, peer)
-		if state().get('channel') != channel.id:
+		data = state()
+		if data.get('channel') == channel.id:
+			data['access'] = channel.access_hash
+			store(data)
+		else:
 			store(dict(channel=channel.id, access=channel.access_hash, entries=[], next=time.time()+period))
 
 async def target(bot, data):
@@ -69,7 +75,7 @@ async def get_file(bot, chat, record, path):
 		raise ValueError('Missing backup')
 	if not await bot.download_media(message, file=str(path)):
 		raise ValueError('Missing download')
-	if await db.complete(archive.digest, path) != record['digest']:
+	if await db.archive_job(archive.digest, path) != record['digest']:
 		raise ValueError('Download mismatch')
 
 async def rotate(bot, chat, data):
@@ -99,8 +105,8 @@ async def save(bot, scheduled=False):
 				item = None
 			if not item:
 				path = Path(folder) / f'Bunny-{time.time_ns()}.bunny'
-				await db.complete(archive.create, path)
-				digest = await db.complete(archive.digest, path)
+				await db.archive_job(archive.create, path)
+				digest = await db.archive_job(archive.digest, path)
 				message = await bot.send_file(channel, str(path), force_document=True, silent=True)
 				item = dict(id=message.id, doc=message.document.id, digest=digest, stamp=int(time.time()))
 				data['pending'] = item

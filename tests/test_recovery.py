@@ -147,3 +147,23 @@ class Recovery(Case):
 			await backups.save(bot)
 		bot.send_file.assert_awaited_once()
 		self.assertEqual(len(backups.state()['entries']),1)
+
+	async def test_failed_install(self):
+		digest = await self.create()
+		self.path.unlink()
+		dest = self.root/'empty.db'
+		with patch.object(config,'DB_PATH',str(dest)), patch.object(snapshots,'atomic',side_effect=OSError()):
+			with self.assertRaises(OSError):
+				await db.archive_job(restore.apply,self.file,digest,True)
+		self.assertFalse(dest.exists())
+		self.assertFalse(self.path.exists())
+
+	async def test_conflicting_media(self):
+		digest = await self.create()
+		self.path.write_bytes(b'current')
+		await models.update_settings(2,interval_ms=700)
+		await db.close_pool()
+		with self.assertRaises(ValueError):
+			await db.archive_job(restore.apply,self.file,digest)
+		self.assertEqual(self.path.read_bytes(),b'current')
+		self.assertEqual((await models.get_settings(2))['interval_ms'],700)
