@@ -1,4 +1,4 @@
-# Bunny 1.0.0 · Operations
+# Bunny 1.0 · Operations
 
 [العربية](operations-ar.md) · [Project](../README.md)
 

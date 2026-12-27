@@ -1,4 +1,4 @@
-# Bunny 1.0.0
+# Bunny 1.0
 
 ## دليل المستخدم · User guides
 
@@ -42,6 +42,7 @@ ruff check --select F,E722 .
 python -W error -m unittest discover -s tests
 pip-audit --no-deps --disable-pip -r requirements.lock
 python -m tests.stress_delete
+python -W error -m tests.soak --seconds 120
 ~~~
 
 ## Docker image · صورة التشغيل
@@ -61,17 +62,17 @@ To keep this image across terminal sessions, set TELYX_IMAGE=telyx:check in .env
 
 لاستمرار استخدام الصورة بعد إغلاق الطرفية، أضف TELYX_IMAGE=telyx:check إلى ملف الإعدادات وتجاوز خطوة البناء المحلي.
 
-## v1.0.0 · الإصدار الرسمي الأول
+## v1.0 · الإصدار الرسمي الأول
 
-[Release downloads · تنزيل الإصدار](https://github.com/reem-for-Iraqi/Telyx/releases/tag/v1.0.0)
+[Release downloads · تنزيل الإصدار](https://github.com/reem-for-Iraqi/Telyx/releases/tag/v1.0)
 
-For this release set TELYX_IMAGE=ghcr.io/reem-for-iraqi/telyx:v1.0.0 in .env. The release archive is tagged v1.0.0. The temporary CI artifact above uses the check tag.
+For this release set TELYX_IMAGE=ghcr.io/reem-for-iraqi/telyx:v1.0 in .env. The release archive is tagged v1.0. The temporary CI artifact above uses the check tag.
 
-لتثبيت الإصدار المحدد أضف TELYX_IMAGE=ghcr.io/reem-for-iraqi/telyx:v1.0.0 في ملف الإعدادات. صورة الإصدار الدائمة تحمل وسم v1.0.0، وصورة الاختبار المؤقتة تحمل وسم check.
+لتثبيت الإصدار المحدد أضف TELYX_IMAGE=ghcr.io/reem-for-iraqi/telyx:v1.0 في ملف الإعدادات. صورة الإصدار الدائمة تحمل وسم v1.0، وصورة الاختبار المؤقتة تحمل وسم check.
 
 ~~~sh
 sha256sum -c SHA256SUMS
-docker load -i Telyx-v1.0.0-linux-amd64.tar.gz
+docker load -i Bunny-v1.0-linux-amd64.tar.gz
 ~~~
 
 [الإعدادات المتقدمة](docs/guide/ar/advanced.md)
