@@ -11,6 +11,17 @@
 
 [Bunny_Guide_AR.html](docs/guide/Bunny_Guide_AR.html) · [Bunny_Guide_EN.html](docs/guide/Bunny_Guide_EN.html)
 
+## التشغيل السريع · Quick start
+
+فك الضغط في مجلد خاص بحسابك أولًا. على Windows افتح `Start.cmd` بنقرتين. على Ubuntu أو Debian افتح الطرفية داخل المجلد ونفّذ `bash start.sh`. استخدم الملف نفسه في كل تشغيل واترك النافذة مفتوحة. يطلب المثبّت موافقتك إذا احتاج تثبيت بايثون من مدير حزم النظام. عند ظهور حقول الإعدادات اختر العربية أو الإنجليزية. اكتب `نعم` لإنشاء المفتاح والقاعدة فقط للتثبيت الجديد. لا تبدأ نسخة ثانية على البيانات نفسها.
+
+Extract to a private folder first. Double-click `Start.cmd` on Windows or run `bash start.sh` from the project directory on Ubuntu or Debian. Use the same launcher each time and keep the window open. The launcher checks Python 3.11–3.13, offers to install Python through WinGet or apt if needed, and installs pinned dependencies in `.venv`. Confirm a fresh installation only for a new empty setup.
+
+- يتطلب التثبيت التلقائي WinGet على Windows أو إصدارًا يوفر بايثون مدعومًا مثل Ubuntu 24.04 وDebian 12 أو 13. لا تشغّل البوت بصلاحيات المدير. عند الترقية استعد الإعدادات والمفتاح والبيانات الأصلية أولًا.
+- Automatic installation needs WinGet or compatible system packages. Use a standard user account. Restore your original configuration, key and data before upgrades.
+- هذان المشغّلان يستخدمان ربط الحساب محليًا فقط. لا ترسل رموز تسجيل الدخول أو كلمات المرور في المحادثة. / These launchers only support local account linking. Never send codes or passwords in chat.
+- لفحص البيئة فقط دون تشغيل البوت / Check dependencies without starting Bunny with `Start.cmd --check` or `bash start.sh --check`.
+
 ## التثبيت والتشغيل · Installation and operations
 
 [دليل التشغيل بالعربية](docs/operations-ar.md) · [English operations guide](docs/operations-en.md)

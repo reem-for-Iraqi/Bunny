@@ -32,6 +32,9 @@ def atomic(path, value, exclusive=False):
 			os.link(name, path)
 		else:
 			os.replace(name, path)
+		if os.name == 'nt':
+			# Windows cannot open a directory with os.open for fsync.
+			return
 		dir_fd = os.open(path.parent, os.O_RDONLY)
 		try:
 			os.fsync(dir_fd)

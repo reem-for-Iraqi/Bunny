@@ -28,7 +28,8 @@ class SetupTests(unittest.TestCase):
         self.assertEqual(data['ADMIN_USERNAME_TO_CONNECT'], 'support')
         self.assertEqual(data['BOT_TOKEN'], self.token)
         self.assertEqual(data['BACKUP_PASSWORD'], '')
-        self.assertEqual(wizard.ENV.stat().st_mode & 0o777, 0o600)
+        if os.name != 'nt':
+            self.assertEqual(wizard.ENV.stat().st_mode & 0o777, 0o600)
         self.assertNotIn(self.token, self.out.getvalue())
         self.assertFalse(wizard.configure(automatic=True))
 

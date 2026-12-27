@@ -52,12 +52,19 @@ def collect(ar):
 
 def save(values):
     # Publish a complete owner-only file without replacing a concurrent writer.
-    with tempfile.NamedTemporaryFile(dir='.', prefix='.env.', mode='w', encoding='utf-8') as tmp:
-        for key, value in values.items():
-            tmp.write(f'{key}={value}\n')
-        tmp.flush()
-        os.fsync(tmp.fileno())
-        os.link(tmp.name, ENV)
+    fd, name = tempfile.mkstemp(dir='.', prefix='.env.')
+    try:
+        with os.fdopen(fd, 'w', encoding='utf-8') as tmp:
+            for key, value in values.items():
+                tmp.write(f'{key}={value}\n')
+            tmp.flush()
+            os.fsync(tmp.fileno())
+        if os.name == 'nt':
+            os.rename(name, ENV)  # On Windows rename never replaces an existing file.
+        else:
+            os.link(name, ENV)
+    finally:
+        Path(name).unlink(missing_ok=True)
 
 
 def configure(*, automatic=False):

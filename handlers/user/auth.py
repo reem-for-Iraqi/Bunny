@@ -144,7 +144,18 @@ async def logout_handler(event, client):
 async def pending(user_id):
 	return await db.fetchone("SELECT 1 FROM sessions WHERE user_id = ? AND logout_pending = 1", (user_id,))
 
-def register_auth_handlers(bot):
+async def local_notice(event):
+	message = ('اربط حسابك من الطرفية المحلية فقط. لا ترسل رمز الدخول أو كلمة المرور هنا.'
+	           if i18n.language(event.sender_id) == 'ar' else
+	           'Link your account locally. Never send a login code or password here.')
+	await event.answer(message, alert=True)
+
+
+def register_auth_handlers(bot, *, local_only=False):
+	if local_only:
+		bot.add_event_handler(local_notice, events.CallbackQuery(data=b'user_auth'))
+		bot.add_event_handler(lambda e: logout_handler(e, bot), events.CallbackQuery(data=b'user_logout'))
+		return
 	bot.add_event_handler(lambda e: auth_start(e, bot), events.CallbackQuery(data=b'user_auth'))
 	bot.add_event_handler(lambda e: logout_handler(e, bot), events.CallbackQuery(data=b'user_logout'))
 	bot.add_event_handler(lambda e: auth_input(e, bot), events.NewMessage(func=lambda e: get_state(e.sender_id) in states))

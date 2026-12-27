@@ -14,6 +14,33 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  launcher:
+    strategy:
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1
+        with:
+          python-version: '3.12'
+      - name: Check Windows launcher and repeat offline
+        if: runner.os == 'Windows'
+        shell: cmd
+        run: |
+          call Start.cmd --check || exit /b 1
+          set PIP_NO_INDEX=1
+          call Start.cmd --check || exit /b 1
+          .venv\Scripts\python.exe -m unittest tests.test_setup_env tests.test_launcher
+      - name: Check Linux launcher and repeat offline
+        if: runner.os == 'Linux'
+        run: |
+          bash start.sh --check
+          PIP_NO_INDEX=1 bash start.sh --check
+          .venv/bin/python -m unittest tests.test_setup_env tests.test_launcher
   verify:
     runs-on: ubuntu-latest
     timeout-minutes: 15
@@ -56,7 +83,7 @@ jobs:
           path: ${{ runner.temp }}/image.tar
           retention-days: 7
   publish:
-    needs: [verify, image]
+    needs: [verify, image, launcher]
     if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
     runs-on: ubuntu-latest
     timeout-minutes: 10

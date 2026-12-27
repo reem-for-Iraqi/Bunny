@@ -31,7 +31,7 @@ from handlers.user.block_transfer import register_block_transfer_handlers
 from handlers.user.report.handlers import register_report_handlers
 from handlers.user.monitor import register_monitor_handlers
 
-async def main():
+async def main(*, local_only=False):
 	os.umask(0o077)
 	if Path(config.DB_PATH).exists() and not Path(config.DB_PATH).stat().st_size:
 		raise SystemExit('Empty database. Check storage before starting.')
@@ -58,7 +58,7 @@ async def main():
 		advanced.register(bot)
 		jobs.append(asyncio.create_task(recovery.janitor()))
 		if not recovery.rescue:
-			register(bot)
+			register(bot, local_only=local_only)
 			if config.OWNER_ID and conflicts(await models.get_commands()):
 				await bot.send_message(config.OWNER_ID, i18n.text(config.OWNER_ID, 'owner.conflict'))
 			await recovery.resume()
@@ -79,9 +79,9 @@ async def main():
 		await bot.disconnect()
 		await db.close_pool()
 
-def register(bot):
+def register(bot, *, local_only=False):
 	register_start_handler(bot)
-	register_auth_handlers(bot)
+	register_auth_handlers(bot, local_only=local_only)
 	register_settings_handlers(bot)
 	register_lists_handlers(bot)
 	register_owner_handlers(bot)
@@ -91,11 +91,14 @@ def register(bot):
 	register_report_handlers(bot)
 	register_monitor_handlers(bot)
 
-if __name__ == '__main__':
+def run(first_install, *, local_only=False):
 	try:
 		if first_install:
 			from prepare import prepare
 			asyncio.run(prepare(True))
-		asyncio.run(main())
+		asyncio.run(main(local_only=local_only))
 	finally:
 		logger.close()
+
+if __name__ == '__main__':
+	run(first_install)
