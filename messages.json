@@ -1,10 +1,9 @@
 {
 	"start": {
-		"no_membership": "محروم ماعندك عضوية، كلم المالك ياخنيث 😭😭.\n\nلو تبي تطوير شي: @Abnllraq ",
+		"no_membership": "محروم ماعندك عضوية، كلم المالك ياخنيث 😭😭.",
 		"contact_owner_btn": "طلب عضوية",
-		"dev_contact_btn": "طلب تطوير",
-		"owner_dashboard": "مرحباً بك في لوحة مالك Bunny، اختر من القائمة:\n\nللتواصل وطلب التطوير: @Abnllraq",
-		"user_dashboard": "مرحباً بك في واجهة Bunny الرئيسية، اختر من القائمة:\n\nللتواصل وطلب التطوير: @Abnllraq",
+		"owner_dashboard": "مرحباً بك في لوحة مالك Bunny، اختر من القائمة:",
+		"user_dashboard": "مرحباً بك في واجهة Bunny الرئيسية، اختر من القائمة:",
 		"settings_btn": "إدارة الإعدادات",
 		"lists_btn": "إدارة القوائم",
 		"lists_btn_active": "إدارة القوائم ({list_name})",

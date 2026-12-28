@@ -16,8 +16,7 @@ async def start_handler(event, client):
 	
 	if not user or not user['is_approved']:
 		buttons = [
-			[Button.url(i18n.text(user_id, 'start.contact_owner_btn'), f"tg://resolve?domain={config.ADMIN_USERNAME_TO_CONNECT}")],
-			[Button.url(i18n.text(user_id, 'start.dev_contact_btn'), "tg://resolve?domain=Developer3030")]
+			[Button.url(i18n.text(user_id, 'start.contact_owner_btn'), f"tg://resolve?domain={config.ADMIN_USERNAME_TO_CONNECT}")]
 		]
 		await send_or_edit(event, client, i18n.text(user_id, 'start.no_membership'), buttons, force_new=force_new)
 		return

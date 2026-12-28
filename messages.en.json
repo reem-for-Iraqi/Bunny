@@ -1,10 +1,9 @@
 {
 	"start": {
-		"no_membership": "You need a membership to use Bunny. Contact the owner to request access.\n\nDevelopment requests: @Abnllraq",
+		"no_membership": "You need a membership to use Bunny. Contact the owner to request access.",
 		"contact_owner_btn": "Request membership",
-		"dev_contact_btn": "Request development",
-		"owner_dashboard": "Bunny · Owner dashboard\nChoose an option below.\n\nDevelopment requests: @Abnllraq",
-		"user_dashboard": "Welcome to Bunny. Choose an option below.\n\nDevelopment requests: @Abnllraq",
+		"owner_dashboard": "Bunny · Owner dashboard\nChoose an option below.",
+		"user_dashboard": "Welcome to Bunny. Choose an option below.",
 		"settings_btn": "Settings",
 		"lists_btn": "Manage lists",
 		"lists_btn_active": "Manage lists ({list_name})",
