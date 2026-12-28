@@ -39,22 +39,28 @@ class Services(Case):
 		for name, uid in [('c/123456789', 123456789), ('c/1234567890', 1234567890), ('example', 90)]:
 			client = AsyncMock(return_value=types.ReportResultReported())
 			client.get_input_entity.return_value = types.InputPeerChannel(uid, 42)
-			with patch.object(session_manager, 'get_client', AsyncMock(return_value=client)), patch.object(flow, 'screen', AsyncMock()):
-				ui.set_state(2, 'report_links')
-				e = Record(sender_id=2, raw_text=f'https://t.me/{name}/55')
+			with patch.object(session_manager, 'get_client', AsyncMock(return_value=client)), \
+					patch.object(flow, 'screen', AsyncMock()), patch.object(flow, 'launch', AsyncMock()) as launch:
+				ui.set_state(2, 'report_links', {'links': []})
+				e = Record(sender_id=2, message=Record(text=f'https://t.me/{name}/55'), delete=AsyncMock())
 				with self.assertRaises(events.StopPropagation):
 					await flow.handle_links_input(e, None)
+				self.assertEqual(launch.await_args.args[2]['ids'], [55])
 			self.assertEqual(client.await_args.args[0].peer.channel_id, uid)
 			if name.startswith('c/'):
-				client.get_input_entity.assert_awaited_once_with(types.PeerChannel(uid))
+				client.get_input_entity.assert_any_await(types.PeerChannel(uid))
 
 	async def test_wrong_destination(self):
 		client = AsyncMock()
-		with patch.object(session_manager, 'get_client', AsyncMock(return_value=client)), patch.object(flow, 'screen', AsyncMock()):
+		with patch.object(session_manager, 'get_client', AsyncMock(return_value=client)), patch.object(flow, 'screen', AsyncMock()) as screen:
 			for peer in (types.InputPeerUser(42, 5), types.InputPeerChannel(43, 5), None):
 				client.get_input_entity.return_value = peer
-				await flow.request(Record(sender_id=2), None, {'peer': types.PeerChannel(42), 'id': 7})
+				ui.set_state(2, 'report_links', {'links': []})
+				e = Record(sender_id=2, message=Record(text='https://t.me/c/42/7'), delete=AsyncMock())
+				with self.assertRaises(events.StopPropagation):
+					await flow.handle_links_input(e, None)
 			client.assert_not_awaited()
+			screen.assert_awaited()
 
 	async def test_preview(self):
 		client = TelegramClient(StringSession(), 1, 'dummy')

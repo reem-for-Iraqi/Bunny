@@ -32,7 +32,7 @@ Start with the first page or choose a feature. For offline search, download the 
 - [Mute or unmute someone](mute.md)
 - [Group message alerts](monitor.md)
 - [Keep your account online](online.md)
-- [Report a message](report.md)
+- [Report messages](report.md)
 - [Reject ownership transfers](transfer.md)
 - [Contact the previous owner](former.md)
 

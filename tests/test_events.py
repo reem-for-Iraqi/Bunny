@@ -7,8 +7,10 @@ from database import models, db
 from handlers.user import block_transfer as transfers
 from handlers.user.report import flow
 from managers import session_manager as sessions, client_events
+from utils import localization as i18n
 from utils import ui
 from tests.support import Case
+import config
 
 def notice(title='\u26a0\ufe0f تم نقل قناة: تجربة إليك.', label='رفض نقل القناة', size=46):
 	button = Button.inline(label, b'x' * size)
@@ -74,18 +76,27 @@ class Events(Case):
 		self.assertEqual(await models.get_session(2), 'demo')
 
 	async def test_report(self):
+		self.addCleanup(ui.set_state, 2, None)
 		event = Record(sender_id=2, data=b'report_123456789012_skip', answer=AsyncMock())
 		ui.set_state(2, 'report_comment', {'token':'other'})
 		await flow.choose(event, None)
 		event.answer.assert_awaited_once()
 		self.assertEqual(ui.get_state(2), 'report_comment')
-		client = AsyncMock(side_effect=[types.ReportResultReported(), TimeoutError, errors.ChatAdminRequiredError(None)])
-		client.get_input_entity.return_value = types.InputPeerChannel(22, 42)
-		with patch.object(sessions, 'get_client', AsyncMock(return_value=client)), patch.object(flow, 'screen', AsyncMock()) as screen:
-			for expected in ('تم قبول البلاغ', 'تعذّر تأكيد نتيجة البلاغ', 'رفض الخادم الطلب'):
-				await flow.request(event, None, {'peer':'test', 'id':1})
+		client = AsyncMock(side_effect=[types.ReportResultReported(), TimeoutError,
+			errors.ChatAdminRequiredError(None), errors.FloodWaitError(None, capture=30)])
+		stopped = lambda reason: i18n.text(2, 'report.stopped', msgs=1, done=0,
+			total=config.REPORT_MAX_COUNT, error=reason)
+		data = {'peer': types.InputPeerChannel(22, 42), 'ids': [1], 'token': 'a' * 12}
+		with patch.object(sessions, 'get_client', AsyncMock(return_value=client)), \
+				patch.object(flow, 'screen', AsyncMock()) as screen, patch.object(flow, 'launch', AsyncMock()) as launch:
+			await flow.probe(event, None, client, data)
+			launch.assert_awaited_once()
+			for expected in (stopped(i18n.text(2, 'report.unknown')),
+					stopped(i18n.text(2, 'report.rejected')),
+					stopped(i18n.text(2, 'report.wait', seconds=30))):
+				await flow.probe(event, None, client, dict(data))
 				self.assertEqual(screen.await_args.args[2], expected)
-			self.assertEqual(client.await_count, 3)
+			self.assertEqual(client.await_count, 4)
 
 	async def test_forwarded(self):
 		await models.add_muted_user(2, 4, 'test', 9, 'sender')
