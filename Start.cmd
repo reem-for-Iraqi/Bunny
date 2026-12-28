@@ -24,12 +24,12 @@ for %%P in (".venv\Scripts\python.exe" "%LocalAppData%\Programs\Python\Python312
 if defined BUNNY_PY exit /b 0
 for /f "delims=" %%P in ('where python.exe 2^>nul ^| findstr /V /I "WindowsApps"') do call :probe "%%P"
 if defined BUNNY_PY exit /b 0
-for %%V in (3.12 3.13 3.11) do for /f "delims=" %%P in ('py -%%V -c "import sys; print(sys.executable)" 2^>nul') do call :probe "%%P"
+for %%V in (3.12 3.13 3.14 3.15 3.11) do for /f "delims=" %%P in ('py -%%V -c "import sys; print(sys.executable)" 2^>nul') do call :probe "%%P"
 exit /b 0
 
 :probe
 if defined BUNNY_PY exit /b 0
-"%~1" -c "import sys,venv,ensurepip,sqlite3; sys.exit(not ((3,11)<=sys.version_info[:2]<=(3,13) and hasattr(sqlite3.Connection,'serialize')))" >nul 2>nul
+"%~1" -c "import sys,venv,ensurepip,sqlite3; sys.exit(not ((3,11)<=sys.version_info[:2]<=(3,15) and hasattr(sqlite3.Connection,'serialize')))" >nul 2>nul
 if not errorlevel 1 set "BUNNY_PY=%~1"
 exit /b 0
 

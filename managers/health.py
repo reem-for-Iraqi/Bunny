@@ -75,6 +75,7 @@ async def monitor():
 	tick = 0
 	while True:
 		try:
+			await sessions.retry_stalled()
 			samples.append(measure())
 			if tick % 3 == 0:
 				cleanup()

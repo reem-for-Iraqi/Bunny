@@ -6,7 +6,7 @@ import tempfile
 import time
 from pathlib import Path
 from database import archive, db, restore, exclusions
-from managers import backups, session_manager, list_notices, permissions
+from managers import linking, backups, session_manager, list_notices, permissions
 from utils import ui, localization as i18n
 
 pending = {}
@@ -15,8 +15,10 @@ rescue = False
 
 def discard():
 	if pending:
-		pending['folder'].cleanup()
-		pending.clear()
+		try:
+			pending['folder'].cleanup()
+		finally:
+			pending.clear()
 
 def expire():
 	if pending and pending['expires'] <= time.monotonic() and not backups.lock.locked():
@@ -44,10 +46,12 @@ async def preview(bot, item=None, message=None):
 			folder.cleanup()
 			raise
 
-async def resume():
+async def load_state():
 	await db.open_pool()
 	await permissions.load()
 	await i18n.load_preferences()
+
+async def resume():
 	users = await db.fetchall('SELECT user_id FROM users WHERE is_approved=1 AND is_paused=0')
 	for user in users:
 		await session_manager.start_session(user[0])
@@ -59,28 +63,48 @@ async def confirm(token):
 	async with backups.lock:
 		maintenance = True
 		try:
-			if not rescue:
-				await asyncio.gather(*(session_manager.stop_session(uid) for uid in list(session_manager.workers)))
-				await list_notices.close()
-				for uid in list(ui.user_states):
-					ui.set_state(uid, None)
-				exclusions.cache.clear()
-				await db.close_pool()
-			await db.archive_job(restore.apply, pending['path'], pending['digest'], rescue)
+			if session_manager.bot_client:
+				await session_manager.bot_client.drain_members()
+			await linking.close()
+			return await install()
 		finally:
-			try:
-				try:
-					discard()
-				finally:
-					if not rescue:
-						try:
-							await resume()
-						except Exception:
-							if session_manager.bot_client:
-								asyncio.create_task(restart(session_manager.bot_client))
-							raise
-			finally:
-				maintenance = False
+			maintenance = False
+
+async def install():
+	committed = False
+	try:
+		if not rescue:
+			await asyncio.gather(*(session_manager.stop_session(uid) for uid in session_manager.tracked_users()))
+			await list_notices.close()
+			for uid in list(ui.user_states):
+				ui.set_state(uid, None)
+			exclusions.cache.clear()
+			await db.close_pool()
+		clean = await db.archive_job(restore.apply, pending['path'], pending['digest'], rescue)
+		committed = True
+	finally:
+		try:
+			discard()
+		except OSError as exc:
+			logging.warning('Restore staging cleanup failed: %s', type(exc).__name__)
+			clean = False
+		if not rescue:
+			await reopen(committed)
+	return clean
+
+class RestartRequired(RuntimeError):
+	"""Restore was committed but the service could not resume."""
+
+async def reopen(committed):
+	try:
+		await load_state()
+		await resume()
+	except Exception as exc:
+		if committed:
+			raise RestartRequired from exc
+		if session_manager.bot_client:
+			asyncio.create_task(restart(session_manager.bot_client))
+		raise
 
 async def restart(bot):
 	await bot.disconnect()

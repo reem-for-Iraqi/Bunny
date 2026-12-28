@@ -12,7 +12,7 @@ PYTHON = ENV / ('Scripts/python.exe' if os.name == 'nt' else 'bin/python')
 
 def supported():
     import sqlite3
-    return (3, 11) <= sys.version_info[:2] <= (3, 13) and hasattr(sqlite3.Connection, 'serialize')
+    return (3, 11) <= sys.version_info[:2] <= (3, 15) and hasattr(sqlite3.Connection, 'serialize')
 
 
 def needs_install():
@@ -32,7 +32,7 @@ def launch(check=False):
     os.chdir(ROOT)
     os.umask(0o077)
     if not supported():
-        raise SystemExit('Python 3.11–3.13 with SQLite required.')
+        raise SystemExit('Python 3.11–3.15 with SQLite required.')
     if Path(sys.prefix).resolve() != ENV.resolve():
         if not PYTHON.is_file():
             if ENV.exists() and any(ENV.iterdir()):

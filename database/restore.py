@@ -1,3 +1,4 @@
+import logging
 import os
 import shutil
 import sqlite3
@@ -26,6 +27,7 @@ def install_files(stage, files, rollback):
 				os.link(temp, target)
 				rollback.callback(target.unlink,missing_ok=True)
 			finally:
+				out.close()
 				temp.unlink(missing_ok=True)
 
 def preserve_access(source, current):
@@ -81,4 +83,9 @@ def apply(path, digest, recovery=False):
 			install_files(stage, files, rollback)
 			source.backup(current)
 			rollback.pop_all()
-		snapshots.prune()
+		try:
+			snapshots.prune()
+		except Exception as exc:
+			logging.warning('Restore committed, snapshot cleanup failed: %s', type(exc).__name__)
+			return False
+		return True

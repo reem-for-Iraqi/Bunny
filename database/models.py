@@ -14,8 +14,10 @@ async def add_user(user_id, username=None):
 		conn.execute("INSERT OR IGNORE INTO settings (user_id) VALUES (?)", (user_id,))
 	await db.run(add)
 
-async def remove_user(user_id):
+async def remove_user(user_id, *, require_signed_out=False):
 	def remove(conn):
+		if require_signed_out and conn.execute("SELECT 1 FROM sessions WHERE user_id=?", (user_id,)).fetchone():
+			raise RuntimeError('Session still present')
 		files, _ = media.drop_lists(conn, user_id)
 		for table in ('muted_users', 'monitored_users'):
 			conn.execute(f"DELETE FROM {table} WHERE db_user_id = ?", (user_id,))

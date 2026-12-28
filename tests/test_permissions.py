@@ -17,6 +17,7 @@ class Permissions(Case):
 	async def asyncSetUp(self):
 		await super().asyncSetUp()
 		self.enterContext(patch.object(policy, 'restricted', set()))
+		self.enterContext(patch('config.ADMIN_USERNAME_TO_CONNECT', '@support'))
 		self.enterContext(patch.object(policy, 'changes', asyncio.Lock()))
 		self.enterContext(patch.dict(ui.recent, clear=True))
 		self.enterContext(patch.object(i18n, 'english_users', set()))
@@ -251,3 +252,46 @@ class Permissions(Case):
 			await access.check(Record(sender_id=2, is_private=True, raw_text='new'))
 		self.assertIsNone(ui.get_state(2))
 		self.bot.send_message.assert_awaited_once()
+
+	async def test_cancel_during_commit(self):
+		execute = db.execute
+		for expected in (True, False):
+			entered, proceed = asyncio.Event(), asyncio.Event()
+			async def delayed(*args):
+				entered.set()
+				await proceed.wait()
+				return await execute(*args)
+			with patch.object(db, 'execute', delayed):
+				task = asyncio.create_task(policy.toggle('send'))
+				await entered.wait()
+				task.cancel()
+				proceed.set()
+				with self.assertRaises(asyncio.CancelledError):
+					await task
+			self.assertEqual('send' in policy.restricted, expected)
+			self.assertEqual(bool(await db.fetchone('SELECT 1 FROM restricted_features')), expected)
+
+	async def test_slot_reserved_until_cleanup(self):
+		with patch.object(pm, 'send_notification', AsyncMock()):
+			for _ in range(100):
+				entered, closing, release = asyncio.Event(), asyncio.Event(), asyncio.Event()
+				async def operation():
+					try:
+						entered.set()
+						await asyncio.sleep(60)
+					finally:
+						closing.set()
+						await release.wait()
+				self.assertTrue(await pm.start(2, 1, 'send', operation()))
+				await entered.wait()
+				pm.cancel_feature('send')
+				await closing.wait()
+				try:
+					self.assertFalse(await pm.start(2, 1, 'send', asyncio.sleep(0)))
+					stopping = asyncio.create_task(pm.stop(2))
+					await asyncio.sleep(0)
+					self.assertFalse(stopping.done())
+				finally:
+					release.set()
+				self.assertEqual(await stopping, 1)
+				self.assertFalse(pm.is_running(2, 1))

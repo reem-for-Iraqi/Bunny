@@ -1,7 +1,8 @@
 from utils import localization as i18n
 import asyncio
 import config
-from weakref import WeakSet
+from weakref import WeakSet, WeakKeyDictionary
+from contextlib import contextmanager
 import logging
 from utils.ui import send_notification
 
@@ -10,6 +11,45 @@ kinds = {}
 blocked = set()
 limit = 5
 silent = WeakSet()
+stopping = WeakSet()
+features_by_task = WeakKeyDictionary()
+handlers = {}
+in_flight = {}
+
+def tag(name, *, replace=False):
+	task = asyncio.current_task()
+	previous = () if replace else features_by_task.get(task, ())
+	features_by_task[task] = (*previous, name)
+
+@contextmanager
+def track_handler(uid):
+	task = asyncio.current_task()
+	active = handlers.setdefault(uid, set())
+	active.add(task)
+	try:
+		yield
+	finally:
+		active.discard(task)
+		if not active:
+			handlers.pop(uid, None)
+
+
+async def cancel_handlers(user_id):
+	tasks = list(handlers.get(user_id, ()))
+	for task in tasks:
+		if not task.cancelling():
+			task.cancel()
+	if tasks:
+		await asyncio.gather(*tasks, return_exceptions=True)
+
+async def dispatch(uid, feature, handler, *args):
+	task = asyncio.current_task()
+	in_flight[task] = uid, feature
+	try:
+		return await handler(*args)
+	finally:
+		in_flight.pop(task, None)
+
 
 def is_running(user_id, chat_id):
 	return chat_id in active_processes.get(user_id, {})
@@ -34,26 +74,52 @@ def add_process(user_id, chat_id, task, kind='send'):
 	if isinstance(task, asyncio.Task):
 		task.add_done_callback(lambda done: finished(user_id, chat_id, done))
 
-def cancel_feature(feature):
-	# Remove just the matching tasks, without waiting for network cleanup.
-	for uid, tasks in list(active_processes.items()):
-		if uid == config.OWNER_ID:
-			continue
-		for chat, task in list(tasks.items()):
-			if feature not in getattr(task, 'features', ()):
-				continue
-			if isinstance(task, asyncio.Task):
-				silent.add(task)
+def cancel(uid, chat, task, *, quiet=False):
+	if isinstance(task, asyncio.Task):
+		if quiet:
+			silent.add(task)
+		if not task.cancelling():
 			task.cancel()
+		# finished() releases the slot only after all finally blocks have run.
+		return (task,)
+	if task not in stopping:
+		stopping.add(task)
+		task.cancel()
+		if not task.pending:
 			remove_process(uid, chat, task)
+		else:
+			def settled(_):
+				if all(t.done() for t in task.pending):
+					remove_process(uid, chat, task)
+			for pending in task.pending:
+				pending.add_done_callback(settled)
+	return tuple(task.pending)
 
+def member_tasks():
+	return [(uid, chat, task) for uid, items in active_processes.items()
+		if uid != config.OWNER_ID for chat, task in items.items()]
+
+def cancel_feature(feature):
+	for task, (uid, name) in list(in_flight.items()):
+		if uid != config.OWNER_ID and name == feature and not task.cancelling():
+			task.cancel()
+	for uid, chat, task in member_tasks():
+		if feature in features_by_task.get(task, ()):
+			cancel(uid, chat, task, quiet=True)
+
+def unavailable(user_id, chat_id):
+	if user_id in blocked:
+		return 'tasks.paused'
+	if is_running(user_id, chat_id):
+		return 'tasks.busy'
+	if len(active_processes.get(user_id, {})) >= limit:
+		return 'tasks.limit'
 
 async def start(user_id, chat_id, kind, work, *, feature=None):
-	error = None
 	current = asyncio.current_task()
 	features = (feature or ('delete_all' if kind == 'delete' else kind),)
 	if kinds.get((user_id, chat_id)) == 'prepare' and active_processes[user_id][chat_id] is current:
-		features = current.features
+		features = features_by_task[current]
 		remove_process(user_id, chat_id, current)
 	if current.cancelling():
 		if asyncio.iscoroutine(work):
@@ -66,19 +132,14 @@ async def start(user_id, chat_id, kind, work, *, feature=None):
 				work.close()
 			await permissions.require(user_id, name)
 			return False
-	if user_id in blocked:
-		error = 'tasks.paused'
-	elif is_running(user_id, chat_id):
-		error = 'tasks.busy'
-	elif len(active_processes.get(user_id, {})) >= limit:
-		error = 'tasks.limit'
+	error = unavailable(user_id, chat_id)
 	if error:
 		if asyncio.iscoroutine(work):
 			work.close()
 		await send_notification(user_id, i18n.text(user_id, error), topic=error)
 		return False
 	task = asyncio.create_task(work) if asyncio.iscoroutine(work) else work
-	task.features = features
+	features_by_task[task] = features
 	add_process(user_id, chat_id, task, kind)
 	return True
 
@@ -87,23 +148,10 @@ def member_counts():
 	return sum(counts), len(counts)
 
 async def stop_members():
-	waiting = set()
-	count = 0
-	for uid, items in list(active_processes.items()):
-		if uid == config.OWNER_ID:
-			continue
-		for key, task in list(items.items()):
-			count += 1
-			if isinstance(task, asyncio.Task):
-				silent.add(task)
-				waiting.add(task)
-			else:
-				waiting.update(task.pending)
-			task.cancel()
-			remove_process(uid, key, task)
-	if waiting:
-		await asyncio.gather(*waiting, return_exceptions=True)
-	return count
+	items = member_tasks()
+	waiting = [t for uid, key, task in items for t in cancel(uid, key, task, quiet=True)]
+	await asyncio.gather(*waiting, return_exceptions=True)
+	return len(items)
 
 async def stop(user_id, chat_id=None, kind=None):
 	targets = list(active_processes.get(user_id, {}).items())
@@ -118,15 +166,13 @@ async def stop(user_id, chat_id=None, kind=None):
 		count += 1
 		if kinds.get((user_id, key)) == 'delete':
 			deletions.append((key, task))
-		if not isinstance(task, asyncio.Task) or not task.cancelling():
-			task.cancel()
-		if isinstance(task, asyncio.Task):
-			waiting.append(task)
-		else:
-			remove_process(user_id, key, task)
-			waiting.extend(task.pending)
+		waiting.extend(cancel(user_id, key, task))
 	if waiting:
 		await asyncio.gather(*waiting, return_exceptions=True)
+	await report_stopped(user_id, deletions)
+	return count
+
+async def report_stopped(user_id, deletions):
 	for key, task in deletions:
 		if task.cancelled() and not getattr(task, 'stop_reported', False):
 			task.stop_reported = True
@@ -135,4 +181,3 @@ async def stop(user_id, chat_id=None, kind=None):
 				await send_notification(user_id, i18n.text(user_id, 'delete.before', chat=key))
 			elif not progress.sent:
 				await send_notification(user_id, progress.summary(stopped=True, user_id=user_id))
-	return count

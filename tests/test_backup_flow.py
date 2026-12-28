@@ -106,3 +106,35 @@ class BackupFlow(Case):
 		recovery.pending['expires'] = 0
 		recovery.expire()
 		self.assertFalse(recovery.pending)
+
+	async def test_broken_pending_and_stale_pending(self):
+		await backups.bind(self.bot,self.event)
+		await backups.save(self.bot)
+		data = backups.state()
+		data['pending'] = dict(data['entries'][0], doc=-1)
+		backups.store(data)
+		await backups.save(self.bot, True)
+		self.assertEqual(self.bot.counter, 2)
+		data = backups.state()
+		data['pending'] = data['entries'].pop()
+		data['pending']['stamp'] -= 2 * backups.period
+		backups.store(data)
+		await backups.save(self.bot, True)
+		self.assertEqual(self.bot.counter, 3)
+		self.assertEqual(backups.state()['entries'][-1]['id'], 3)
+
+	async def test_old_document_stuck(self):
+		from unittest.mock import AsyncMock
+		await backups.bind(self.bot, self.event)
+		await backups.save(self.bot)
+		data = backups.state()
+		data['pending'] = dict(data['entries'][0], stamp=0)
+		backups.store(data)
+		get = backups.get_file
+		async def download(bot, chat, record, path):
+			if record['stamp'] == 0:
+				raise TimeoutError()
+			return await get(bot, chat, record, path)
+		with patch.object(backups, 'get_file', download), patch.object(backups.asyncio,'sleep',AsyncMock()):
+			await backups.save(self.bot, True)
+		self.assertEqual([r['id'] for r in backups.state()['entries']], [1,2])

@@ -85,3 +85,59 @@ class SetupTests(unittest.TestCase):
             path.unlink()
         self.secret.assert_not_called()
         self.assertFalse(wizard.ENV.exists())
+
+    def test_partial_and_empty_env(self):
+        wizard.ENV.touch()
+        self.read.side_effect = ['2', '123', '456', 'support', 'yes']
+        self.assertTrue(wizard.configure(automatic=True))
+        wizard.ENV.write_text(wizard.ENV.read_text().replace('OWNER_ID=456', 'OWNER_ID=0') + 'CUSTOM=untouched\n')
+        self.read.side_effect = ['2', '987']
+        self.secret.reset_mock()
+        self.assertFalse(wizard.configure(automatic=True))
+        self.secret.assert_not_called()
+        self.assertIn('CUSTOM=untouched', wizard.ENV.read_text())
+        self.assertIn('OWNER_ID=987', wizard.ENV.read_text())
+
+    def test_resume_and_never_replace_key(self):
+        self.read.return_value = 'yes'
+        self.assertTrue(wizard.needs_key(False))
+        Path('database').mkdir()
+        db = Path('database/account_manager.db')
+        db.write_bytes(b'old')
+        with self.assertRaises(SystemExit):
+            wizard.needs_key(True)
+        self.assertEqual(db.read_bytes(), b'old')
+        Path('test.key').write_bytes(b'k' * 32)
+        self.assertFalse(wizard.needs_key(True))
+        self.assertEqual(Path('test.key').read_bytes(), b'k' * 32)
+
+    def test_contact(self):
+        for value in (' @support ', 'support', '@support'):
+            self.assertEqual(wizard.contact_username(value), 'support')
+        for value in ('', 'bad user', 'your_admin_username', '@@support', 'user?x=1'):
+            self.assertFalse(wizard.contact_username(value))
+
+    def test_resume_after_key_creation_with_backup_password(self):
+        from database import vault
+        import config
+        from database import db
+        os.environ['BACKUP_PASSWORD'] = os.urandom(16).hex()
+        old = os.umask(0o077)
+        self.addCleanup(os.umask, old)
+        with patch.object(config, 'DB_PATH', 'database/account_manager.db'), patch.object(db,'init_db',side_effect=InterruptedError):
+            with self.assertRaises(InterruptedError):
+                wizard.prepare_storage(True)
+        key = vault.key_path().read_bytes()
+        with patch.object(config, 'DB_PATH', 'database/account_manager.db'):
+            wizard.prepare_storage(False)
+            self.assertGreater(Path(config.DB_PATH).stat().st_size, 0)
+        self.assertEqual(vault.key_path().read_bytes(), key)
+        self.assertFalse(wizard.SETUP_PENDING.exists())
+
+    def test_unattended_legacy_contact(self):
+        wizard.ENV.write_text('API_ID=123\nAPI_HASH=' + 'b'*32 + '\nBOT_TOKEN=' + self.token + '\nOWNER_ID=456\nADMIN_USERNAME_TO_CONNECT=\n')
+        Path('database').mkdir()
+        Path('database/account_manager.db').write_bytes(b'old')
+        with patch('sys.stdin.isatty',return_value=False):
+            self.assertFalse(wizard.configure(automatic=True))
+        self.read.assert_not_called()

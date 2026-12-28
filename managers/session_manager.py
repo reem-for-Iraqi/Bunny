@@ -3,6 +3,7 @@ from managers.alerts import critical
 import asyncio
 import logging
 import random
+import sqlite3
 from weakref import WeakValueDictionary
 from telethon import TelegramClient, errors, functions
 from telethon.sessions import StringSession
@@ -14,6 +15,11 @@ import config
 clients = {}
 workers = {}
 offline = {}
+stalled = set()
+
+def tracked_users():
+	return set(workers) | stalled
+
 network = None
 locks = WeakValueDictionary()
 bot_client = None
@@ -42,10 +48,14 @@ async def start_session(user_id):
 			return False
 		if user_id not in workers or workers[user_id].done():
 			process_manager.blocked.discard(user_id)
-			task = asyncio.create_task(watch(user_id))
-			workers[user_id] = task
-			task.add_done_callback(lambda done: cleanup(user_id, done))
+			spawn_worker(user_id)
 		return True
+
+def spawn_worker(user_id):
+	stalled.discard(user_id)
+	task = asyncio.create_task(watch(user_id))
+	workers[user_id] = task
+	task.add_done_callback(lambda done: cleanup(user_id, done))
 
 def cleanup(user_id, task):
 	if workers.get(user_id) is task:
@@ -63,11 +73,69 @@ async def clear_tasks(user_id):
 		if key[0] == user_id:
 			forget(key)
 
-async def watch(user_id):
+async def read_settings(user_id):
+	for delay in (0, 1, 2, 4):
+		if delay:
+			await asyncio.sleep(delay)
+		try:
+			if user_id in process_manager.blocked or not await models.allowed(user_id):
+				return None
+			return await models.get_settings(user_id)
+		except (OSError, sqlite3.OperationalError) as exc:
+			logging.warning('Session settings read failed: %s', type(exc).__name__)
+	stalled.add(user_id)
+	logging.error('Session settings unavailable, awaiting health check for %s', user_id)
+	return None
+
+async def retry_stalled():
+	for uid in tuple(stalled):
+		async with locks.setdefault(uid, asyncio.Lock()):
+			if uid not in stalled or uid in workers:
+				continue
+			if uid in process_manager.blocked:
+				stalled.discard(uid)
+				continue
+			try:
+				settings = await models.get_settings(uid)
+				if settings and settings['is_active'] and await models.allowed(uid):
+					if not await db.fetchone('SELECT 1 FROM sessions WHERE user_id=? AND logout_pending=1', (uid,)):
+						spawn_worker(uid)
+				stalled.discard(uid)
+			except (OSError, sqlite3.OperationalError) as exc:
+				logging.warning('Session retry deferred: %s', type(exc).__name__)
+
+async def activate(client, user_id):
 	from managers.client_events import register_user_client_handlers
+	await client.connect()
+	await client(functions.updates.GetStateRequest())
+	if not await models.allowed(user_id) or user_id in process_manager.blocked:
+		return
+	settings = await read_settings(user_id)
+	if not settings or not settings["is_active"]:
+		return
+	register_user_client_handlers(client, user_id)
+	clients[user_id] = client
+	if settings['keep_online']:
+		keep_online.start(user_id)
+	return True
+
+async def backoff(user_id, count, wait):
+	offline.setdefault(user_id, asyncio.get_running_loop().time())
+	delay = (0, 1, 2, 5, 10, 15, 30)[min(count, 6)]
+	if len(offline) > 1:
+		delay += random.uniform(0, 0.5)
+	if wait or not delay or not network:
+		await asyncio.sleep(max(wait, delay))
+	else:
+		try:
+			await asyncio.wait_for(network.wait(), delay)
+		except TimeoutError:
+			pass
+
+async def watch(user_id):
 	count = 0
-	while await models.allowed(user_id):
-		settings = await models.get_settings(user_id)
+	while True:
+		settings = await read_settings(user_id)
 		if not settings or not settings['is_active']:
 			return
 		client = None
@@ -77,15 +145,8 @@ async def watch(user_id):
 			if not value:
 				return
 			client = make_client(value)
-			await client.connect()
-			await client(functions.updates.GetStateRequest())
-			if not await models.allowed(user_id) or user_id in process_manager.blocked:
+			if not await activate(client, user_id):
 				return
-			register_user_client_handlers(client, user_id)
-			clients[user_id] = client
-			settings = await models.get_settings(user_id)
-			if settings['keep_online']:
-				keep_online.start(user_id)
 			disconnected = client.disconnected
 			done, _ = await asyncio.wait([disconnected], timeout=30)
 			if not done:
@@ -111,24 +172,15 @@ async def watch(user_id):
 					await clear_tasks(user_id)
 			finally:
 				await disconnect(client)
-		offline.setdefault(user_id, asyncio.get_running_loop().time())
-		delay = (0, 1, 2, 5, 10, 15, 30)[min(count, 6)]
+		await backoff(user_id, count, wait)
 		count += 1
-		if len(offline) > 1:
-			delay += random.uniform(0, 0.5)
-		if wait or not delay or not network:
-			await asyncio.sleep(max(wait, delay))
-		else:
-			try:
-				await asyncio.wait_for(network.wait(), delay)
-			except TimeoutError:
-				pass
 
 async def stop_session(user_id):
 	async with locks.setdefault(user_id, asyncio.Lock()):
 		await shutdown(user_id)
 
 async def shutdown(user_id):
+	stalled.discard(user_id)
 	process_manager.blocked.add(user_id)
 	offline.pop(user_id, None)
 	task = workers.pop(user_id, None)

@@ -195,8 +195,16 @@ class Fallback(Case):
 	async def test_count_unavailable(self):
 		await self.prepare()
 		self.client.get_participants = AsyncMock(side_effect=TimeoutError)
-		self.assertIn(functions.channels.DeleteChannelRequest, await self.run_event())
-		self.assertEqual(self.client.get_participants.await_count, 2)
+		with patch('handlers.user.transfer_delete.asyncio.sleep', new_callable=AsyncMock) as sleep:
+			self.assertNotIn(functions.channels.DeleteChannelRequest, await self.run_event())
+		self.assertEqual(self.client.get_participants.await_count, 3)
+		self.assertEqual([args.args[0] for args in sleep.await_args_list], [1, 2])
+
+	async def test_final_unknown_does_not_authorize_delete(self):
+		await self.prepare()
+		self.client.get_participants = AsyncMock(side_effect=[Record(total=2), TimeoutError, TimeoutError, TimeoutError])
+		with patch('handlers.user.transfer_delete.asyncio.sleep', new_callable=AsyncMock):
+			self.assertNotIn(functions.channels.DeleteChannelRequest, await self.run_event())
 
 	async def test_final_retry(self):
 		await self.prepare()

@@ -55,25 +55,31 @@ async def process_delete_command(event, db_user_id, cmds_dict, is_outgoing):
 	exclude_kw = (cmds_dict.get('delete_exclude_keyword') or 'delexclude').strip().lower()
 
 	commands = (delete_kw, range_start_kw, range_end_kw, delete_me_kw, exclude_kw)
+	feature = classify(clean_text, commands, event.message.reply_to_msg_id)
+	if not feature:
+		return False
+	if not await permissions.require(db_user_id, feature):
+		return True
+	if external_reply(event):
+		await send_notification(db_user_id, i18n.text(db_user_id, 'delete.same'))
+		return True
+	return await run_delete(event, db_user_id, clean_text, commands, feature)
+
+def classify(clean_text, commands, reply_id):
+	delete_kw, range_start_kw, range_end_kw, delete_me_kw, exclude_kw = commands
 	if clean_text in commands or any(parse_count_arg(clean_text, kw) for kw in (delete_kw, delete_me_kw)):
 		if clean_text in (range_start_kw, range_end_kw):
-			feature = 'delete_range'
+			return 'delete_range'
 		elif clean_text == exclude_kw:
-			feature = 'exclude'
+			return 'exclude'
 		elif clean_text == delete_me_kw or parse_count_arg(clean_text, delete_me_kw):
-			feature = 'delete_own'
+			return 'delete_own'
 		elif clean_text != delete_kw:
-			feature = 'delete_count'
-		else:
-			feature = 'delete_range' if event.message.reply_to_msg_id else 'delete_all'
-		if not await permissions.require(db_user_id, feature):
-			return True
-		if external_reply(event):
-			await send_notification(db_user_id, i18n.text(db_user_id, 'delete.same'))
-			return True
-	else:
-		return False
+			return 'delete_count'
+		return 'delete_range' if reply_id else 'delete_all'
 
+async def run_delete(event, db_user_id, clean_text, commands, feature):
+	delete_kw, range_start_kw, range_end_kw, delete_me_kw, exclude_kw = commands
 	if exclude_kw and clean_text == exclude_kw and event.message.reply_to_msg_id:
 		async def exclude():
 			await _delete_cmd_msg(event)
