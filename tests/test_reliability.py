@@ -145,3 +145,38 @@ class Reliability(Case):
 			await interaction_reply.process_interaction_reply(Record(client=client,chat_id=3,sender_id=5,id=7),2)
 		self.assertEqual(list(state.items), ['a'])
 		client.send_message.assert_not_awaited()
+
+	async def test_untargeted_continuous(self):
+		await models.add_list(2,'list',['first'])
+		settings = dict(active_list_id=1, reply_status='continuous')
+		command = Record(message=Record(reply_to_msg_id=None), delete=AsyncMock())
+		with patch.object(start_cmd, 'start_sending_task', AsyncMock()) as start:
+			await start_cmd.process_start_command(command,2,'go','go','go','[',']',settings)
+			self.assertIsNone(start.await_args.args[1])
+			self.assertIsNone(start.await_args.kwargs['fallback_mention_id'])
+
+	async def test_untargeted_interaction_follows_each_speaker(self):
+		await models.add_list(2,'list',['first','second'])
+		settings = dict(active_list_id=1, reply_status='interaction', random_send=False)
+		command = Record(chat_id=3, message=Record(reply_to_msg_id=None), delete=AsyncMock())
+		await start_cmd.process_start_command(command,2,'go','go','go','[',']',settings)
+		client = AsyncMock()
+		for uid, mid in ((10, 55), (20, 56)):
+			event = Record(chat_id=3, sender_id=uid, id=mid, client=client)
+			await interaction_reply.process_interaction_reply(event, 2)
+		self.assertEqual([(c.args[1],c.kwargs['reply_to']) for c in client.send_message.await_args_list],
+			[('first',55),('second',56)])
+		client.get_messages.assert_not_awaited()
+
+	async def test_targeted_interaction_ignores_other_speakers(self):
+		await models.add_list(2,'list',['first'])
+		settings = dict(active_list_id=1, reply_status='interaction', random_send=False)
+		command = Record(chat_id=3, message=Record(reply_to_msg_id=1), delete=AsyncMock(),
+			get_reply_message=AsyncMock(return_value=Record(sender_id=10)))
+		await start_cmd.process_start_command(command,2,'go','go','go','[',']',settings)
+		client = AsyncMock()
+		for uid, mid in ((20,55), (10,56)):
+			event = Record(chat_id=3, sender_id=uid, id=mid, client=client)
+			client.get_messages.return_value = event
+			await interaction_reply.process_interaction_reply(event, 2)
+		client.send_message.assert_awaited_once_with(3,'first',reply_to=56)
