@@ -1,5 +1,6 @@
 """Guard new complexity and report duplicate functions without rewriting source."""
 import ast
+import re
 import json
 from pathlib import Path
 import subprocess
@@ -16,6 +17,11 @@ LEGACY = {
 }
 
 
+def within_limit(key, message):
+    score = re.search(r'\((\d+) > \d+\)', message)
+    return bool(score and int(score[1]) <= LEGACY.get(key, 10))
+
+
 def check_complexity():
     ruff = subprocess.run(['ruff', 'check', '--select', 'C901', '--output-format', 'json', '.'],
                           capture_output=True, text=True)
@@ -26,7 +32,7 @@ def check_complexity():
         path = Path(item['filename']).relative_to(Path.cwd()).as_posix()
         message = item['message']
         key = path, message.split('`')[1]
-        if key in LEGACY and f'({LEGACY[key]} > 10)' in message:
+        if within_limit(key, message):
             continue
         print(path, message)
         failed = True

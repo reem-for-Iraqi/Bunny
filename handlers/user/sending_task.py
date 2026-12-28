@@ -1,9 +1,10 @@
 import asyncio
-from pathlib import Path
+from database import media
 import random
 import logging
 from telethon.tl.types import DocumentAttributeSticker, InputStickerSetEmpty
 from managers import process_manager
+from handlers.user import reply_target
 
 def parse_item(item):
 	if isinstance(item, dict):
@@ -14,7 +15,7 @@ def available(item):
 	if not isinstance(item, dict) or item.get('type') not in ('voice', 'media', 'sticker'):
 		return True
 	try:
-		path = Path(item.get('file_path', ''))
+		path = media.resolve(item.get('file_path', ''))
 		return path.is_file() and path.stat().st_size > 0
 	except (OSError, ValueError, TypeError):
 		return False
@@ -40,7 +41,7 @@ async def send_item(client, chat_id, item, prefix="", suffix="", reply_to=None, 
 		final_caption = f"{mention_text}{prefix}{caption_text}{suffix}".strip()
 		await client.send_file(
 			chat_id,
-			parsed["file_path"],
+			str(media.resolve(parsed["file_path"])),
 			reply_to=reply_to,
 			voice_note=True,
 			caption=final_caption if final_caption else None
@@ -49,7 +50,7 @@ async def send_item(client, chat_id, item, prefix="", suffix="", reply_to=None, 
 		alt = parsed.get("alt", "")
 		await client.send_file(
 			chat_id,
-			parsed["file_path"],
+			str(media.resolve(parsed["file_path"])),
 			reply_to=reply_to,
 			attributes=[DocumentAttributeSticker(alt=alt, stickerset=InputStickerSetEmpty())]
 		)
@@ -58,7 +59,7 @@ async def send_item(client, chat_id, item, prefix="", suffix="", reply_to=None, 
 		final_caption = f"{mention_text}{prefix}{caption_text}{suffix}".strip()
 		await client.send_file(
 			chat_id,
-			parsed["file_path"],
+			str(media.resolve(parsed["file_path"])),
 			reply_to=reply_to,
 			caption=final_caption if final_caption else None
 		)
@@ -84,18 +85,10 @@ async def start_sending_task(event, reply_to, user_id, settings, items, prefix="
 				for item in send_list:
 					if not available(item):
 						continue
-					if reply_to:
-						try:
-							msg_check = await client.get_messages(chat_id, ids=reply_to)
-							if not msg_check or type(msg_check).__name__ == 'MessageEmpty':
-								if fallback_mention_id:
-									reply_to = None
-									mention_id = fallback_mention_id
-						except Exception:
-							if fallback_mention_id:
-								reply_to = None
-								mention_id = fallback_mention_id
-
+					if reply_to and fallback_mention_id:
+						reply_to, mention_id = await reply_target.resolve(client, chat_id, reply_to, fallback_mention_id)
+						if asyncio.current_task().cancelling():
+							return
 					try:
 						await send_item(client, chat_id, item, prefix, suffix, reply_to=reply_to, mention_id=mention_id)
 					except (OSError, ValueError):

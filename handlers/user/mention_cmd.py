@@ -1,3 +1,4 @@
+from utils.setup_env import numeric_id
 import json
 from database import models
 from managers import permissions
@@ -21,7 +22,7 @@ async def process_mention_command(event, db_user_id, clean_text, text, mention_k
 		parts = text.lstrip()[len(mention_kw):].split()
 		if not parts: return True
 		try:
-			target_mention_id = int(parts[0])
+			target_mention_id = numeric_id(parts[0])
 		except ValueError:
 			return True
 

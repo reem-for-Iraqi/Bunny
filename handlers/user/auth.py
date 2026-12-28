@@ -114,17 +114,22 @@ async def complete(event, client, attempt):
 	try:
 		me = await linking.call(user_client.get_me())
 		if me.id != user_id or me.bot:
-			return await finish(event, client, i18n.text(user_id, 'auth.mismatch'))
-		if not await models.allowed(user_id) or await linked(user_id):
-			return await finish(event, client, i18n.text(user_id, 'auth.already'))
-		await models.save_session(user_id, user_client.session.save())
-		saved = True
+			rejection = 'auth.mismatch'
+		elif not await models.allowed(user_id) or await linked(user_id):
+			rejection = 'auth.already'
+		else:
+			await models.save_session(user_id, user_client.session.save())
+			saved = True
 	finally:
 		if not saved:
 			try:
-				await linking.call(user_client.log_out())
+				if not await linking.call(user_client.log_out()):
+					rejection = 'start.unconfirmed'
 			except Exception as exc:
 				logging.warning("Link logout failed: %s", type(exc).__name__)
+				rejection = 'start.unconfirmed'
+	if not saved:
+		return await finish(event, client, i18n.text(user_id, rejection))
 	set_state(user_id, None)
 	await linking.cancel(user_id)
 	await models.update_settings(user_id, is_active=1)

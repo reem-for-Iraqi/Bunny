@@ -1,3 +1,4 @@
+from utils.setup_env import numeric_id
 import asyncio
 import json
 import logging
@@ -52,9 +53,9 @@ async def bind(bot, event):
 			value = event.raw_text.strip()
 			match = re.fullmatch(r'(?:https?://)?t\.me/c/(\d+)/\d+', value)
 			if match:
-				peer = types.PeerChannel(int(match[1]))
+				peer = types.PeerChannel(numeric_id(match[1]))
 			elif re.fullmatch(r'-100\d+', value):
-				peer = int(value)
+				peer = numeric_id(value, signed=True)
 			else:
 				raise ValueError('Expected a channel post or ID')
 		channel = await checked(bot, peer)
@@ -85,7 +86,9 @@ async def get_file(bot, chat, record, path):
 
 async def rotate(bot, chat, data):
 	while len(data['entries']) > 4:
-		item = data['entries'][0]
+		entries = data['entries']
+		keep_first = not entries[0].get('partial') and all(e.get('partial') for e in entries[1:])
+		item = entries[1] if keep_first else entries[0]
 		msg = await bot.get_messages(chat, ids=item['id'])
 		if msg:
 			if not msg.document or msg.document.id != item['doc'] or msg.chat_id != utils.get_peer_id(chat):
@@ -93,7 +96,7 @@ async def rotate(bot, chat, data):
 			await bot.delete_messages(chat, [item['id']])
 			if await bot.get_messages(chat, ids=item['id']):
 				raise RuntimeError('Retention unconfirmed')
-		data['entries'].pop(0)
+		entries.remove(item)
 		store(data)
 
 async def verify_upload(bot, channel, data, folder):
@@ -120,15 +123,25 @@ async def verify_upload(bot, channel, data, folder):
 async def upload(bot, channel, data, folder):
 	path = folder / f'Bunny-{time.time_ns()}.bunny'
 	stamp = int(time.time())
-	await db.archive_job(archive.create, path)
+	partial = await db.archive_job(archive.create, path)
 	digest = await db.archive_job(archive.digest, path)
 	message = await bot.send_file(channel, str(path), force_document=True, silent=True)
-	data['pending'] = dict(id=message.id, doc=message.document.id, digest=digest, stamp=stamp)
+	data['pending'] = dict(id=message.id, doc=message.document.id, digest=digest, stamp=stamp, partial=partial)
 	store(data)
 	if not await verify_upload(bot, channel, data, folder):
 		raise InvalidBackup('New backup failed verification')
 
+async def notify_partial(data):
+	partial = data['entries'][-1].get('partial', False)
+	if partial and not data.get('warned'):
+		await critical('owner.partial_backup', None)
+	if partial != data.get('warned', False):
+		data['warned'] = partial
+		store(data)
+
 async def save(bot, scheduled=False):
+	if getattr(bot, 'closing', False) is True:
+		raise RuntimeError('Closing')
 	if lock.locked():
 		raise RuntimeError('Busy')
 	async with lock:
@@ -147,6 +160,7 @@ async def save(bot, scheduled=False):
 				verified = False
 			if not verified or not scheduled or item['stamp'] + period <= time.time():
 				await upload(bot, channel, data, folder)
+			await notify_partial(data)
 			await rotate(bot, channel, data)
 
 async def scheduler(bot):

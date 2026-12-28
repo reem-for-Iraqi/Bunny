@@ -2,10 +2,17 @@ import json
 import logging
 from pathlib import Path
 
+def resolve(value):
+	path = Path(str(value).replace('\\', '/')).resolve()
+	root = Path('data/media').resolve()
+	if not path.is_relative_to(root):
+		raise ValueError('Invalid media path')
+	return path
+
 def paths(content):
 	for item in json.loads(content):
 		if isinstance(item, dict) and item.get('file_path'):
-			yield Path(item['file_path']).resolve()
+			yield resolve(item['file_path'])
 
 def drop_lists(conn, user_id, list_id=None):
 	sql = "SELECT * FROM lists WHERE user_id = ?"

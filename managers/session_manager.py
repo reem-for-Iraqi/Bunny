@@ -132,6 +132,30 @@ async def backoff(user_id, count, wait):
 		except TimeoutError:
 			pass
 
+def temporary_storage_error(exc):
+	code = getattr(exc, 'sqlite_errorcode', None)
+	if code is None:
+		return isinstance(exc, OSError) or any(word in str(exc).lower() for word in ('locked', 'busy', 'temporary', 'i/o'))
+	return code & 255 in (sqlite3.SQLITE_BUSY, sqlite3.SQLITE_LOCKED, sqlite3.SQLITE_IOERR, sqlite3.SQLITE_CANTOPEN)
+
+async def read_session(user_id):
+	failures = 0
+	delays = (1, 2, 5, 10, 30)
+	while user_id not in process_manager.blocked:
+		try:
+			if failures:
+				settings = await models.get_settings(user_id)
+				if not settings or not settings['is_active'] or not await models.allowed(user_id):
+					return None
+			return await models.get_session(user_id)
+		except (OSError, sqlite3.OperationalError) as exc:
+			if not temporary_storage_error(exc):
+				raise
+			if not failures:
+				logging.warning('Session storage temporarily unavailable: %s', type(exc).__name__)
+			await asyncio.sleep(delays[min(failures, len(delays)-1)])
+			failures += 1
+
 async def watch(user_id):
 	count = 0
 	while True:
@@ -141,7 +165,7 @@ async def watch(user_id):
 		client = None
 		wait = 0
 		try:
-			value = await models.get_session(user_id)
+			value = await read_session(user_id)
 			if not value:
 				return
 			client = make_client(value)
