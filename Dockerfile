@@ -13,7 +13,7 @@ RUN --mount=type=bind,from=wheels,source=/wheels,target=/wheels \
     python -m pip install --no-index --no-cache-dir --find-links=/wheels -r requirements.lock && python -m pip check
 RUN groupadd --gid 10001 bunny && useradd -M -u 10001 -g bunny -d /state bunny && \
     install -d -m 0700 -o bunny -g bunny /state /keys
-COPY config.py main.py login.py prepare.py messages.json messages.en.json ./
+COPY config.py main.py prepare.py messages.json messages.en.json ./
 COPY database/ database/
 COPY managers/ managers/
 COPY handlers/ handlers/

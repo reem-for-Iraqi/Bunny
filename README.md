@@ -19,7 +19,7 @@ Extract to a private folder first. Double-click `Start.cmd` on Windows or run `b
 
 - يتطلب التثبيت التلقائي WinGet على Windows أو إصدارًا يوفر بايثون مدعومًا مثل Ubuntu 24.04 وDebian 12 أو 13. لا تشغّل البوت بصلاحيات المدير. عند الترقية استعد الإعدادات والمفتاح والبيانات الأصلية أولًا.
 - Automatic installation needs WinGet or compatible system packages. Use a standard user account. Restore your original configuration, key and data before upgrades.
-- هذان المشغّلان يستخدمان ربط الحساب محليًا فقط. لا ترسل رموز تسجيل الدخول أو كلمات المرور في المحادثة. / These launchers only support local account linking. Never send codes or passwords in chat.
+- ربط الحساب يتم من داخل البوت بزر «إضافة جلسة». / Accounts are linked inside the bot with Add session (إضافة جلسة).
 - لفحص البيئة فقط دون تشغيل البوت / Check dependencies without starting Bunny with `Start.cmd --check` or `bash start.sh --check`.
 
 ## التثبيت والتشغيل · Installation and operations

@@ -175,6 +175,12 @@ class Login(Case):
 		await self.press()
 		self.shown('auth.already')
 
+	async def test_handlers_include_message_input(self):
+		bot = MagicMock()
+		auth.register_auth_handlers(bot)
+		builders = [call.args[1] for call in bot.add_event_handler.call_args_list]
+		self.assertEqual(sum(isinstance(item, events.NewMessage) for item in builders), 1)
+
 	async def test_real_client_options(self):
 		with patch.multiple(config, API_ID=1, API_HASH='test'):
 			self.assertIsInstance(linking.make_client(), TelegramClient)

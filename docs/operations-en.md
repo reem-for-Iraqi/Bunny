@@ -41,7 +41,7 @@ docker compose logs --tail 40 bot
 
 Use --init-key only on a new, empty installation. The runtime uses UID 10001, a read-only root filesystem and separate named volumes for /state and /keys. No public ports are needed. Do not use docker compose down -v on a real installation. Keep the Compose project name stable.
 
-Approved members link their own account in the bot with Add session (phone, code, then the two-step password if set), with no restart. These details pass through the bot server, so protect the server and the session key. python login.py in a trusted terminal remains as a fallback. Never share server credentials. Stop the service during local maintenance. In the container the equivalent command is docker compose run --rm bot python /app/login.py. Start it again with docker compose up -d.
+Approved members link their own account in the bot with Add session (phone, code, then the two-step password if set), with no restart. These details pass through the bot server, so protect the server and the session key. Never share server credentials.
 
 ## Existing data and updates
 
