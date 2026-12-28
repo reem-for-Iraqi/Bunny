@@ -4,7 +4,7 @@ import os
 from pathlib import Path
 import sqlite3
 import subprocess
-import time
+import threading
 from types import SimpleNamespace as Record
 from unittest.mock import AsyncMock, patch
 from telethon import events
@@ -61,13 +61,27 @@ class Reliability(Case):
 
 	async def test_late_archive(self):
 		bot = Record(active={}, disconnect=AsyncMock())
-		job = asyncio.create_task(db.archive_job(time.sleep, .16))
-		await asyncio.sleep(.005)
-		with patch.object(main.linking, 'close', AsyncMock()) as close:
-			await main.shutdown(bot, [job], budget=.08, grace=.005)
-			close.assert_awaited_once()
-			bot.disconnect.assert_awaited_once()
-		self.assertTrue(job.done())
+		started = asyncio.Event()
+		release = threading.Event()
+		loop = asyncio.get_running_loop()
+		def write():
+			loop.call_soon_threadsafe(started.set)
+			return release.wait(5)
+		def cleanup():
+			self.assertFalse(job.done())
+			release.set()
+		job = asyncio.create_task(db.archive_job(write))
+		try:
+			await asyncio.wait_for(started.wait(), 3)
+			with patch.object(main.linking, 'close', AsyncMock(side_effect=cleanup)) as close:
+				await main.shutdown(bot, [job], budget=2, grace=.01)
+				close.assert_awaited_once()
+				bot.disconnect.assert_awaited_once()
+			self.assertTrue(release.is_set())
+			self.assertTrue(job.done())
+		finally:
+			release.set()
+			await asyncio.gather(job, return_exceptions=True)
 
 	async def test_retry_session(self):
 		await models.update_settings(2, is_active=1)
