@@ -5,7 +5,7 @@ import secrets
 from datetime import datetime, timezone
 from telethon import events, Button
 from database import archive
-from managers import backups, recovery, health, process_manager
+from managers import backups, recovery, health, process_manager, permissions
 from utils import ui, localization as i18n
 import config
 
@@ -34,7 +34,7 @@ async def panel(event, bot):
 	ui.set_state(config.OWNER_ID,None)
 	if recovery.rescue:
 		return await show(event,bot,label('rescue'),[button('restore')],None)
-	rows = [button('data'),button('health'),button('stop')]
+	rows = [button('permissions'),button('data'),button('health'),button('stop')]
 	rows.append([Button.inline(label('back'),b'main_menu')])
 	await show(event,bot,label('title'),rows,None)
 
@@ -92,6 +92,21 @@ async def route(event, bot, action):
 	ui.set_state(uid,None)
 	if action == 'menu':
 		return await panel(event,bot)
+	if action == 'permissions' or action.startswith('restrict_'):
+		if not authorized(event):
+			return
+		if action.startswith('restrict_'):
+			feature = action.removeprefix('restrict_')
+			if feature not in permissions.FEATURES:
+				return
+			await permissions.toggle(feature)
+		rows = []
+		for feature in permissions.FEATURES:
+			mode = 'owner' if feature in permissions.restricted else 'everyone'
+			name = i18n.text(uid, 'permissions.' + feature)
+			state = i18n.text(uid, 'permissions.' + mode)
+			rows.append([Button.inline(f'{name} · {state}', ('advanced_restrict_' + feature).encode())])
+		return await show(event, bot, label('permissions'), rows)
 	if action == 'health':
 		return await show(event,bot,health.report(uid))
 	if action == 'stop':

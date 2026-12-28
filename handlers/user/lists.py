@@ -5,7 +5,7 @@ from database import models
 import config
 import json
 
-from managers import process_manager
+from managers import process_manager, permissions
 from managers import list_notices
 from handlers.user.mute_incoming import clear_queues
 from handlers.user.list_editor import create_list_start, create_list_process, save_list
@@ -118,8 +118,11 @@ async def append_to_list_start(event, client):
 async def select_list(event, client):
 	user_id = event.sender_id
 	list_id = int(event.data.decode().split('_')[2])
-	if not await models.get_list(list_id, user_id):
+	row = await models.get_list(list_id, user_id)
+	if not row:
 		return await lists_dashboard(event, client)
+	if row['is_ready'] and not await permissions.require(user_id, 'ready'):
+		return await event.answer()
 	settings = await models.get_settings(user_id)
 	if settings['active_list_id'] != list_id:
 		await models.update_settings(user_id, active_list_id=list_id)

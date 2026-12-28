@@ -218,6 +218,7 @@
 		"limit": "Stop one of your active tasks first."
 	},
 	"advanced": {
+		"permissions": "Manage permissions",
 		"title": "Advanced settings",
 		"mine": "Stop my tasks",
 		"data": "Manage data",
@@ -244,5 +245,30 @@
 		"restored": "Restored. Open /start after reconnecting.",
 		"rescue": "Bunny recovery mode. Database missing.",
 		"report": "Uptime (minutes) · {uptime}\nConnected · {users}\nActive tasks · {tasks}\nSystem tasks · {total}\nCPU · {cpu}%\nMemory · {memory} MiB\nPeak · {peak} MiB\nDatabase · {status}\nData and logs · {disk} MiB\nMinutes since backup · {age}"
+	},
+	"permissions": {
+		"send": "Continuous sending",
+		"interaction": "Auto-reply",
+		"repeat": "Repeat",
+		"mention": "Mentions",
+		"kick": "Remove all members",
+		"mute": "Mute",
+		"unmute": "Unmute",
+		"mute_reply": "Reply when muted",
+		"delete_own": "Delete my messages",
+		"delete_count": "Delete by count",
+		"delete_range": "Delete by range",
+		"delete_all": "Delete entire history",
+		"exclude": "Deletion exclusions",
+		"transfer": "Reject transfers",
+		"online": "Keep online",
+		"create_list": "Create private lists",
+		"ready": "Use shared lists",
+		"report": "Reports",
+		"monitor": "Monitoring",
+		"owner": "Owner only",
+		"everyone": "Everyone",
+		"contact": "Contact owner",
+		"denied": "Only the owner can use “{name}”."
 	}
 }

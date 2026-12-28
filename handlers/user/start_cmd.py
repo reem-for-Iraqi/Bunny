@@ -1,5 +1,6 @@
 import json
 from database import models
+from managers import permissions
 from managers import process_manager
 from handlers.user.sending_task import start_sending_task
 
@@ -22,7 +23,8 @@ async def process_start_command(event, db_user_id, clean_text, text, start_kw, p
 		if not settings['active_list_id']: return True
 			
 		list_data = await models.get_list(settings['active_list_id'], db_user_id)
-		if not list_data: return True
+		if not await permissions.list_allowed(db_user_id, list_data):
+			return True
 			
 		items = json.loads(list_data['content'])
 		if not items: return True

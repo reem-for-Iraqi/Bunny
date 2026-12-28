@@ -7,7 +7,7 @@ if __name__ == '__main__':
 	first_install = configure(automatic=True)
 
 from handlers.owner import advanced
-from managers import health, recovery, backups
+from managers import health, recovery, backups, permissions
 from utils import logger
 from managers.access import register_access
 from managers.keywords import conflicts
@@ -46,6 +46,7 @@ async def main(*, local_only=False):
 		if incident is None:
 			raise SystemExit(1)
 		await db.open_pool()
+		await permissions.load()
 		await i18n.load_preferences()
 	await db.complete(recovery.clean_staging)
 	bot = TelegramClient('bot_session', config.API_ID, config.API_HASH, sequential_updates=True)

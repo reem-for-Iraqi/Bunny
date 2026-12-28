@@ -1,4 +1,5 @@
 import logging
+from functools import partial
 from collections import OrderedDict
 import time
 import asyncio
@@ -6,7 +7,8 @@ from managers.keywords import conflicts, normalize, accepts, ambiguous
 from telethon import events
 from telethon.errors.rpcerrorlist import AuthKeyDuplicatedError
 from database import models
-from managers import process_manager
+from managers import process_manager, permissions
+import config
 
 handlers = {}
 seen = OrderedDict()
@@ -56,27 +58,59 @@ async def user_message_handler(event, db_user_id):
 		if not active:
 			handlers.pop(db_user_id, None)
 
+# Swap the shared dispatch table on policy changes, not inside sending loops.
+owner_hooks = {}
+member_hooks = {}
+in_flight = {}
+
+
+def refresh_hooks():
+	from handlers.user.block_transfer import check_block_transfer
+	from handlers.user.monitor import check_and_notify_monitored_message
+	from handlers.user.mute_incoming import process_mute_incoming
+	owner_hooks.update(transfer=check_block_transfer, monitor=check_and_notify_monitored_message,
+		mute=process_mute_incoming)
+	member_hooks.clear()
+	member_hooks.update((key, fn) for key, fn in owner_hooks.items() if key not in permissions.restricted)
+	if 'mute' in member_hooks and 'mute_reply' in permissions.restricted:
+		member_hooks['mute'] = partial(process_mute_incoming, reply_enabled=False)
+
+
+def cancel_feature(feature):
+	for task, (uid, name) in list(in_flight.items()):
+		if uid != config.OWNER_ID and name == feature:
+			task.cancel()
+
+
+async def dispatch(uid, feature, handler, *args):
+	task = asyncio.current_task()
+	in_flight[task] = uid, feature
+	try:
+		return await handler(*args)
+	finally:
+		in_flight.pop(task, None)
+
+
 async def _handle_message(event, db_user_id):
 	chat_id = event.chat_id
 
+	if not owner_hooks:
+		refresh_hooks()
+	hooks = owner_hooks if db_user_id == config.OWNER_ID else member_hooks
 	if getattr(event.message, 'fwd_from', None):
-		if not getattr(event, 'out', False):
-			from handlers.user.mute_incoming import process_mute_incoming
-			await process_mute_incoming(event, db_user_id)
+		if not getattr(event, 'out', False) and 'mute' in hooks:
+			await dispatch(db_user_id, 'mute', hooks['mute'], event, db_user_id)
 		return
 
-	from handlers.user.block_transfer import check_block_transfer
-	if await check_block_transfer(event, db_user_id):
+	if 'transfer' in hooks and await dispatch(db_user_id, 'transfer', hooks['transfer'], event, db_user_id):
 		return
-
-	from handlers.user.monitor import check_and_notify_monitored_message
-	await check_and_notify_monitored_message(event, db_user_id)
+	if 'monitor' in hooks:
+		await dispatch(db_user_id, 'monitor', hooks['monitor'], event, db_user_id)
 
 	is_outgoing = getattr(event, 'out', False) or event.sender_id == db_user_id
 	
 	if not is_outgoing:
-		from handlers.user.mute_incoming import process_mute_incoming
-		if await process_mute_incoming(event, db_user_id):
+		if 'mute' in hooks and await dispatch(db_user_id, 'mute', hooks['mute'], event, db_user_id):
 			return
 		from handlers.user.interaction_reply import process_interaction_reply, InteractionState
 		if isinstance(process_manager.active_processes.get(db_user_id, {}).get(chat_id), InteractionState):
@@ -117,12 +151,17 @@ async def _handle_message(event, db_user_id):
 		return
 
 	from handlers.user.mute_cmd import process_mute_command
-	if await process_mute_command(event, db_user_id, clean_text, mute_kw, unmute_kw): return
+	if clean_text in (mute_kw, unmute_kw) and event.message.reply_to_msg_id:
+		feature = 'mute' if clean_text == mute_kw else 'unmute'
+		if await permissions.require(db_user_id, feature):
+			await dispatch(db_user_id, feature, process_mute_command, event, db_user_id, clean_text, mute_kw, unmute_kw)
+		return
 	
 	for key in ('mention_keyword', 'repeat_keyword', 'start_keyword'):
 		if accepts(cmds, key, clean_text):
 			work = prepare_send(event, db_user_id, key, cmds, clean_text, text)
-			await process_manager.start(db_user_id, chat_id, 'prepare', work)
+			feature = {'mention_keyword': 'mention', 'repeat_keyword': 'repeat'}.get(key)
+			await process_manager.start(db_user_id, chat_id, 'prepare', work, feature=feature)
 			return
 
 async def prepare_send(event, user_id, key, cmds, clean, text):
@@ -132,6 +171,11 @@ async def prepare_send(event, user_id, key, cmds, clean, text):
 	settings = await models.get_settings(user_id)
 	if not settings:
 		return
+	if key == 'start_keyword':
+		feature = 'send' if settings['reply_status'] == 'continuous' else 'interaction'
+		if not await permissions.require(user_id, feature):
+			return
+		asyncio.current_task().features = (feature,)
 	args = event, user_id, clean, text.lstrip(), cmds[key]
 	if key == 'repeat_keyword':
 		await process_repeat_command(*args, settings)
@@ -145,7 +189,6 @@ async def prepare_send(event, user_id, key, cmds, clean, text):
 def register_user_client_handlers(client, db_user_id):
 	if getattr(client, '_bunny_bound', False):
 		return
-	import functools
-	handler = functools.partial(user_message_handler, db_user_id=db_user_id)
+	handler = partial(user_message_handler, db_user_id=db_user_id)
 	client.add_event_handler(handler, events.NewMessage)
 	client._bunny_bound = True

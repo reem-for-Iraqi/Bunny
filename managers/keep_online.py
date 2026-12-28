@@ -21,7 +21,25 @@ async def _keep_online_loop(user_id: int):
 	except asyncio.CancelledError:
 		pass
 
+def cancel_members():
+	for uid in list(_tasks):
+		if uid != config.OWNER_ID:
+			_tasks.pop(uid).cancel()
+
+
+async def resume_members():
+	from database import db
+	from managers import session_manager, process_manager
+	rows = await db.fetchall('SELECT user_id FROM settings JOIN users USING(user_id) WHERE keep_online=1 AND is_active=1 AND is_approved=1 AND is_paused=0')
+	for uid, in rows:
+		if uid != config.OWNER_ID and uid in session_manager.clients and uid not in process_manager.blocked:
+			start(uid)
+
+
 def start(user_id: int):
+	from managers import permissions
+	if not permissions.allowed(user_id, 'online'):
+		return
 	if user_id in _tasks and not _tasks[user_id].done():
 		return
 	_tasks[user_id] = asyncio.create_task(_keep_online_loop(user_id))

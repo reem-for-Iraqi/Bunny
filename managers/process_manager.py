@@ -34,14 +34,37 @@ def add_process(user_id, chat_id, task, kind='send'):
 	if isinstance(task, asyncio.Task):
 		task.add_done_callback(lambda done: finished(user_id, chat_id, done))
 
-async def start(user_id, chat_id, kind, work):
+def cancel_feature(feature):
+	# Remove just the matching tasks, without waiting for network cleanup.
+	for uid, tasks in list(active_processes.items()):
+		if uid == config.OWNER_ID:
+			continue
+		for chat, task in list(tasks.items()):
+			if feature not in getattr(task, 'features', ()):
+				continue
+			if isinstance(task, asyncio.Task):
+				silent.add(task)
+			task.cancel()
+			remove_process(uid, chat, task)
+
+
+async def start(user_id, chat_id, kind, work, *, feature=None):
 	error = None
 	current = asyncio.current_task()
+	features = (feature or ('delete_all' if kind == 'delete' else kind),)
 	if kinds.get((user_id, chat_id)) == 'prepare' and active_processes[user_id][chat_id] is current:
+		features = current.features
 		remove_process(user_id, chat_id, current)
-		if current.cancelling():
+	if current.cancelling():
+		if asyncio.iscoroutine(work):
+			work.close()
+		return False
+	from managers import permissions
+	for name in features:
+		if name != 'prepare' and not permissions.allowed(user_id, name):
 			if asyncio.iscoroutine(work):
 				work.close()
+			await permissions.require(user_id, name)
 			return False
 	if user_id in blocked:
 		error = 'tasks.paused'
@@ -55,6 +78,7 @@ async def start(user_id, chat_id, kind, work):
 		await send_notification(user_id, i18n.text(user_id, error), topic=error)
 		return False
 	task = asyncio.create_task(work) if asyncio.iscoroutine(work) else work
+	task.features = features
 	add_process(user_id, chat_id, task, kind)
 	return True
 

@@ -63,13 +63,18 @@ def get_back_button(text: str, data: bytes):
 	from telethon import Button
 	return [Button.inline(text, data)]
 
-async def send_notification(user_id: int, text: str, *, urgent=False, topic=None):
+async def send_notification(user_id: int, text: str, *, urgent=False, topic=None, contact=False):
 	from managers import session_manager
 	from telethon import Button
 	from utils import localization as i18n
 	try:
 		if session_manager.bot_client:
 			buttons = [[Button.inline(i18n.text(user_id, 'delete.close_btn'), b'close_notif')]]
+			if contact:
+				import config
+				username = config.ADMIN_USERNAME_TO_CONNECT.strip().lstrip('@')
+				url = f'tg://resolve?domain={username}' if username and username != 'your_admin_username' else f'tg://user?id={config.OWNER_ID}'
+				buttons.insert(0, [Button.url(i18n.text(user_id, 'permissions.contact'), url)])
 			key = user_id, topic, i18n.language(user_id)
 			if topic and not urgent:
 				now = time.monotonic()

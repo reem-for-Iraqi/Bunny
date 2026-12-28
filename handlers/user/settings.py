@@ -2,7 +2,7 @@ from telethon import events, Button
 from utils import localization as i18n
 from utils.ui import send_or_edit, set_state, get_state, get_back_button
 from database import models
-from managers import keep_online
+from managers import keep_online, permissions
 
 async def settings_dashboard(event, client):
 	user_id = event.sender_id
@@ -49,6 +49,9 @@ async def settings_toggle(event, client):
 		await settings_dashboard(event, client)
 	elif data == b'settings_status':
 		new_status = 'interaction' if settings['reply_status'] == 'continuous' else 'continuous'
+		mode = 'interaction' if new_status == 'interaction' else 'send'
+		if not await permissions.require(user_id, mode):
+			return await event.answer()
 		await models.update_settings(user_id, reply_status=new_status)
 		await settings_dashboard(event, client)
 	elif data == b'settings_mute_reply':

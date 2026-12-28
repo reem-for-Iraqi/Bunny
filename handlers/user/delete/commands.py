@@ -1,7 +1,7 @@
 import asyncio
 from telethon import utils
 from managers.keywords import parse_count_arg
-from managers import process_manager
+from managers import process_manager, permissions, client_events
 from utils import localization as i18n
 from utils.ui import send_notification
 from .exclusions import handle_toggle_exclude
@@ -35,8 +35,8 @@ async def _delete_cmd_msg(event):
 	except Exception:
 		pass
 
-async def _start_delete_task(db_user_id, chat_id, coro):
-	return await process_manager.start(db_user_id, chat_id, 'delete', coro)
+async def _start_delete_task(db_user_id, chat_id, coro, feature):
+	return await process_manager.start(db_user_id, chat_id, 'delete', coro, feature=feature)
 
 async def process_delete_command(event, db_user_id, cmds_dict, is_outgoing):
 	if not is_outgoing:
@@ -56,13 +56,29 @@ async def process_delete_command(event, db_user_id, cmds_dict, is_outgoing):
 
 	commands = (delete_kw, range_start_kw, range_end_kw, delete_me_kw, exclude_kw)
 	if clean_text in commands or any(parse_count_arg(clean_text, kw) for kw in (delete_kw, delete_me_kw)):
+		if clean_text in (range_start_kw, range_end_kw):
+			feature = 'delete_range'
+		elif clean_text == exclude_kw:
+			feature = 'exclude'
+		elif clean_text == delete_me_kw or parse_count_arg(clean_text, delete_me_kw):
+			feature = 'delete_own'
+		elif clean_text != delete_kw:
+			feature = 'delete_count'
+		else:
+			feature = 'delete_range' if event.message.reply_to_msg_id else 'delete_all'
+		if not await permissions.require(db_user_id, feature):
+			return True
 		if external_reply(event):
 			await send_notification(db_user_id, i18n.text(db_user_id, 'delete.same'))
 			return True
+	else:
+		return False
 
 	if exclude_kw and clean_text == exclude_kw and event.message.reply_to_msg_id:
-		await _delete_cmd_msg(event)
-		await handle_toggle_exclude(event, db_user_id, event.message.reply_to_msg_id)
+		async def exclude():
+			await _delete_cmd_msg(event)
+			await handle_toggle_exclude(event, db_user_id, event.message.reply_to_msg_id)
+		await client_events.dispatch(db_user_id, 'exclude', exclude)
 		return True
 
 	if range_start_kw and clean_text == range_start_kw:
@@ -81,7 +97,7 @@ async def process_delete_command(event, db_user_id, cmds_dict, is_outgoing):
 			return True
 		low, high = sorted((entry[0], edge_id))
 		work = handle_delete_range(event, db_user_id, low, high, cmd_msg_id=event.message.id)
-		if await _start_delete_task(db_user_id, event.chat_id, work):
+		if await _start_delete_task(db_user_id, event.chat_id, work, feature):
 			forget(key)
 		return True
 
@@ -90,7 +106,7 @@ async def process_delete_command(event, db_user_id, cmds_dict, is_outgoing):
 		await _start_delete_task(
 			db_user_id,
 			event.chat_id,
-			handle_delete_my_messages(event, db_user_id, count=delme_count, cmd_msg_id=event.message.id),
+			handle_delete_my_messages(event, db_user_id, count=delme_count, cmd_msg_id=event.message.id), feature,
 		)
 		return True
 
@@ -100,7 +116,7 @@ async def process_delete_command(event, db_user_id, cmds_dict, is_outgoing):
 		await _start_delete_task(
 			db_user_id,
 			event.chat_id,
-			handle_delete_range(event, db_user_id, reply_id, msg_id, cmd_msg_id=msg_id),
+			handle_delete_range(event, db_user_id, reply_id, msg_id, cmd_msg_id=msg_id), feature,
 		)
 		return True
 
@@ -109,7 +125,7 @@ async def process_delete_command(event, db_user_id, cmds_dict, is_outgoing):
 		await _start_delete_task(
 			db_user_id,
 			event.chat_id,
-			handle_delete_messages(event, db_user_id, count=del_count, cmd_msg_id=event.message.id),
+			handle_delete_messages(event, db_user_id, count=del_count, cmd_msg_id=event.message.id), feature,
 		)
 		return True
 

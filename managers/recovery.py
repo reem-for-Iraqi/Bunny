@@ -6,7 +6,7 @@ import tempfile
 import time
 from pathlib import Path
 from database import archive, db, restore, exclusions
-from managers import backups, session_manager, list_notices
+from managers import backups, session_manager, list_notices, permissions
 from utils import ui, localization as i18n
 
 pending = {}
@@ -46,6 +46,7 @@ async def preview(bot, item=None, message=None):
 
 async def resume():
 	await db.open_pool()
+	await permissions.load()
 	await i18n.load_preferences()
 	users = await db.fetchall('SELECT user_id FROM users WHERE is_approved=1 AND is_paused=0')
 	for user in users:

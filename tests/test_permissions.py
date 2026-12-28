@@ -1,0 +1,253 @@
+import asyncio
+from types import SimpleNamespace as Record
+from unittest.mock import AsyncMock, Mock, patch
+from telethon import events
+from database import db, models
+from handlers.owner import advanced
+from handlers.user import lists, mute_incoming
+from handlers.user.delete import commands
+from handlers.user.interaction_reply import InteractionState
+from managers import access, client_events, keep_online, permissions as policy, process_manager as pm, session_manager
+from tests.support import Case
+from tests.test_commands_v16 import event
+from utils import ui, localization as i18n
+
+
+class Permissions(Case):
+	async def asyncSetUp(self):
+		await super().asyncSetUp()
+		self.enterContext(patch.object(policy, 'restricted', set()))
+		self.enterContext(patch.object(policy, 'changes', asyncio.Lock()))
+		self.enterContext(patch.dict(ui.recent, clear=True))
+		self.enterContext(patch.object(i18n, 'english_users', set()))
+		self.bot = AsyncMock()
+		self.enterContext(patch.object(session_manager, 'bot_client', self.bot))
+		self.enterContext(patch.dict(session_manager.clients, clear=True))
+		self.enterContext(patch.dict(keep_online._tasks, clear=True))
+		await policy.load()
+
+	async def asyncTearDown(self):
+		for uid in list(keep_online._tasks):
+			await keep_online.stop(uid)
+		for uid in (1, 2):
+			ui.set_state(uid, None)
+			await mute_incoming.unmuted(uid)
+		policy.restricted.clear()
+		client_events.refresh_hooks()
+		await super().asyncTearDown()
+
+	async def test_owner_panel_and_persistence(self):
+		e = Record(sender_id=2, is_private=True, answer=AsyncMock(), data=b'advanced_restrict_send')
+		await advanced.handle(e, self.bot)
+		self.assertFalse(policy.restricted)
+		e.sender_id = 1
+		with patch.object(advanced, 'show', AsyncMock()) as screen:
+			await advanced.handle(e, self.bot)
+			rows = screen.await_args.args[3]
+			self.assertEqual(len(rows), len(policy.FEATURES))
+			self.assertIn('للمالك فقط', rows[0][0].text)
+			self.assertIn('للجميع', rows[1][0].text)
+		policy.restricted.clear()
+		await db.init_db()
+		await policy.load()
+		self.assertEqual(policy.restricted, {'send'})
+		await policy.toggle('send')
+		await policy.load()
+		self.assertFalse(policy.restricted)
+
+	async def test_all_features_default_and_owner(self):
+		for feature in policy.FEATURES:
+			self.assertTrue(policy.allowed(2, feature))
+			await policy.toggle(feature)
+			self.assertTrue(policy.allowed(1, feature))
+			self.assertFalse(policy.allowed(2, feature))
+			for lang in ('ar', 'en'):
+				self.assertTrue(i18n.messages[lang]['permissions'][feature])
+		self.bot.send_message.assert_not_awaited()
+		with self.assertRaises(ValueError):
+			await policy.toggle('unknown')
+
+	async def test_old_buttons_and_stop(self):
+		for feature, data in [('report', b'report_ab1234567890_skip'), ('monitor', b'monitor_add'),
+				('online', b'settings_keep_online'), ('transfer', b'settings_block_transfer'),
+				('create_list', b'lists_custom_create'), ('ready', b'lists_ready'),
+				('unmute', b'mute_clear_all'), ('mute_reply', b'settings_mute_reply')]:
+			await policy.toggle(feature)
+			e = Record(sender_id=2, is_private=True, answer=AsyncMock(), data=data)
+			with self.assertRaises(events.StopPropagation):
+				await access.check(e)
+			e.answer.assert_awaited_once()
+		for data in (b'stop_all_processes', b'user_logout', b'language_menu', b'user_settings'):
+			await access.check(Record(sender_id=2, is_private=True, data=data))
+
+	async def test_private_notice_throttled(self):
+		await policy.toggle('kick')
+		self.bot.send_message.assert_not_awaited()
+		for _ in range(2):
+			e = event('kickall')
+			await client_events._handle_message(e, 2)
+			e.delete.assert_not_awaited()
+			e.client.send_message.assert_not_awaited()
+		self.bot.send_message.assert_awaited_once()
+		call = self.bot.send_message.await_args
+		self.assertEqual(call.args[0], 2)
+		self.assertIn('طرد الكل', call.args[1])
+		self.assertEqual(call.kwargs['buttons'][0][0].text, 'تواصل مع المالك')
+		self.assertFalse(pm.active_processes)
+
+	async def test_revoke_only_matching_work(self):
+		for uid in (1, 2, 3):
+			await pm.start(uid, 1, 'kick', asyncio.sleep(60))
+			await pm.start(uid, 2, 'send', asyncio.sleep(60))
+		tasks = [pm.active_processes[uid][1] for uid in (2, 3)]
+		await policy.toggle('kick')
+		self.assertTrue(pm.is_running(1, 1))
+		for uid in (2, 3):
+			self.assertFalse(pm.is_running(uid, 1))
+			self.assertTrue(pm.is_running(uid, 2))
+		await asyncio.gather(*tasks, return_exceptions=True)
+		self.assertTrue(all(task.cancelled() for task in tasks))
+		await policy.toggle('kick')
+		self.assertFalse(pm.is_running(2, 1))
+		self.bot.send_message.assert_not_awaited()
+
+	async def test_prepared_tasks_keep_identity(self):
+		await models.add_list(2, 'sample', ['sample'])
+		await models.update_settings(2, active_list_id=1)
+		with patch('handlers.user.sending_task.send_item', AsyncMock()):
+			for chat, text in enumerate(('start', 'repeat hello'), 1):
+				await client_events._handle_message(event(text, chat), 2)
+				await pm.active_processes[2][chat]
+			self.assertEqual(pm.kinds[2, 1], pm.kinds[2, 2])
+			await policy.toggle('repeat')
+			self.assertTrue(pm.is_running(2, 1))
+			self.assertFalse(pm.is_running(2, 2))
+			await policy.toggle('send')
+			self.assertFalse(pm.is_running(2, 1))
+
+	async def test_ready_list_and_interaction(self):
+		await models.add_list(1, 'shared', ['a'], is_ready=True)
+		await models.update_settings(2, active_list_id=1, reply_status='interaction')
+		await client_events._handle_message(event('start'), 2)
+		await pm.active_processes[2][6]
+		state = pm.active_processes[2][6]
+		self.assertIsInstance(state, InteractionState)
+		await policy.toggle('ready')
+		self.assertFalse(state.items)
+		self.assertFalse(pm.is_running(2, 6))
+		self.assertEqual((await models.get_settings(2))['active_list_id'], 1)
+		e = Record(sender_id=2, data=b'list_select_1', answer=AsyncMock())
+		await lists.select_list(e, self.bot)
+		e.answer.assert_awaited_once()
+
+	async def test_delete_scopes(self):
+		for feature, text, reply in [('delete_own','delme 2',None), ('delete_count','delete 2',None),
+				('delete_all','delete',None), ('delete_range','delete',3), ('exclude','delexclude',3)]:
+			await policy.toggle(feature)
+			e = event(text)
+			e.message.reply_to_msg_id = reply
+			self.assertTrue(await commands.process_delete_command(e, 2, {}, True))
+			self.assertFalse(pm.active_processes)
+			e.delete.assert_not_awaited()
+			self.assertIn(i18n.text(2, 'permissions.' + feature), self.bot.send_message.await_args.args[1])
+			await policy.toggle(feature)
+		commands.remember((2, 6), 5)
+		await policy.toggle('delete_range')
+		self.assertNotIn((2, 6), commands.range_starts)
+
+	async def test_background_preferences(self):
+		await models.update_settings(2, keep_online=1)
+		session_manager.clients[2] = Mock(is_connected=Mock(return_value=False))
+		keep_online.start(2)
+		await policy.toggle('online')
+		keep_online.start(2)
+		self.assertFalse(keep_online.is_running(2))
+		await policy.toggle('online')
+		self.assertTrue(keep_online.is_running(2))
+		for feature in ('mute', 'monitor', 'transfer'):
+			await policy.toggle(feature)
+			self.assertNotIn(feature, client_events.member_hooks)
+			self.assertIn(feature, client_events.owner_hooks)
+			await policy.toggle(feature)
+			self.assertIn(feature, client_events.member_hooks)
+
+	async def test_cancel_pending_handler(self):
+		started = asyncio.Event()
+		async def wait():
+			started.set()
+			await asyncio.sleep(60)
+		task = asyncio.create_task(client_events.dispatch(2, 'monitor', wait))
+		await started.wait()
+		await policy.toggle('monitor')
+		with self.assertRaises(asyncio.CancelledError):
+			await task
+		self.assertNotIn(task, client_events.in_flight)
+
+	async def test_no_change_on_storage_failure(self):
+		with patch.object(db, 'execute', side_effect=OSError), self.assertRaises(OSError):
+			await policy.toggle('send')
+		self.assertTrue(policy.allowed(2, 'send'))
+
+	async def test_no_policy_polling_in_running_task(self):
+		from handlers.user import sending_task
+		started, proceed, completed = asyncio.Event(), asyncio.Event(), asyncio.Event()
+		async def simulated(*args, **kwargs):
+			if started.is_set():
+				completed.set()
+			started.set()
+			await proceed.wait()
+		await models.update_settings(2, interval_ms=1)
+		with patch.object(sending_task, 'send_item', simulated):
+			await client_events._handle_message(event('repeat test'), 2)
+			await asyncio.wait_for(started.wait(), 2)
+			with patch.object(policy, 'allowed', wraps=policy.allowed) as checks:
+				proceed.set()
+				await asyncio.wait_for(completed.wait(), 2)
+				checks.assert_not_called()
+			await policy.toggle('repeat')
+			self.assertFalse(pm.is_running(2, 6))
+
+	async def test_mute_revoke_during_pending_reply(self):
+		await models.add_muted_user(2, 6, 'room', 5, 'member')
+		await models.add_list(2, 'private', ['one', 'two'])
+		await models.update_settings(2, active_list_id=1, mute_reply=1)
+		started = asyncio.Event()
+		async def wait(*args, **kwargs):
+			started.set()
+			await asyncio.sleep(60)
+		e = Record(chat_id=6, sender_id=5, delete=AsyncMock(), client=None,
+			out=False, message=Record(fwd_from=True))
+		with patch.object(mute_incoming, 'send_item', wait):
+			task = asyncio.create_task(client_events._handle_message(e, 2))
+			await asyncio.wait_for(started.wait(), 2)
+			await policy.toggle('mute')
+			await asyncio.gather(task, return_exceptions=True)
+		self.assertFalse(mute_incoming.pending)
+		self.assertFalse(mute_incoming.queues)
+		await client_events._handle_message(e, 2)
+		e.delete.assert_awaited_once()
+		self.assertTrue(await models.is_user_muted(2, 6, 5))
+		await policy.toggle('mute')
+		with patch.object(mute_incoming, 'send_item', AsyncMock()) as send:
+			await client_events._handle_message(e, 2)
+			send.assert_awaited_once()
+
+	async def test_saved_policy_survives_old_backup(self):
+		import sqlite3
+		from contextlib import closing
+		from database import restore
+		import config
+		with closing(sqlite3.connect(config.DB_PATH)) as current, closing(sqlite3.connect(':memory:')) as old:
+			current.backup(old)
+			old.execute('DROP TABLE restricted_features')
+			await policy.toggle('monitor')
+			restore.preserve_access(old, current)
+			self.assertEqual(old.execute('SELECT feature FROM restricted_features').fetchone()[0], 'monitor')
+
+	async def test_denial_while_in_form(self):
+		ui.set_state(2, 'list_ask_name')
+		await policy.toggle('create_list')
+		with self.assertRaises(events.StopPropagation):
+			await access.check(Record(sender_id=2, is_private=True, raw_text='new'))
+		self.assertIsNone(ui.get_state(2))
+		self.bot.send_message.assert_awaited_once()

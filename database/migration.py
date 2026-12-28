@@ -68,6 +68,10 @@ def backup(conn):
 			trial.execute("BEGIN")
 			upgrade(trial)
 
+def ensure_permissions(conn):
+	# Optional table so backups created before permissions remain readable.
+	conn.execute('CREATE TABLE IF NOT EXISTS restricted_features (feature TEXT PRIMARY KEY NOT NULL)')
+
 def initialize(conn):
 	vault.cipher()
 	if columns(conn,'sessions'):
@@ -79,6 +83,7 @@ def initialize(conn):
 		upgrade(conn)
 	else:
 		check(conn)
+	ensure_permissions(conn)
 	if not conn.execute("SELECT 1 FROM commands").fetchone():
 		conn.execute("INSERT INTO commands DEFAULT VALUES")
 	if config.OWNER_ID:

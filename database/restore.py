@@ -30,6 +30,10 @@ def install_files(stage, files, rollback):
 
 def preserve_access(source, current):
 	source.row_factory = sqlite3.Row
+	migration.ensure_permissions(source)
+	source.execute('DELETE FROM restricted_features')
+	source.executemany('INSERT INTO restricted_features VALUES (?)',
+		current.execute('SELECT feature FROM restricted_features'))
 	source.execute('DELETE FROM sessions')
 	for uid, in source.execute('SELECT user_id FROM users').fetchall():
 		row = current.execute('SELECT is_approved,is_paused FROM users WHERE user_id=?',(uid,)).fetchone()

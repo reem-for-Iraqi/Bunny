@@ -4,12 +4,35 @@ import random
 import logging
 from collections import deque
 from database import models
-from managers import process_manager
+from managers import process_manager, permissions
+import config
 from handlers.user.sending_task import available, send_item
 
 queues = {}
 pending = {}
 checking = {}
+
+class ReplyQueue(deque):
+	def __init__(self, items, ready):
+		super().__init__(items)
+		self.ready = ready
+
+
+def revoke(feature):
+	# A reply may be waiting on the database and not yet have a pending task.
+	if feature in ('mute', 'mute_reply'):
+		for ticket, peer in list(checking.items()):
+			if peer[0] != config.OWNER_ID:
+				checking.pop(ticket)
+	for key, queue in list(queues.items()):
+		if key[0] != config.OWNER_ID and (feature != 'ready' or queue.ready):
+			queues.pop(key)
+	for task, key in list(pending.items()):
+		if key[0] != config.OWNER_ID and (feature != 'ready' or getattr(task, 'ready', False)):
+			pending.pop(task)
+			if not task.cancelling():
+				task.cancel()
+
 
 async def unmuted(user_id, chat_id=None, target_id=None):
 	def matches(peer):
@@ -52,6 +75,8 @@ async def reply(event, key, settings):
 		row = await models.get_list(list_id, user_id)
 		if not row or not valid():
 			return
+		if row['is_ready'] and not permissions.allowed(user_id, 'ready'):
+			return
 		items = json.loads(row['content'])
 		if not items:
 			return
@@ -59,7 +84,7 @@ async def reply(event, key, settings):
 			random.shuffle(items)
 		if len(queues) >= 256:
 			queues.pop(next(iter(queues)))
-		queues.setdefault(key, deque(items))
+		queues.setdefault(key, ReplyQueue(items, row['is_ready']))
 	if not valid():
 		return
 	while queues[key] and not available(queues[key][0]):
@@ -67,20 +92,21 @@ async def reply(event, key, settings):
 	if not queues[key]:
 		queues.pop(key)
 		return
+	task.ready = queues[key].ready
 	item = queues[key].popleft()
 	if not queues[key]:
 		queues.pop(key)
 	await send_item(event.client, chat_id, item, mention_id=event.sender_id, valid=valid)
 
-async def process_mute_incoming(event, db_user_id):
+async def process_mute_incoming(event, db_user_id, *, reply_enabled=True):
 	ticket = object()
 	checking[ticket] = (db_user_id, event.chat_id, event.sender_id)
 	try:
-		return await handle_muted(event, db_user_id, ticket)
+		return await handle_muted(event, db_user_id, ticket, reply_enabled)
 	finally:
 		checking.pop(ticket, None)
 
-async def handle_muted(event, db_user_id, ticket):
+async def handle_muted(event, db_user_id, ticket, reply_enabled):
 	chat_id = event.chat_id
 	if not await models.is_user_muted(db_user_id, chat_id, event.sender_id):
 		return False
@@ -90,6 +116,8 @@ async def handle_muted(event, db_user_id, ticket):
 		await event.delete()
 	except Exception as e:
 		logging.warning("Mute delete failed: %s", type(e).__name__)
+	if not reply_enabled:
+		return True
 	settings = await models.get_settings(db_user_id)
 	if ticket not in checking or not settings or not settings['mute_reply'] or not settings['active_list_id'] or db_user_id in process_manager.blocked:
 		return True
