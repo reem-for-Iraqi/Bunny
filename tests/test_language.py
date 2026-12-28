@@ -24,12 +24,13 @@ class Language(Case):
 
 	async def test_membership_only(self):
 		for uid, label in ((31, 'طلب عضوية'), (32, 'Request membership')):
-			i18n.remember(uid, uid == 32)
+			i18n.remember(uid, 'en' if uid == 32 else 'ar')
 			with patch.object(start, 'send_or_edit', AsyncMock()) as screen:
-				await start.start_handler(SimpleNamespace(sender_id=uid), None)
+				with patch.object(start.Button, 'url', wraps=start.Button.url) as url:
+					await start.start_handler(SimpleNamespace(sender_id=uid), None)
 			rows = screen.await_args.args[3]
 			self.assertEqual([[button.text for button in row] for row in rows], [[label]])
-			self.assertEqual(rows[0][0].url, f'tg://resolve?domain={start.config.ADMIN_USERNAME_TO_CONNECT}')
+			url.assert_called_once_with(label, f'tg://resolve?domain={start.config.ADMIN_USERNAME_TO_CONNECT}')
 			for key in ('no_membership', 'user_dashboard', 'owner_dashboard'):
 				self.assertNotIn('@', i18n.text(uid, 'start.' + key))
 
