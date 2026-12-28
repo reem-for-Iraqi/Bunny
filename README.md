@@ -11,9 +11,11 @@
 
 [Bunny_Guide_AR.html](docs/guide/Bunny_Guide_AR.html) · [Bunny_Guide_EN.html](docs/guide/Bunny_Guide_EN.html)
 
+[إدارة الصلاحيات](docs/guide/ar/permissions.md) · [Manage permissions](docs/guide/en/permissions.md)
+
 ## التشغيل السريع · Quick start
 
-فك الضغط في مجلد خاص بحسابك أولًا. على Windows افتح `Start.cmd` بنقرتين. على Ubuntu أو Debian افتح الطرفية داخل المجلد ونفّذ `bash start.sh`. استخدم الملف نفسه في كل تشغيل واترك النافذة مفتوحة. يطلب المثبّت موافقتك إذا احتاج تثبيت بايثون من مدير حزم النظام. عند ظهور حقول الإعدادات اختر العربية أو الإنجليزية. اكتب `نعم` لإنشاء المفتاح والقاعدة فقط للتثبيت الجديد. لا تبدأ نسخة ثانية على البيانات نفسها.
+فك الضغط بمجلد خاص فيك. على Windows اضغط مرتين على `Start.cmd`. على Ubuntu أو Debian افتح الطرفية داخل المجلد واكتب `bash start.sh`. خلّ النافذة مفتوحة. إذا احتاج يثبّت بايثون بيستأذنك. أول مرة اختر لغتك وعبّ الحقول. اكتب `نعم` لإنشاء المفتاح والقاعدة إذا هذي أول مرة تشغّل المشروع وما عندك بيانات قديمة.
 
 Extract to a private folder first. Double-click `Start.cmd` on Windows or run `bash start.sh` from the project directory on Ubuntu or Debian. Use the same launcher each time and keep the window open. The launcher checks Python 3.11–3.15, offers to install Python through WinGet or apt if needed, and installs pinned dependencies in `.venv`. Confirm a fresh installation only for a new empty setup.
 
@@ -55,6 +57,12 @@ pip-audit --no-deps --disable-pip -r requirements.lock
 python -m tests.stress_delete
 python -W error -m tests.soak --seconds 120
 ~~~
+
+## تحديث الدليل · Updating the guides
+
+عدّل صفحات Markdown في `docs/guide/ar` و`docs/guide/en`. إذا أضفت صفحة، أضفها لفهرس اللغتين. شغّل `python -m docs.build_guides` لتحديث ملفّي HTML، ثم `python -m unittest tests.test_guides` لفحص الروابط والتطابق.
+
+Edit the Markdown pages in both languages and list new pages in both indexes. Run `python -m docs.build_guides` to rebuild the offline guides, then `python -m unittest tests.test_guides` to check links, language coverage and generated files.
 
 ## Docker image · صورة التشغيل
 

@@ -1,19 +1,36 @@
+[Guide index](README.md) · [العربية](../ar/advanced.md)
+
 # Advanced settings
 
-Set BACKUP_PASSWORD and keep it and a separate protected copy of the original BUNNY_KEY_FILE off the server. Restoration requires both and the original owner ID. Never send secrets in chat. Backups cover the application database and registered list media. Keep deployment settings, the session key and the channel index separately.
+Open Advanced settings on the owner dashboard. To control access to individual features, see [Manage permissions](permissions.md).
 
-Open Advanced settings and select Manage data in the owner dashboard. Create a private channel you own and give the bot permission to post and delete messages.
+## Set up backups
 
-Choose Set backup channel. Forward a post or send the full channel ID or a private post link. Choose Back up now to create the first backup immediately. Check the latest timestamp in UTC.
+1. Configure `BACKUP_PASSWORD`. Keep the backup password and a protected copy of the original key file identified by `BUNNY_KEY_FILE` off the server. You will need both and the original owner ID to restore.
+2. Create a private channel you own. Make the bot an administrator with permission to post and delete messages.
+3. Open Manage data → Set backup channel. Forward a channel post or send the full channel ID or a private post link.
+4. Select Back up now and check the latest timestamp in UTC. Scheduled backups run every six hours.
 
-Bunny backs up every six hours and keeps four verified downloads. Changing channels leaves prior files in the old channel.
+Backups include the database and available list media. Save the settings, key and channel index `database/recovery/channel.json` separately. Changing channels leaves existing backups in the previous channel.
 
-Choose Restore backup and pick a date or upload a .bunny file. Check the member and file counts and confirm within 15 minutes. Back up first. Restoration stops tasks and replaces data. When a working database exists, current sessions and membership decisions take precedence. Members added after the snapshot retain access and sessions with automation disabled and settings reset.
+## What does Partial mean?
 
-If the database is missing, send /start and restore by file if the index is missing. In this case sessions and permissions return to their state at backup time. Review them immediately after restart.
+A media file was missing or empty. Bunny saves the available data and alerts you. Rotation keeps four verified backups and protects the last complete one if available. After one complete backup and four partial ones, you keep the complete backup and the three newest partial ones.
 
-System health shows memory, CPU, sessions, tasks and database health. Performance samples update every five minutes and remain in memory for up to a week or until restart.
+## Restore data
 
-Stop member tasks cancels tasks active at confirmation. Members can start again immediately. Transfer protection and owner tasks continue. Use Stop my tasks on the main dashboard for your own tasks.
+1. If your database is working, make a fresh backup first. Open Manage data → Restore backup.
+2. Complete backups appear first. Choose a date or upload a `.bunny` file. A partial backup cannot restore missing media.
+3. Check the member and file counts. Confirm within 15 minutes. Restoring stops tasks and replaces data.
 
-[Guide index](README.md)
+With a working database, current sessions, membership decisions and feature permissions take precedence. Members added after the snapshot retain their membership and sessions. Their settings reset to defaults and automation is disabled.
+
+> If the database is missing, skip initialization. Start recovery with the original key, backup password and owner ID. Send `/start` from the owner account and upload the file if the index is missing. Verify that Bunny restarts after recovery. Review memberships, sessions and feature permissions, which revert to their state at backup time.
+
+## System health
+
+Opening System health samples memory and CPU usage. Peak memory is the highest available reading among the last 2,016 samples since startup. Restarting clears the samples. Unavailable means the reading failed. Database and disk checks run separately.
+
+## Stopping tasks
+
+Stop my tasks on the dashboard stops your own tasks. Stop member tasks cancels member tasks active at confirmation. Transfer protection and owner tasks continue. Members with permission can start new tasks immediately.

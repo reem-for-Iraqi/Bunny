@@ -8,8 +8,10 @@ Bunny cycles through the list until you stop it.
 
 1. Choose a list and set the sending interval.
 2. Select Send until stopped (يرسل طول الوقت).
-3. Send `start` in the target chat. Send it as a reply to tie the outgoing messages to that message.
+3. Send `start` on its own to post to the chat. Send it as a reply to target a specific message.
 4. Send `stop` in the same chat to end the loop.
+
+If the message disappears after Bunny identifies the sender, it looks for their latest message in the same chat. If none exists, it uses a mention. If the original sender cannot be identified, the command does not start.
 
 > Only use this where repeated messages are welcome. A one-item list will also loop.
 
