@@ -1,6 +1,6 @@
 from telethon import events, Button
 from utils import localization as i18n
-from utils.ui import send_or_edit, set_state
+from utils.ui import send_or_edit, set_state, contact_button
 from database import models
 from handlers.user.auth import pending
 from managers import process_manager
@@ -15,9 +15,7 @@ async def start_handler(event, client):
 	force_new = isinstance(event, events.NewMessage.Event)
 	
 	if not user or not user['is_approved']:
-		buttons = [
-			[Button.url(i18n.text(user_id, 'start.contact_owner_btn'), f"tg://resolve?domain={config.ADMIN_USERNAME_TO_CONNECT}")]
-		]
+		buttons = contact_button(user_id, 'start.contact_owner_btn')
 		await send_or_edit(event, client, i18n.text(user_id, 'start.no_membership'), buttons, force_new=force_new)
 		return
 

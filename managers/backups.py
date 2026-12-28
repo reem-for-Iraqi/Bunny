@@ -6,7 +6,7 @@ import re
 import tempfile
 import time
 from pathlib import Path
-from telethon import functions, types, utils
+from telethon import errors, functions, types, utils
 from database import archive, db, snapshots
 from managers.alerts import critical
 import config
@@ -69,14 +69,19 @@ async def target(bot, data):
 	peer = types.InputPeerChannel(data['channel'], data['access'])
 	return await checked(bot, peer)
 
+TRANSIENT = (OSError, EOFError, errors.TimedOutError, errors.ServerError)
+
+class InvalidBackup(ValueError):
+	"""The remote document is missing, replaced, or has the wrong digest."""
+
 async def get_file(bot, chat, record, path):
 	message = await bot.get_messages(chat, ids=record['id'])
 	if not message or not message.document or message.document.id != record['doc'] or message.chat_id != utils.get_peer_id(chat):
-		raise ValueError('Missing backup')
+		raise InvalidBackup('Missing backup')
 	if not await bot.download_media(message, file=str(path)):
-		raise ValueError('Missing download')
+		raise OSError('Missing download')
 	if await db.archive_job(archive.digest, path) != record['digest']:
-		raise ValueError('Download mismatch')
+		raise InvalidBackup('Download mismatch')
 
 async def rotate(bot, chat, data):
 	while len(data['entries']) > 4:
@@ -91,31 +96,57 @@ async def rotate(bot, chat, data):
 		data['entries'].pop(0)
 		store(data)
 
+async def verify_upload(bot, channel, data, folder):
+	item = data['pending']
+	for attempt in range(3):
+		try:
+			await get_file(bot, channel, item, folder / f'verify-{attempt}')
+			break
+		except InvalidBackup:
+			logging.warning('Pending backup rejected, keeping previous verified entries')
+			data.pop('pending')
+			store(data)
+			return False
+		except TRANSIENT:
+			if attempt == 2:
+				raise
+			await asyncio.sleep(attempt + 1)
+	data['entries'].append(data.pop('pending'))
+	if data['next'] <= time.time():
+		data['next'] = item['stamp'] + period
+	store(data)
+	return True
+
+async def upload(bot, channel, data, folder):
+	path = folder / f'Bunny-{time.time_ns()}.bunny'
+	stamp = int(time.time())
+	await db.archive_job(archive.create, path)
+	digest = await db.archive_job(archive.digest, path)
+	message = await bot.send_file(channel, str(path), force_document=True, silent=True)
+	data['pending'] = dict(id=message.id, doc=message.document.id, digest=digest, stamp=stamp)
+	store(data)
+	if not await verify_upload(bot, channel, data, folder):
+		raise InvalidBackup('New backup failed verification')
+
 async def save(bot, scheduled=False):
 	if lock.locked():
 		raise RuntimeError('Busy')
 	async with lock:
 		data = state()
 		channel = await target(bot, data)
-		with tempfile.TemporaryDirectory(prefix='bunny-save-', dir=directory()) as folder:
+		with tempfile.TemporaryDirectory(prefix='bunny-save-', dir=directory()) as temp:
+			folder = Path(temp)
 			item = data.get('pending')
-			if item and not await bot.get_messages(channel,ids=item['id']):
-				data.pop('pending')
-				store(data)
-				item = None
-			if not item:
-				path = Path(folder) / f'Bunny-{time.time_ns()}.bunny'
-				await db.archive_job(archive.create, path)
-				digest = await db.archive_job(archive.digest, path)
-				message = await bot.send_file(channel, str(path), force_document=True, silent=True)
-				item = dict(id=message.id, doc=message.document.id, digest=digest, stamp=int(time.time()))
-				data['pending'] = item
-				store(data)
-			await get_file(bot, channel, item, Path(folder) / 'verify')
-			data['entries'].append(data.pop('pending'))
-			if scheduled or data['next'] <= time.time():
-				data['next'] = time.time()+period
-			store(data)
+			try:
+				verified = item and await verify_upload(bot, channel, data, folder)
+			except TRANSIENT:
+				if scheduled and item['stamp'] + period > time.time():
+					raise
+				# A single unreachable document must not hold up future snapshots.
+				# Keep the pending reference until a new upload actually succeeds.
+				verified = False
+			if not verified or not scheduled or item['stamp'] + period <= time.time():
+				await upload(bot, channel, data, folder)
 			await rotate(bot, channel, data)
 
 async def scheduler(bot):

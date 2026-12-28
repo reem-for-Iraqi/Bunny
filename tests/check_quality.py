@@ -1,0 +1,53 @@
+"""Guard new complexity and report duplicate functions without rewriting source."""
+import ast
+import json
+from pathlib import Path
+import subprocess
+
+# Existing functions outside the approved refactor. Do not increase their scores.
+LEGACY = {
+    ('handlers/user/kick_all.py', 'handle_kickall'): 19,
+    ('handlers/user/mute_incoming.py', 'reply'): 12,
+    ('handlers/user/report/flow.py', 'request'): 11,
+    ('handlers/user/sending_task.py', 'start_sending_task'): 17,
+    ('handlers/user/sending_task.py', 'task_loop'): 14,
+    ('handlers/user/start_cmd.py', 'process_start_command'): 16,
+    ('handlers/user/transfer_delete.py', 'identify'): 11,
+}
+
+
+def check_complexity():
+    ruff = subprocess.run(['ruff', 'check', '--select', 'C901', '--output-format', 'json', '.'],
+                          capture_output=True, text=True)
+    if ruff.returncode not in (0, 1):
+        raise SystemExit(ruff.stderr)
+    failed = False
+    for item in json.loads(ruff.stdout):
+        path = Path(item['filename']).relative_to(Path.cwd()).as_posix()
+        message = item['message']
+        key = path, message.split('`')[1]
+        if key in LEGACY and f'({LEGACY[key]} > 10)' in message:
+            continue
+        print(path, message)
+        failed = True
+    return failed
+
+
+def report_duplicates():
+    seen = {}
+    for folder in ('handlers', 'managers', 'utils', 'database'):
+        for path in sorted(Path(folder).rglob('*.py')):
+            for node in ast.walk(ast.parse(path.read_text(encoding='utf-8'))):
+                if not isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
+                    continue
+                if node.end_lineno - node.lineno < 8:
+                    continue
+                body = tuple(ast.dump(stmt) for stmt in node.body)
+                if body in seen:
+                    print('Review duplicate bodies:', seen[body], path, node.name)
+                seen[body] = (path, node.name)
+
+
+if __name__ == '__main__':
+    report_duplicates()
+    raise SystemExit(int(check_complexity()))

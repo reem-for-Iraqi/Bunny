@@ -82,6 +82,15 @@ async def member_count(client, chat):
 	total = getattr(people, 'total', None)
 	return total if type(total) is int and total > 0 else None
 
+async def verified_count(client, chat):
+	for delay in (0, 1, 2):
+		if delay:
+			await asyncio.sleep(delay)
+		total = await member_count(client, chat)
+		if total is not None:
+			return total
+	return None
+
 async def resolve_transfer(client, peer, msg, user_id, match):
 	if not recent(msg) or not await enabled(user_id):
 		return False
@@ -93,14 +102,18 @@ async def resolve_transfer(client, peer, msg, user_id, match):
 	async with asyncio.TaskGroup() as tasks:
 		history = tasks.create_task(identify(client, chat, user_id, msg.date))
 		role = tasks.create_task(client(functions.channels.GetParticipantRequest(channel, types.InputPeerSelf())))
-		participants = tasks.create_task(member_count(client, chat))
+		participants = tasks.create_task(verified_count(client, chat))
 	proof = history.result()
 	initial = participants.result()
-	if not proof or not proof[0] or (initial is not None and initial > 5):
+	if not proof or not proof[0] or initial is None or initial > 5:
 		return False
 	member = role.result().participant
 	if not isinstance(member, types.ChannelParticipantCreator) or member.user_id != user_id:
 		return False
+	return await confirm_transfer(client, peer, msg, user_id, match, chat, channel)
+
+async def confirm_transfer(client, peer, msg, user_id, match, chat, channel):
+	kind, name, _ = match
 	current = await client.get_messages(peer, ids=msg.id)
 	if not current or current.id != msg.id or current.chat_id != SERVICE or current.sender_id != SERVICE:
 		return False
@@ -111,10 +124,8 @@ async def resolve_transfer(client, peer, msg, user_id, match):
 		return True
 	if state != match:
 		return False
-	final = await member_count(client, chat)
-	if final is None and initial is not None:
-		final = await member_count(client, chat)
-	if final is not None and final > 5:
+	final = await verified_count(client, chat)
+	if final is None or final > 5:
 		return False
 	if not await enabled(user_id) or not recent(msg):
 		return False

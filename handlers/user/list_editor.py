@@ -2,7 +2,8 @@ from pathlib import Path
 from telethon import Button, types
 from utils import localization as i18n
 from utils.ui import send_or_edit, set_state, get_state, get_data, get_back_button
-from database import models
+from database import db, models
+import asyncio
 import config
 import uuid
 from functools import wraps
@@ -110,6 +111,10 @@ async def create_list_process(event, client):
 		
 		await send_or_edit(event, client, msg, buttons)
 
+async def commit_list(write, data):
+	await write
+	data.pop('drafts', None)
+
 @protect
 async def save_list(event, client):
 	user_id = event.sender_id
@@ -125,11 +130,11 @@ async def save_list(event, client):
 		if data.get('is_append') and 'list_id' in data:
 			from handlers.user.lists import can_edit
 			if not can_edit(await models.get_list(data['list_id'], user_id), user_id): return
-			await models.update_list(data['list_id'], user_id, data['name'], data['items'])
+			write = models.update_list(data['list_id'], user_id, data['name'], data['items'])
 		else:
-			await models.add_list(user_id, data['name'], data['items'], is_ready=is_ready)
+			write = models.add_list(user_id, data['name'], data['items'], is_ready=is_ready)
 		
-		data.pop('drafts', None)
+		await db.finish(asyncio.create_task(commit_list(write, data)))
 	set_state(user_id, None)
 	
 	if is_ready:

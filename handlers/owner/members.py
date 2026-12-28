@@ -1,3 +1,4 @@
+import logging
 from telethon import events, Button, types
 from utils import localization as i18n
 from utils.ui import send_or_edit, set_state, get_state, get_back_button
@@ -81,6 +82,22 @@ async def add_member_process(event, client):
 			buttons=[get_back_button(i18n.text(user_id, 'settings.back'), b'owner_members')]
 		)
 
+async def purge_member(target):
+	from database import db
+	from managers import process_manager, session_manager
+	await db.execute("UPDATE users SET is_paused = 1 WHERE user_id = ?", (target,))
+	try:
+		await session_manager.logout_client(target)
+		# No stored session is also a valid state for a member who never linked.
+		if await db.fetchone('SELECT 1 FROM sessions WHERE user_id=?', (target,)):
+			return False
+		await models.remove_user(target, require_signed_out=True)
+	except Exception as exc:
+		logging.warning('Member removal incomplete: %s', type(exc).__name__)
+		return False
+	process_manager.blocked.discard(target)
+	return True
+
 async def member_manage(event, client):
 	if event.sender_id != config.OWNER_ID:
 		return
@@ -107,13 +124,16 @@ async def member_manage(event, client):
 	if action == 'resume':
 		await db.execute("UPDATE users SET is_paused = 0 WHERE user_id = ?", (target,))
 		await session_manager.start_session(target)
-	elif action in ('pause', 'remove', 'confirm'):
-		await db.execute("UPDATE users SET is_paused = ?, is_approved = ? WHERE user_id = ?", (int(action == 'pause'), int(action == 'pause'), target))
+	elif action == 'confirm':
+		async with client.gate(target):
+			removed = await purge_member(target)
+		if not removed:
+			return await send_or_edit(event, client, i18n.text(event.sender_id, 'owner.purge_pending'),
+				[get_back_button(i18n.text(event.sender_id, 'settings.return'), b'owner_members')])
+	elif action in ('pause', 'remove'):
+		paused = int(action == 'pause')
+		await db.execute("UPDATE users SET is_paused = ?, is_approved = ? WHERE user_id = ?", (paused, paused, target))
 		await session_manager.stop_session(target)
-		if action == 'confirm':
-			await models.remove_user(target)
-			from managers import process_manager
-			process_manager.blocked.discard(target)
 	await members_dashboard(event, client)
 
 def register_owner_handlers(bot):

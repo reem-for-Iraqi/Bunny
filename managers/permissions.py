@@ -1,5 +1,6 @@
 """One shared member policy. Only restrictions are stored; the owner is exempt."""
 import asyncio
+import re
 import config
 from database import db
 from utils import localization as i18n, ui
@@ -32,8 +33,8 @@ async def list_allowed(uid, row):
 	if row['is_ready']:
 		if not await require(uid, 'ready'):
 			return False
-		task = asyncio.current_task()
-		task.features = (*getattr(task, 'features', ()), 'ready')
+		from managers import process_manager
+		process_manager.tag('ready')
 	return True
 
 
@@ -46,32 +47,36 @@ async def load():
 
 
 async def toggle(feature):
-	from managers import client_events, keep_online, process_manager
 	if feature not in FEATURES:
 		raise ValueError('Unknown feature')
 	async with changes:
-		if feature in restricted:
-			await db.execute('DELETE FROM restricted_features WHERE feature=?', (feature,))
-			restricted.remove(feature)
-			client_events.refresh_hooks()
-			if feature == 'online':
-				await keep_online.resume_members()
-			return
-		await db.execute('INSERT OR IGNORE INTO restricted_features(feature) VALUES (?)', (feature,))
-		restricted.add(feature)
+		# Keep the lock until both the write and enforcement have completed.
+		await db.finish(asyncio.create_task(_apply(feature)))
+
+
+async def _apply(feature):
+	from managers import client_events, keep_online, process_manager
+	if feature in restricted:
+		await db.execute('DELETE FROM restricted_features WHERE feature=?', (feature,))
+		restricted.remove(feature)
 		client_events.refresh_hooks()
-		client_events.cancel_feature(feature)
-		process_manager.cancel_feature(feature)
 		if feature == 'online':
-			keep_online.cancel_members()
-		elif feature == 'delete_range':
-			from handlers.user.delete.commands import range_starts, forget
-			for key in list(range_starts):
-				if key[0] != config.OWNER_ID:
-					forget(key)
-		elif feature in ('mute', 'mute_reply', 'ready'):
-			from handlers.user import mute_incoming
-			mute_incoming.revoke(feature)
+			await keep_online.resume_members()
+		return
+	await db.execute('INSERT OR IGNORE INTO restricted_features(feature) VALUES (?)', (feature,))
+	restricted.add(feature)
+	client_events.refresh_hooks()
+	process_manager.cancel_feature(feature)
+	if feature == 'online':
+		keep_online.cancel_members()
+	elif feature == 'delete_range':
+		from handlers.user.delete.commands import range_starts, forget
+		for key in list(range_starts):
+			if key[0] != config.OWNER_ID:
+				forget(key)
+	elif feature in ('mute', 'mute_reply', 'ready'):
+		from handlers.user import mute_incoming
+		mute_incoming.revoke(feature)
 
 
 def state_feature(uid, state):
@@ -88,7 +93,7 @@ def bot_feature(event):
 	data = getattr(event, 'data', None)
 	uid = event.sender_id
 	if data is None:
-		if (getattr(event, 'raw_text', '') or '').startswith('/start'):
+		if re.match(r'/start(?:\s|$)', getattr(event, 'raw_text', '') or ''):
 			return None
 		return state_feature(uid, ui.get_state(uid))
 	if data.startswith(b'report_'):

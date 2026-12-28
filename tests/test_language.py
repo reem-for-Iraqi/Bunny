@@ -22,7 +22,13 @@ class Language(Case):
 		event = SimpleNamespace(sender_id=uid, data=data)
 		await settings.select_language(event, None)
 
+	async def test_no_contact_link_when_unconfigured(self):
+		with patch.object(start.config, 'ADMIN_USERNAME_TO_CONNECT', ''), patch.object(start, 'send_or_edit', AsyncMock()) as screen:
+			await start.start_handler(SimpleNamespace(sender_id=31), None)
+			self.assertEqual(screen.await_args.args[3], [])
+
 	async def test_membership_only(self):
+		self.enterContext(patch.object(start.config, 'ADMIN_USERNAME_TO_CONNECT', 'support'))
 		for uid, label in ((31, 'طلب عضوية'), (32, 'Request membership')):
 			i18n.remember(uid, 'en' if uid == 32 else 'ar')
 			with patch.object(start, 'send_or_edit', AsyncMock()) as screen:

@@ -124,3 +124,30 @@ class Commands(Case):
 			await commands.process_delete_command(event('delend'), 2, {}, True)
 		self.assertNotIn((2, 6), commands.range_starts)
 		self.assertFalse(manager.active_processes)
+
+	async def test_bot_and_forwarded_messages_never_dispatch(self):
+		with patch.object(client_events, 'bot_id', 99), patch.object(models,'get_commands',AsyncMock()) as commands_read:
+			for word in ('stop', 'start', 'delme', 'repeat a', 'kickall', 'mute'):
+				for chat in (99, 6, 7, 8):
+					e = event(word, chat)
+					if chat == 6:
+						e.message.fwd_from = Record()
+					if chat == 7:
+						e.message.via_bot_id = 123
+					if chat == 8:
+						e.chat = Record(bot=True)
+					await client_events._handle_message(e, 2)
+					e.delete.assert_not_awaited()
+			commands_read.assert_not_awaited()
+
+	async def test_exact_field_count_and_forwarded_configuration(self):
+		self.addCleanup(ui.set_state, 1, None)
+		with patch.object(owner, 'send_or_edit', AsyncMock()), patch.object(models,'update_commands',AsyncMock()) as update:
+			for action, fields in owner.COMMANDS.items():
+				ui.set_state(1, 'cmds_edit_' + action)
+				for count in (len(fields) - 1, len(fields) + 1):
+					e = Record(sender_id=1, message=Record(text='x\n' * count), delete=AsyncMock())
+					await owner.commands_process(e, None)
+				e.message = Record(text='x\n' * len(fields), fwd_from=Record())
+				await owner.commands_process(e, None)
+			update.assert_not_awaited()

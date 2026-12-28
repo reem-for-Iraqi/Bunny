@@ -15,7 +15,7 @@
 
 فك الضغط في مجلد خاص بحسابك أولًا. على Windows افتح `Start.cmd` بنقرتين. على Ubuntu أو Debian افتح الطرفية داخل المجلد ونفّذ `bash start.sh`. استخدم الملف نفسه في كل تشغيل واترك النافذة مفتوحة. يطلب المثبّت موافقتك إذا احتاج تثبيت بايثون من مدير حزم النظام. عند ظهور حقول الإعدادات اختر العربية أو الإنجليزية. اكتب `نعم` لإنشاء المفتاح والقاعدة فقط للتثبيت الجديد. لا تبدأ نسخة ثانية على البيانات نفسها.
 
-Extract to a private folder first. Double-click `Start.cmd` on Windows or run `bash start.sh` from the project directory on Ubuntu or Debian. Use the same launcher each time and keep the window open. The launcher checks Python 3.11–3.13, offers to install Python through WinGet or apt if needed, and installs pinned dependencies in `.venv`. Confirm a fresh installation only for a new empty setup.
+Extract to a private folder first. Double-click `Start.cmd` on Windows or run `bash start.sh` from the project directory on Ubuntu or Debian. Use the same launcher each time and keep the window open. The launcher checks Python 3.11–3.15, offers to install Python through WinGet or apt if needed, and installs pinned dependencies in `.venv`. Confirm a fresh installation only for a new empty setup.
 
 - يتطلب التثبيت التلقائي WinGet على Windows أو إصدارًا يوفر بايثون مدعومًا مثل Ubuntu 24.04 وDebian 12 أو 13. لا تشغّل البوت بصلاحيات المدير. عند الترقية استعد الإعدادات والمفتاح والبيانات الأصلية أولًا.
 - Automatic installation needs WinGet or compatible system packages. Use a standard user account. Restore your original configuration, key and data before upgrades.
@@ -26,9 +26,9 @@ Extract to a private folder first. Double-click `Start.cmd` on Windows or run `b
 
 [دليل التشغيل بالعربية](docs/operations-ar.md) · [English operations guide](docs/operations-en.md)
 
-خدمة لإدارة جلسات تيليجرام والقوائم والعمليات. راجع إعداد رفض نقل الملكية قبل التشغيل. يتيح هذا الإعداد حذف محادثة للجميع نهائيًا حتى عند تعذّر تحديد عدد الأعضاء مرتين.
+خدمة لإدارة جلسات تيليجرام والقوائم والعمليات. راجع إعداد رفض نقل الملكية قبل التشغيل. يتيح هذا الإعداد حذف محادثة للجميع نهائيًا فقط عند التحقق من أن العدد لا يتجاوز خمسة. يتوقف الحذف عند تعذّر التحقق بعد ثلاث محاولات.
 
-Telegram session and list management service. Review transfer protection before starting. It can permanently delete a chat for everyone even when two member counts fail.
+Telegram session and list management service. Review transfer protection before starting. It can permanently delete a chat for everyone only after confirming at most five members. An unknown count after three attempts blocks deletion.
 
 | Path | الغرض | Purpose |
 |---|---|---|

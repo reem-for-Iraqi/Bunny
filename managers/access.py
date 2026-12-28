@@ -1,7 +1,61 @@
 from utils import localization as i18n
-from telethon import events
+import asyncio
+from weakref import WeakValueDictionary
+from telethon import events, TelegramClient
+import config
 from database import models
 from utils.ui import set_state
+
+class OrderedBot(TelegramClient):
+	"""Serialize the whole event, including state checks and all matching handlers."""
+
+	def __init__(self, *args, **kwargs):
+		super().__init__(*args, **kwargs)
+		self.gates = WeakValueDictionary()
+		self.members = asyncio.Semaphore(16)
+		self.active = {}
+		self.closing = False
+		self.generation = 0
+
+	def gate(self, uid):
+		return self.gates.setdefault(uid, asyncio.Lock())
+
+	async def ordered(self, uid, callback, update):
+		from managers import recovery
+		if self.closing or recovery.maintenance:
+			return
+		generation = self.generation
+		async with self.gate(uid):
+			if uid == config.OWNER_ID:
+				return await self.deliver(uid, callback, update, generation)
+			async with self.members:
+				return await self.deliver(uid, callback, update, generation)
+
+	async def deliver(self, uid, callback, update, generation):
+		from managers import recovery
+		if self.closing or recovery.maintenance or generation != self.generation:
+			return
+		self.active[uid] = asyncio.current_task()
+		try:
+			return await callback(update)
+		finally:
+			self.active.pop(uid, None)
+
+	async def drain_members(self, timeout=10):
+		self.generation += 1
+		tasks = [task for uid, task in self.active.items() if uid != config.OWNER_ID]
+		if tasks:
+			_, pending = await asyncio.wait(tasks, timeout=timeout)
+			if pending:
+				raise TimeoutError('Restore paused: active member operations')
+
+	async def _dispatch_update(self, update):
+		# Telethon 1.x dispatches several callbacks for the same update.
+		event = events.CallbackQuery.build(update) or events.NewMessage.build(update, self_id=self._mb_entity_cache.self_id)
+		if event is None or event.sender_id is None:
+			return await super()._dispatch_update(update)
+		await self.ordered(event.sender_id, super()._dispatch_update, update)
+
 
 async def check(event):
 	from managers import recovery, permissions

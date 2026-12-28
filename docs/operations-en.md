@@ -9,7 +9,7 @@ Stop the previous service and back up the data and key first. In Docker, set `CO
 
 ## Review before enabling
 
-Transfer protection watches new messages from 777000. A matching notification triggers one rejection attempt. If its button remains unchanged, the fallback can permanently delete a channel or supergroup for everyone. It checks the current owner, a matching pair of admin events near the notification, the notification again and the setting. A known count above five blocks deletion. **After two consecutive unavailable counts, deletion can proceed even if the actual count exceeds five.** Membership can change between checks. Turn the feature off before an intentional transfer. Use only disposable chats for live tests.
+Transfer protection watches new messages from 777000. A matching notification triggers one rejection attempt. If its button remains unchanged, the fallback can permanently delete a channel or supergroup for everyone. It checks the current owner, a matching pair of admin events near the notification, the notification again and the setting. A known count above five blocks deletion. **When a count is unavailable, retry after one second and then two seconds. An unknown count blocks deletion.** Membership can change between checks. Turn the feature off before an intentional transfer. Use only disposable chats for live tests.
 
 The service allows five simultaneous operations per user, one per chat. The minimum send interval is 100 ms. Continuous lists repeat until stopped. Changing reply mode applies to new operations. Shared deletion exclusions are scoped to the chat. Range starts expire after 15 minutes. An unqualified delete can target the entire history. Test moderation only in a chat you control.
 

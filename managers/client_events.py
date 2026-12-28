@@ -10,7 +10,11 @@ from database import models
 from managers import process_manager, permissions
 import config
 
-handlers = {}
+handlers = process_manager.handlers
+in_flight = process_manager.in_flight
+dispatch = process_manager.dispatch
+cancel_handlers = process_manager.cancel_handlers
+bot_id = None
 seen = OrderedDict()
 
 def duplicate(event, uid):
@@ -26,18 +30,13 @@ def duplicate(event, uid):
 		seen.popitem(last=False)
 	return False
 
-async def cancel_handlers(user_id):
-	tasks = list(handlers.get(user_id, ()))
-	for task in tasks:
-		if not task.cancelling():
-			task.cancel()
-	if tasks:
-		await asyncio.gather(*tasks, return_exceptions=True)
-
 async def user_message_handler(event, db_user_id):
-	task = asyncio.current_task()
-	active = handlers.setdefault(db_user_id, set())
-	active.add(task)
+	if bot_id is not None and event.chat_id == bot_id:
+		return
+	with process_manager.track_handler(db_user_id):
+		await handle_session_event(event, db_user_id)
+
+async def handle_session_event(event, db_user_id):
 	try:
 		from managers import session_manager
 		if session_manager.clients.get(db_user_id) is not event.client or db_user_id in process_manager.blocked:
@@ -53,15 +52,9 @@ async def user_message_handler(event, db_user_id):
 	except Exception as e:
 		logging.error(f"Unhandled error in handler for user {db_user_id}: {type(e).__name__}")
 
-	finally:
-		active.discard(task)
-		if not active:
-			handlers.pop(db_user_id, None)
-
 # Swap the shared dispatch table on policy changes, not inside sending loops.
 owner_hooks = {}
 member_hooks = {}
-in_flight = {}
 
 
 def refresh_hooks():
@@ -76,24 +69,16 @@ def refresh_hooks():
 		member_hooks['mute'] = partial(process_mute_incoming, reply_enabled=False)
 
 
-def cancel_feature(feature):
-	for task, (uid, name) in list(in_flight.items()):
-		if uid != config.OWNER_ID and name == feature:
-			task.cancel()
-
-
-async def dispatch(uid, feature, handler, *args):
-	task = asyncio.current_task()
-	in_flight[task] = uid, feature
-	try:
-		return await handler(*args)
-	finally:
-		in_flight.pop(task, None)
+def bot_message(event):
+	return ((bot_id is not None and event.chat_id == bot_id)
+		or getattr(event.message, 'via_bot_id', None)
+		or getattr(getattr(event, 'chat', None), 'bot', False) is True)
 
 
 async def _handle_message(event, db_user_id):
 	chat_id = event.chat_id
-
+	if bot_message(event):
+		return
 	if not owner_hooks:
 		refresh_hooks()
 	hooks = owner_hooks if db_user_id == config.OWNER_ID else member_hooks
@@ -107,22 +92,19 @@ async def _handle_message(event, db_user_id):
 	if 'monitor' in hooks:
 		await dispatch(db_user_id, 'monitor', hooks['monitor'], event, db_user_id)
 
-	is_outgoing = getattr(event, 'out', False) or event.sender_id == db_user_id
-	
-	if not is_outgoing:
-		if 'mute' in hooks and await dispatch(db_user_id, 'mute', hooks['mute'], event, db_user_id):
-			return
-		from handlers.user.interaction_reply import process_interaction_reply, InteractionState
-		if isinstance(process_manager.active_processes.get(db_user_id, {}).get(chat_id), InteractionState):
-			await process_interaction_reply(event, db_user_id)
+	if getattr(event, 'out', False) or event.sender_id == db_user_id:
+		await outgoing(event, db_user_id)
 		return
+	if 'mute' in hooks and await dispatch(db_user_id, 'mute', hooks['mute'], event, db_user_id):
+		return
+	from handlers.user.interaction_reply import process_interaction_reply, InteractionState
+	if isinstance(process_manager.active_processes.get(db_user_id, {}).get(chat_id), InteractionState):
+		await process_interaction_reply(event, db_user_id)
 
+
+async def outgoing(event, db_user_id):
 	cmds = {k: normalize(v) for k, v in (await models.get_commands() or {}).items() if k != 'id'}
-	stop_kw = cmds.get('stop_keyword', 'stop').lower() if cmds else 'stop'
-	mute_kw = cmds.get('mute_keyword', 'mute').lower() if cmds else 'mute'
-	unmute_kw = cmds.get('unmute_keyword', 'unmute').lower() if cmds else 'unmute'
-	kickall_kw = cmds.get('kickall_keyword', 'kickall').lower() if cmds else 'kickall'
-	
+	stop_kw = cmds.get('stop_keyword', 'stop')
 	text = event.message.message or ""
 	clean_text = text.strip().lower()
 	
@@ -139,6 +121,14 @@ async def _handle_message(event, db_user_id):
 	if await process_delete_command(event, db_user_id, cmds, True):
 		return
 
+	await run_command(event, db_user_id, cmds, text, clean_text)
+
+async def run_command(event, db_user_id, cmds, text, clean_text):
+	chat_id = event.chat_id
+	mute_kw = cmds.get('mute_keyword', 'mute').lower() if cmds else 'mute'
+	unmute_kw = cmds.get('unmute_keyword', 'unmute').lower() if cmds else 'unmute'
+	kickall_kw = cmds.get('kickall_keyword', 'kickall').lower() if cmds else 'kickall'
+	
 	from handlers.user.kick_all import handle_kickall
 	if clean_text == kickall_kw:
 		async def kick():
@@ -175,7 +165,7 @@ async def prepare_send(event, user_id, key, cmds, clean, text):
 		feature = 'send' if settings['reply_status'] == 'continuous' else 'interaction'
 		if not await permissions.require(user_id, feature):
 			return
-		asyncio.current_task().features = (feature,)
+		process_manager.tag(feature, replace=True)
 	args = event, user_id, clean, text.lstrip(), cmds[key]
 	if key == 'repeat_keyword':
 		await process_repeat_command(*args, settings)

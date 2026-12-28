@@ -16,7 +16,9 @@ concurrency:
 jobs:
   launcher:
     strategy:
+      fail-fast: false
       matrix:
+        python: ['3.11', '3.12', '3.13', '3.14', '3.15']
         os: [ubuntu-latest, windows-latest]
     runs-on: ${{ matrix.os }}
     timeout-minutes: 12
@@ -26,7 +28,9 @@ jobs:
           persist-credentials: false
       - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1
         with:
-          python-version: '3.12'
+          python-version: ${{ matrix.python }}
+      - name: Pin the launcher environment to the selected interpreter
+        run: python -m venv .venv
       - name: Check Windows launcher and repeat offline
         if: runner.os == 'Windows'
         shell: cmd
@@ -34,13 +38,13 @@ jobs:
           call Start.cmd --check || exit /b 1
           set PIP_NO_INDEX=1
           call Start.cmd --check || exit /b 1
-          .venv\Scripts\python.exe -m unittest tests.test_setup_env tests.test_launcher
+          .venv\Scripts\python.exe -X utf8 -W error -m unittest discover -s tests
       - name: Check Linux launcher and repeat offline
         if: runner.os == 'Linux'
         run: |
           bash start.sh --check
           PIP_NO_INDEX=1 bash start.sh --check
-          .venv/bin/python -m unittest tests.test_setup_env tests.test_launcher
+          .venv/bin/python -X utf8 -W error -m unittest discover -s tests
   verify:
     runs-on: ubuntu-latest
     timeout-minutes: 15
@@ -54,6 +58,7 @@ jobs:
       - run: python -m pip install -r requirements-dev.txt
       - run: python -m pip check
       - run: ruff check --select F,E722 .
+      - run: python tests/check_quality.py
       - name: Check for secrets
         run: |
           detect-secrets scan > "$RUNNER_TEMP/scan.json"
@@ -135,9 +140,9 @@ jobs:
           sha256sum "$archive" | tee SHA256SUMS
           cat > notes.md <<'NOTES'
           ## Bunny 1.0
-          يتضمن هذا الإصدار نسخًا احتياطيًا مشفّرًا ومراقبة النظام وإدارة عمليات الأعضاء. يتضمن كود المصدر وصورة Docker لنظام Linux amd64. احتفظ بمفتاح الجلسات وقاعدة البيانات قبل التحديث. راجع إعداد رفض نقل الملكية قبل التشغيل، فقد يحذف محادثة للجميع حتى عند تعذّر حساب الأعضاء مرتين.
+          يتضمن هذا الإصدار نسخًا احتياطيًا مشفّرًا ومراقبة النظام وإدارة عمليات الأعضاء. يتضمن كود المصدر وصورة Docker لنظام Linux amd64. احتفظ بمفتاح الجلسات وقاعدة البيانات قبل التحديث. راجع إعداد رفض نقل الملكية قبل التشغيل، فقد يحذف محادثة للجميع بعد التأكد من أن العدد لا يتجاوز خمسة.
 
-          Includes encrypted backups, system health and member task controls. Back up the database and session key before upgrading. Review transfer protection before starting. It can permanently delete chats for everyone even if two member counts fail.
+          Includes encrypted backups, system health and member task controls. Back up the database and session key before upgrading. Review transfer protection before starting. It can permanently delete chats for everyone only after verifying a count of at most five.
 
           [العربية](${{ github.server_url }}/${{ github.repository }}/blob/v1.0/docs/operations-ar.md) · [English](${{ github.server_url }}/${{ github.repository }}/blob/v1.0/docs/operations-en.md)
 

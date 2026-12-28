@@ -92,3 +92,13 @@ class Storage(Case):
 			self.assertTrue(path.exists())
 			await models.remove_list(2, 1)
 			self.assertFalse(path.exists())
+
+	async def test_legacy_settings_survive_repeated_startup(self):
+		await db.execute("UPDATE settings SET block_transfer_text = ?, interval_ms = ? WHERE user_id = 2", ('legacy', 731))
+		await db.execute("INSERT INTO restricted_features VALUES ('send')")
+		await models.save_session(2, 'legacy-synthetic')
+		for _ in range(2):
+			await db.init_db()
+		self.assertEqual(tuple(await db.fetchone("SELECT block_transfer_text,interval_ms FROM settings WHERE user_id=2")), ('legacy',731))
+		self.assertEqual(await models.get_session(2), 'legacy-synthetic')
+		self.assertTrue(await db.fetchone("SELECT 1 FROM restricted_features WHERE feature='send'"))

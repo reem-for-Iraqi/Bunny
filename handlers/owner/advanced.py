@@ -93,22 +93,39 @@ async def route(event, bot, action):
 	if action == 'menu':
 		return await panel(event,bot)
 	if action == 'permissions' or action.startswith('restrict_'):
-		if not authorized(event):
-			return
-		if action.startswith('restrict_'):
-			feature = action.removeprefix('restrict_')
-			if feature not in permissions.FEATURES:
-				return
-			await permissions.toggle(feature)
-		rows = []
-		for feature in permissions.FEATURES:
-			mode = 'owner' if feature in permissions.restricted else 'everyone'
-			name = i18n.text(uid, 'permissions.' + feature)
-			state = i18n.text(uid, 'permissions.' + mode)
-			rows.append([Button.inline(f'{name} · {state}', ('advanced_restrict_' + feature).encode())])
-		return await show(event, bot, label('permissions'), rows)
+		return await policy_panel(event, bot, action)
 	if action == 'health':
 		return await show(event,bot,health.report(uid))
+	if action == 'stop' or action.startswith('halt_'):
+		return await stop_panel(event, bot, action)
+	if action == 'cancel':
+		confirmation.clear()
+		recovery.discard()
+		return await panel(event,bot)
+	if action in ('save','restore','upload'):
+		archive.password()
+	if action in ('data', 'bind', 'save'):
+		return await save_panel(event, bot, action)
+	return await restore_panel(event, bot, action)
+
+async def policy_panel(event, bot, action):
+	uid = config.OWNER_ID
+	if not authorized(event):
+		return
+	if action.startswith('restrict_'):
+		feature = action.removeprefix('restrict_')
+		if feature not in permissions.FEATURES:
+			return
+		await permissions.toggle(feature)
+	rows = []
+	for feature in permissions.FEATURES:
+		mode = 'owner' if feature in permissions.restricted else 'everyone'
+		name = i18n.text(uid, 'permissions.' + feature)
+		state = i18n.text(uid, 'permissions.' + mode)
+		rows.append([Button.inline(f'{name} · {state}', ('advanced_restrict_' + feature).encode())])
+	return await show(event, bot, label('permissions'), rows)
+
+async def stop_panel(event, bot, action):
 	if action == 'stop':
 		count, users = process_manager.member_counts()
 		if not count:
@@ -122,17 +139,14 @@ async def route(event, bot, action):
 		confirmation.clear()
 		count = await process_manager.stop_members()
 		return await show(event,bot,label('stopped',count=count))
-	if action == 'cancel':
-		confirmation.clear()
-		recovery.discard()
-		return await panel(event,bot)
+
+async def save_panel(event, bot, action):
+	uid = config.OWNER_ID
 	if action == 'data':
 		return await data(event,bot)
 	if action == 'bind':
 		ui.set_state(uid,'backup_bind')
 		return await show(event,bot,label('bind_prompt'),back='data')
-	if action in ('save','restore','upload'):
-		archive.password()
 	if action == 'save':
 		if jobs or backups.lock.locked():
 			return await show(event,bot,label('busy'))
@@ -140,6 +154,9 @@ async def route(event, bot, action):
 			return await route(event,bot,'bind')
 		launch(bot)
 		return await show(event,bot,label('saving'),back='data')
+
+async def restore_panel(event, bot, action):
+	uid = config.OWNER_ID
 	if action == 'restore':
 		try:
 			entries = backups.state().get('entries',[])
@@ -154,12 +171,26 @@ async def route(event, bot, action):
 		ui.set_state(uid,'backup_upload')
 		return await show(event,bot,label('upload_prompt'))
 	if action.startswith('apply_'):
-		await recovery.confirm(action[6:])
+		return await apply_restore(event, bot, action[6:])
+
+async def apply_restore(event, bot, token):
+	restart = False
+	try:
 		try:
-			await show(event,bot,label('restored'))
-		finally:
-			if recovery.rescue:
-				asyncio.create_task(disconnect(bot))
+			clean = await recovery.confirm(token)
+			restart = recovery.rescue
+		except recovery.RestartRequired:
+			restart = True
+			text = label('restart_warning')
+		else:
+			text = label('restored')
+			if clean is False:
+				text += '\n' + label('cleanup_warning')
+		await show(event, bot, text)
+	finally:
+		if restart:
+			asyncio.create_task(disconnect(bot))
+
 
 async def disconnect(bot):
 	await bot.disconnect()

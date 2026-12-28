@@ -1,5 +1,6 @@
 import asyncio
 import os
+import signal
 from pathlib import Path
 
 if __name__ == '__main__':
@@ -7,12 +8,12 @@ if __name__ == '__main__':
 	first_install = configure(automatic=True)
 
 from handlers.owner import advanced
-from managers import health, recovery, backups, permissions
+from managers import health, recovery, backups, client_events
 from utils import logger
 from managers.access import register_access
 from managers.keywords import conflicts
 import logging
-from telethon import TelegramClient
+from managers.access import OrderedBot as TelegramClient
 
 import config
 from database import db, models
@@ -45,14 +46,13 @@ async def main(*, local_only=False):
 		incident = await startup.initialize(setup_logging)
 		if incident is None:
 			raise SystemExit(1)
-		await db.open_pool()
-		await permissions.load()
-		await i18n.load_preferences()
+		await recovery.load_state()
 	await db.complete(recovery.clean_staging)
-	bot = TelegramClient('bot_session', config.API_ID, config.API_HASH, sequential_updates=True)
+	bot = TelegramClient('bot_session', config.API_ID, config.API_HASH, sequential_updates=False)
 	jobs = []
 	try:
 		await bot.start(bot_token=config.BOT_TOKEN)
+		client_events.bot_id = (await bot.get_me()).id
 		session_manager.bot_client = bot
 		if not recovery.rescue:
 			register_access(bot)
@@ -68,17 +68,53 @@ async def main(*, local_only=False):
 			await incident.recovered()
 			jobs.extend(asyncio.create_task(job) for job in (health.monitor(), health.network(bot), backups.scheduler(bot), profile.sync(bot)))
 		logging.info("Bunny is running")
-		await bot.run_until_disconnected()
+		await serve(bot)
 	finally:
-		for task in jobs:
+		await shutdown(bot, jobs)
+
+async def serve(bot):
+	loop = asyncio.get_running_loop()
+	service = asyncio.current_task()
+	if os.name != 'nt':
+		loop.add_signal_handler(signal.SIGTERM, service.cancel)
+	try:
+		await asyncio.shield(bot.run_until_disconnected())
+	except asyncio.CancelledError:
+		logging.info('Shutdown requested')
+	finally:
+		if os.name != 'nt':
+			loop.remove_signal_handler(signal.SIGTERM)
+
+async def shutdown(bot, jobs, *, grace=15, budget=35):
+	bot.closing = True
+	try:
+		async with asyncio.timeout(budget):
+			await drain(bot, jobs, grace)
+	except TimeoutError:
+		logging.error('Shutdown deadline exceeded')
+	finally:
+		session_manager.bot_client = None
+		client_events.bot_id = None
+
+async def drain(bot, jobs, grace):
+	for task in jobs:
+		task.cancel()
+	pending = set(advanced.jobs) | set(bot.active.values())
+	if pending:
+		_, remaining = await asyncio.wait(pending, timeout=grace)
+		for task in remaining:
 			task.cancel()
-		await asyncio.gather(*jobs, *list(advanced.jobs), return_exceptions=True)
-		await asyncio.gather(*(session_manager.stop_session(uid) for uid in list(session_manager.workers)))
+	try:
+		await asyncio.gather(*jobs, *pending, return_exceptions=True)
+		await asyncio.gather(*(session_manager.stop_session(uid) for uid in session_manager.tracked_users()))
 		await linking.close()
 		await list_notices.close()
 		recovery.discard()
-		await bot.disconnect()
-		await db.close_pool()
+	finally:
+		try:
+			await bot.disconnect()
+		finally:
+			await db.close_pool()
 
 def register(bot, *, local_only=False):
 	register_start_handler(bot)
@@ -94,9 +130,8 @@ def register(bot, *, local_only=False):
 
 def run(first_install, *, local_only=False):
 	try:
-		if first_install:
-			from prepare import prepare
-			asyncio.run(prepare(True))
+		from utils.setup_env import prepare_storage
+		prepare_storage(first_install)
 		asyncio.run(main(local_only=local_only))
 	finally:
 		logger.close()

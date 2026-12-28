@@ -59,7 +59,7 @@
 		"return": "Back",
 		"enabled": "Enabled",
 		"disabled": "Disabled",
-		"warning": "Rejecting ownership transfers can permanently delete the chat for everyone if rejection fails and the transfer and your continued ownership are confirmed. If the member count stays unavailable after a retry, deletion may still proceed.",
+		"warning": "Rejecting ownership transfers can permanently delete the chat for everyone if rejection fails and the transfer and your continued ownership are confirmed. Deletion stops if the count exceeds five or remains unknown after three attempts.",
 		"arabic": "العربية",
 		"english": "English"
 	},
@@ -118,6 +118,7 @@
 		"remove": "Remove membership",
 		"purge": "Remove membership and data",
 		"confirm": "Confirm removal of membership and data",
+		"purge_pending": "Membership paused. Logout could not be confirmed. Data retained. Retry permanent removal.",
 		"question": "Permanently delete data for member {target}?",
 		"recovered": "Bunny is running again.",
 		"lookup_error": "Could not add this member. Check the username or ID and try again.",
@@ -242,6 +243,8 @@
 		"channel": "Channel · {channel}\nLast backup · {last}\nEvery 6 hours, keeping the latest 4 verified backups.",
 		"failure": "Operation failed. Check the file, backup settings and channel permissions before retrying.",
 		"confirm_restore": "Verify this snapshot before restoring. Active memberships: {members}. Files: {files}. Tasks will stop and current data will be replaced. Check older memberships and sessions before confirming.",
+		"restart_warning": "Data restored. Restart the bot to resume service.",
+		"cleanup_warning": "Some older snapshots could not be cleaned up.",
 		"restored": "Restored. Open /start after reconnecting.",
 		"rescue": "Bunny recovery mode. Database missing.",
 		"report": "Uptime (minutes) · {uptime}\nConnected · {users}\nActive tasks · {tasks}\nSystem tasks · {total}\nCPU · {cpu}%\nMemory · {memory} MiB\nPeak · {peak} MiB\nDatabase · {status}\nData and logs · {disk} MiB\nMinutes since backup · {age}"

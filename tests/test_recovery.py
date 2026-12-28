@@ -140,11 +140,10 @@ class Recovery(Case):
 		bot = AsyncMock()
 		bot.send_file.return_value = Record(id=1,document=Record(id=2))
 		backups.store(dict(entries=[],channel=123,next=0))
-		with patch.object(backups,'target',AsyncMock()), patch.object(backups,'get_file',side_effect=[TimeoutError(),None]):
-			with self.assertRaises(TimeoutError):
+		with patch.object(backups,'target',AsyncMock()), patch.object(backups,'get_file',side_effect=[TimeoutError(),TimeoutError(),None]) as get:
+			with patch.object(backups.asyncio,'sleep',new_callable=AsyncMock):
 				await backups.save(bot)
-			self.assertTrue(backups.state()['pending'])
-			await backups.save(bot)
+			self.assertEqual(get.await_count,3)
 		bot.send_file.assert_awaited_once()
 		self.assertEqual(len(backups.state()['entries']),1)
 
@@ -167,3 +166,9 @@ class Recovery(Case):
 			await db.archive_job(restore.apply,self.file,digest)
 		self.assertEqual(self.path.read_bytes(),b'current')
 		self.assertEqual((await models.get_settings(2))['interval_ms'],700)
+
+	async def test_cleanup_warning(self):
+		digest = await self.create()
+		await db.close_pool()
+		with patch.object(snapshots, 'prune', side_effect=OSError):
+			self.assertIs(await db.archive_job(restore.apply, self.file, digest), False)
