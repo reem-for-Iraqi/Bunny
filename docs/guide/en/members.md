@@ -17,3 +17,4 @@ Control who can use Bunny.
 
 - [Create a list for everyone](global.md)
 - [Customize command keywords](custom.md)
+- [Manage permissions](permissions.md)

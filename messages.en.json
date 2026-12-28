@@ -246,7 +246,7 @@
 		"upload_prompt": "Send the encrypted Bunny file only. Never send your password or session key.",
 		"saving": "Backup started in the background. Check the latest time in Manage data.",
 		"busy": "Backup or restore already in progress.",
-		"channel": "Channel · {channel}\nLast backup · {last}\nEvery 6 hours, keeping the latest 4 verified backups.",
+		"channel": "Channel · {channel}\nLast backup · {last}\nEvery 6 hours. Up to 4 backups, including the last complete one if available.",
 		"failure": "Operation failed. Check the file, backup settings and channel permissions before retrying.",
 		"confirm_restore": "Verify this snapshot before restoring. Active memberships: {members}. Files: {files}. Tasks will stop and current data will be replaced. Check older memberships and sessions before confirming.",
 		"restart_warning": "Data restored. Restart the bot to resume service.",

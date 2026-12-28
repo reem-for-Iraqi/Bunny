@@ -6,7 +6,7 @@ A list stores text and media for automatic replies or repeated sending.
 
 **Manage lists (إدارة القوائم) → Your lists (القوائم الخاصة فيك) → Create private list (سويلك قائمة خاصة)**
 
-1. Send a descriptive name such as Office replies.
+1. Choose a name between 1 and 50 characters, such as Office replies.
 2. Send one item per line or upload a UTF-8 `.txt` file. You can also add photos, voice messages, videos, stickers and animations.
 3. Check the item count, then tap Save (حفظ). Tap Cancel (إلغاء) to discard the draft.
 4. Open the list and tap Use list (استخدام القائمة).

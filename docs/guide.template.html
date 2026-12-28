@@ -1,0 +1,50 @@
+<!doctype html>
+<html dir="{{direction}}" lang="{{language}}">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Bunny • {{title}}</title>
+<style>
+*{box-sizing:border-box}body{margin:0;color:#122d35;background:#f4f6f5;font:17px/1.65 Tahoma,Arial,sans-serif}a{text-decoration:none;color:inherit}a:focus-visible,input:focus-visible{outline:3px solid #cb8529}header{background:white;border-bottom:1px solid #dfe6e4}header div,main{max-width:1080px;margin:auto;padding:16px 5%}header div,.brand,.item,nav,.hero div{display:flex;align-items:center;gap:12px}header div,.item{justify-content:space-between}.brand{font:bold 23px Arial;letter-spacing:-.7px}.brand i{background:#087461;color:white;border-radius:11px;width:36px;text-align:center;line-height:36px;font-style:normal}header a:last-child,.back,.tag{font-weight:bold;font-size:15px;color:#086958}
+main{padding-top:28px;padding-bottom:72px}.hero{background:radial-gradient(circle at 0% 100%,#16695b,transparent 58%),#0e3339;border-radius:24px;padding:clamp(22px,5vw,46px);color:white}.hero p{color:#d8f4eb;max-width:600px;margin:12px 0 23px}.hero .tag{color:#90e6ca}.hero div{flex-wrap:wrap}.hero a{padding:9px 18px;font-weight:bold;border:1px solid #87bcb0;border-radius:12px}.hero a:first-child{background:#b4f1d3;color:#12383a;border-color:transparent}h1{font-size:clamp(28px,4vw,40px);line-height:1.45;letter-spacing:-.4px;margin:6px 0}h2{font-size:20px;line-height:1.55;margin:22px 0 12px}small{font:600 13px monospace;color:#087461;background:#e4f6ee;padding:6px;border-radius:8px;margin-inline-end:10px}
+input{display:block;width:100%;font:inherit;border:1px solid #cddcd7;border-radius:14px;padding:12px 16px;color:inherit}body{overflow-wrap:anywhere}.item code{flex-shrink:0}form{margin:20px auto 12px;max-width:750px}nav{gap:7px;flex-wrap:wrap;margin:15px 0}nav a{font-size:15px;border:1px solid #d7e3df;background:white;padding:5px 12px;border-radius:20px}.grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px;align-items:start}section,article,#results{background:white;border:1px solid #dee7e3;border-radius:18px;padding:4px 22px 12px;scroll-margin:20px}section:target{border-color:#087461}section h2{margin-top:15px}.item{padding:11px 0;border-top:1px solid #e8efeb;font-size:16px}.item span{color:#087461}.item:hover,nav a:hover,.back:hover{color:#04715f;text-decoration:underline}
+article{display:none;max-width:750px;margin:auto;padding:clamp(18px,4vw,42px);scroll-margin:18px}article:target{display:block}article:target~#home{display:none}.back{display:inline-block;margin-bottom:24px}p{color:#435b60;margin:10px 0 20px}.path{font-weight:bold;color:#095a4b;background:#e6f6ef;border-radius:12px;padding:10px 16px}ol{list-style:none;padding:0;counter-reset:n}li{padding:12px 0;padding-inline-start:43px;position:relative;counter-increment:n}li:before{content:counter(n);position:absolute;inset-inline-start:0;top:15px;background:#113f42;color:white;font:600 14px/28px Arial;width:28px;text-align:center;border-radius:10px}code{background:#edf1f7;color:#233f6c;border-radius:5px;padding:3px 6px;font:600 .94em/1.7 monospace;white-space:pre-wrap;overflow-wrap:anywhere;unicode-bidi:isolate}aside,.note{padding:14px 18px;border-radius:10px;background:#fff2df;color:#813909;margin-bottom:16px;border-inline-start:4px solid #da822e}.note{background:#f4f7fa;color:#345268;border-color:#7596b1;font-size:16px}#results{max-width:750px;margin:auto}footer{text-align:center;color:#506970;font-size:14px;margin-top:24px}[hidden]{display:none!important}@media(max-width:680px){.grid{grid-template-columns:1fr}main{padding:14px 12px 40px}.hero a{font-size:15px;padding:8px 12px}section{padding:5px 16px}nav a{font-size:14px}body{font-size:16px}.item{flex-wrap:wrap;gap:5px}input{font-size:16px}}
+
+:lang(ar){letter-spacing:normal}
+article p a{color:#087461;text-decoration:underline}
+article,section,.item{min-width:0}
+article .item{justify-content:flex-start}
+article .item span{margin-inline-start:auto}
+</style>
+<header><div><a class="brand" dir="ltr" href="#home"><i>B</i>Bunny</a><a href="#commands">{{commands}} {{arrow}}</a></div></header>
+<main>
+<form hidden role="search"><input type="search" aria-label="{{search}}" placeholder="{{search}}" autocomplete="off"></form>
+<div id="results" aria-live="polite" hidden></div>
+{{articles}}
+<div id="home">
+<div class="hero"><span class="tag">{{title}} &nbsp; / &nbsp; 1.0</span>
+<h1>{{headline}}</h1><p>{{description}}</p>
+<div><a href="#intro">{{intro}} {{arrow}}</a><a href="#demo">{{demo}}</a></div></div>
+<h2>{{features}}</h2><nav>{{nav}}</nav>
+<div class="grid">{{sections}}</div></div>
+<footer><a href="#home">Bunny &nbsp; · &nbsp; {{features}} &nbsp; ↑</a></footer>
+</main>
+<script>
+const $=s=>document.querySelector(s), form=$('form'), field=$('input'), results=$('#results'), home=$('#home'), articles=[...document.querySelectorAll('article')];
+form.hidden=false;
+const norm=s=>s.toLowerCase().replace(/[ً-ْـ]/g,'').replace(/[أإآ]/g,'ا').replace(/ة/g,'ه').trim();
+const data=articles.map(a=>[a,norm([...a.querySelectorAll('h1,h2,p,ol,.path,aside,.tag,.item')].map(e=>e.innerText||e.textContent).join(' '))]);
+function search(){
+ const query=norm(field.value), words=query.split(/\s+/);
+ const matches=data.filter(([a,t])=>words.every(w=>t.includes(w))).sort(([a],[b])=>Number(norm(b.querySelector('h1').textContent).includes(query))-Number(norm(a.querySelector('h1').textContent).includes(query)));
+ results.innerHTML='<h2>'+(matches.length?'{{results}} · '+matches.length:'{{empty}}')+'</h2>'+matches.map(([a])=>$('#home a.item[href="#'+a.id+'"]').outerHTML).join('');
+ results.hidden=!query;home.hidden=!!query;articles.forEach(a=>a.hidden=!!query)
+}
+function route(){
+ field.value='';search();const el=document.getElementById(location.hash.slice(1));
+ document.title=(el?.querySelector('h1,h2')?.textContent||'{{title}}')+' • Bunny';
+ if(el?.tagName==='SECTION')el.scrollIntoView();else window.scrollTo(0,0)
+}
+field.oninput=search;form.onsubmit=e=>{e.preventDefault();results.querySelector('a')?.click()};
+window.onhashchange=route;document.addEventListener('click',e=>{const a=e.target.closest('a');if(a&&a.hash===location.hash){e.preventDefault();route()}});route()
+</script>
+</html>

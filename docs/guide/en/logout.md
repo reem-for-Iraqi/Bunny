@@ -6,7 +6,7 @@ Choose whether to keep your account linked.
 
 **Bot dashboard**
 
-1. To stop tasks only, tap Stop all tasks (إيقاف جميع العمليات) when available.
+1. To stop your tasks only, tap Stop all tasks when available. Owners see Stop my tasks.
 2. To stop tasks and disconnect while keeping the session, tap Stop bot (إيقاف البوت). Tap Start bot (تشغيل البوت) to reconnect.
 3. To end the session, tap End session (إنهاء جلسة). Bunny checks that access has ended before deleting the saved session.
 4. If the check fails, review Devices in Telegram settings and tap Check sign-out again (إعادة التحقق من تسجيل الخروج).

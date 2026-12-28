@@ -10,6 +10,8 @@ Repeat text without creating a list.
 2. Send `repeat Meeting reminder` with your own text after the command.
 3. Send `stop` in the same chat when finished.
 
+If you use the command as a reply and the original message disappears after Bunny identifies its sender, it looks for their latest message in the same chat. If none exists, it uses a mention. If the original sender cannot be identified, the command does not start.
+
 > Repetition continues until stopped. Use it only with the recipients’ agreement.
 
 ## Related guides
