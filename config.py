@@ -17,7 +17,8 @@ load_env()
 API_ID = int(os.getenv("API_ID", 0))
 API_HASH = os.getenv("API_HASH", "")
 BOT_TOKEN = os.getenv("BOT_TOKEN", "")
-OWNER_ID = int(os.getenv("OWNER_ID", 0))
+from utils.setup_env import numeric_id
+OWNER_ID = numeric_id(os.environ["OWNER_ID"]) if os.getenv("OWNER_ID") else 0
 ADMIN_USERNAME_TO_CONNECT = os.getenv("ADMIN_USERNAME_TO_CONNECT", "your_admin_username")
 DB_PATH = "database/account_manager.db"
 
@@ -27,5 +28,4 @@ DELETE_BATCH_DELAY = 2
 KEEP_ONLINE_INTERVAL_MINUTES = 2
 
 LOG_FILE = "logs/bot.log"
-LOG_RETENTION_DAYS = 14
 

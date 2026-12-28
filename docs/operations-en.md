@@ -55,7 +55,7 @@ Stop the old service. Keep a verified independent backup of the original databas
 | logs/ | /state/logs/ |
 | Existing BUNNY_KEY_FILE | /keys/session.key |
 
-Run prepare.py without --init-key and verify existing user records before starting. A missing database can produce an empty installation. Do not run two instances with the same sessions. Valid encrypted sessions retain their format. Processes in memory do not resume after a restart.
+Check that the original database exists before running prepare.py without --init-key. Verify existing user records before starting. If the database is missing, normal startup stops or enters owner-confirmed recovery when a backup password is configured. Running prepare.py explicitly can initialize an empty database. Do not run two instances with the same sessions. Valid encrypted sessions retain their format. Processes in memory do not resume after a restart.
 
 Once main is published, authenticate Docker to ghcr.io on the host with package read access. Remove the local BUNNY_IMAGE override. Pin a known commit tag in .env for reproducible upgrades or follow main. Back up before updating.
 
@@ -81,5 +81,7 @@ Routine reports are silent. Busy and task limit reminders are limited to one per
 ## [Advanced settings](guide/en/advanced.md)
 
 Set BACKUP_PASSWORD and keep it and a separate protected copy of the original BUNNY_KEY_FILE off the server. Restoration requires both and the original owner ID. Never send secrets in chat. Backups cover the application database and registered list media. Keep deployment settings, the session key and the channel index separately.
+
+Backups with missing or empty media are marked partial. Rotation protects the last complete backup. Restore lists complete backups first and requires confirmation. A partial restore skips unavailable media. The first upgrade merges duplicate mute records by account, chat and target, after taking an encrypted snapshot.
 
 The channel index lives in `database/recovery/channel.json`. For disaster recovery the database and SQLite sidecars must be absent. Keep the original key, owner ID and password. Skip fresh initialization. The service supervisor should restart Bunny after file recovery. Take an independent backup before restoring.

@@ -1,5 +1,7 @@
 from utils import localization as i18n
 import asyncio
+import sqlite3
+import logging
 from weakref import WeakValueDictionary
 from telethon import events, TelegramClient
 import config
@@ -57,12 +59,35 @@ class OrderedBot(TelegramClient):
 		await self.ordered(event.sender_id, super()._dispatch_update, update)
 
 
+async def membership(uid):
+	for delay in (0, .1, .3):
+		if delay:
+			await asyncio.sleep(delay)
+		try:
+			return await models.get_user(uid)
+		except (OSError, sqlite3.OperationalError):
+			if delay == .3:
+				raise
+
 async def check(event):
+	try:
+		await authorize(event)
+	except events.StopPropagation:
+		raise
+	except Exception as exc:
+		logging.warning('Access denied: %s', type(exc).__name__)
+		raise events.StopPropagation from None
+
+async def authorize(event):
 	from managers import recovery, permissions
 	if recovery.maintenance or not event.is_private or getattr(event, 'out', False):
 		raise events.StopPropagation
 	user_id = event.sender_id
-	user = await models.get_user(user_id)
+	try:
+		user = await membership(user_id)
+	except Exception:
+		await event.respond(i18n.text(user_id, 'start.access_retry'))
+		raise events.StopPropagation from None
 	if user and user['is_approved'] and not user['is_paused']:
 		feature = permissions.bot_feature(event)
 		if feature and not await permissions.require(user_id, feature):

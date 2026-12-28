@@ -2,7 +2,7 @@ set -eu
 export BUNNY_IMAGE="${1:-bunny:check}"
 project="bunnyci$$"
 compose() {
-	docker compose -p "$project" -f compose.yaml run --rm --no-deps -T bot "$@"
+	docker compose -p "$project" -f compose.yaml run --rm --no-deps -T -e OWNER_ID=1 bot "$@"
 }
 cleanup() {
 	docker compose -p "$project" -f compose.yaml down -v

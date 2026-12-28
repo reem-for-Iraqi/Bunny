@@ -1,3 +1,4 @@
+from utils.setup_env import numeric_id
 import logging
 from telethon import events, Button, types
 from utils import localization as i18n
@@ -45,7 +46,7 @@ async def add_member_process(event, client):
 	
 	try:
 		if text.lstrip('-').isdigit():
-			target_user = int(text)
+			target_user = numeric_id(text)
 		else:
 			target_user = text
 			

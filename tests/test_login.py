@@ -184,3 +184,13 @@ class Login(Case):
 	async def test_real_client_options(self):
 		with patch.multiple(config, API_ID=1, API_HASH='test'):
 			self.assertIsInstance(linking.make_client(), TelegramClient)
+
+	async def test_rejected_logout_order(self):
+		client = fake_client(account=999)
+		trace = []
+		client.log_out.side_effect = lambda: trace.append('logout') or False
+		client.disconnect.side_effect = lambda: trace.append('disconnect')
+		await self.run_flow(client, phone, code)
+		self.assertEqual(trace[:2], ['logout', 'disconnect'])
+		self.shown('start.unconfirmed')
+		await self.assert_not_linked()

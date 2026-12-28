@@ -24,3 +24,6 @@
 **/*.pem
 **/backups/
 **/__pycache__/
+
+database/recovery/
+**/*.bunny

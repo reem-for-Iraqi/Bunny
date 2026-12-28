@@ -4,6 +4,7 @@ from utils import localization as i18n
 from utils.ui import send_or_edit, set_state, get_state, get_data, get_back_button
 from database import db, models
 import asyncio
+import unicodedata
 import config
 import uuid
 from functools import wraps
@@ -34,6 +35,12 @@ async def create_list_start(event, client):
 		buttons=[get_back_button(i18n.text(user_id, 'lists.cancel'), back_action)]
 	)
 
+def list_name(text):
+	name = text.strip()
+	if 1 <= len(name) <= 50 and any(unicodedata.category(c)[0] in 'LNPS' for c in name):
+		return name
+	return None
+
 def lines(text):
 	return [{"type": "text", "content": line.strip()} for line in text.splitlines() if line.strip()]
 
@@ -51,7 +58,7 @@ async def download(event, data):
 		saved = await event.client.download_media(message, file=str(path))
 		if not saved or not path.is_file() or not path.stat().st_size:
 			raise ValueError
-		item = {"type": "media", "file_path": str(path)}
+		item = {"type": "media", "file_path": path.as_posix()}
 		if message.sticker:
 			item.update(type='sticker', alt=getattr(message.file, 'emoji', '') or '')
 		else:
@@ -78,7 +85,11 @@ async def create_list_process(event, client):
 	back_action = b'lists_ready' if is_ready else b'lists_custom'
 	
 	if state == 'list_ask_name':
-		data['name'] = text.strip()
+		name = list_name(text)
+		if not name:
+			buttons = [get_back_button(i18n.text(user_id, 'lists.cancel'), back_action)]
+			return await send_or_edit(event, client, i18n.text(user_id, 'lists.invalid_name'), buttons)
+		data['name'] = name
 		data['items'] = []
 		set_state(user_id, 'list_ask_content', data)
 		buttons = [

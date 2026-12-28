@@ -92,9 +92,9 @@ async def update_commands(**kwargs):
 	await db.execute(f"UPDATE commands SET {set_clause}", tuple(values))
 
 async def add_muted_user(db_user_id, chat_id, chat_name, target_user_id, target_user_name):
-	row = await db.cached("SELECT id FROM muted_users WHERE db_user_id = ? AND chat_id = ? AND target_user_id = ?", (db_user_id, chat_id, target_user_id))
-	if not row:
-		await db.execute("INSERT INTO muted_users (db_user_id, chat_id, chat_name, target_user_id, target_user_name) VALUES (?, ?, ?, ?, ?)", (db_user_id, chat_id, chat_name, target_user_id, target_user_name))
+	await db.execute("""INSERT INTO muted_users (db_user_id, chat_id, chat_name, target_user_id, target_user_name)
+		VALUES (?, ?, ?, ?, ?) ON CONFLICT(db_user_id, chat_id, target_user_id) DO NOTHING""",
+		(db_user_id, chat_id, chat_name, target_user_id, target_user_name))
 
 async def get_muted_users(db_user_id):
 	return await db.fetchall("SELECT * FROM muted_users WHERE db_user_id = ?", (db_user_id,))

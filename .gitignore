@@ -30,3 +30,6 @@ build/
 .DS_Store
 
 database/.setup-pending
+
+database/recovery/
+*.bunny

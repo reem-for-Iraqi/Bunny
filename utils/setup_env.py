@@ -31,7 +31,19 @@ def contact_username(value):
     return ''
 
 
+def numeric_id(value, *, signed=False):
+    number = int(value)
+    if not number or not (-(1 << 63) if signed else 1) <= number < 1 << 63:
+        raise ValueError('Invalid ID / الآيدي اللي أدخلته غير صحيح، تأكد منه وحاول مرة ثانية.')
+    return number
+
+
 def valid(key, value, pattern):
+    if key == 'OWNER_ID':
+        try:
+            numeric_id(value)
+        except ValueError:
+            return False
     if key == 'ADMIN_USERNAME_TO_CONNECT':
         return bool(contact_username(value))
     return bool(re.fullmatch(pattern, value)) and (key != 'API_ID' or int(value) <= 2147483647)

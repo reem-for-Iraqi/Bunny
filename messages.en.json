@@ -1,5 +1,6 @@
 {
 	"start": {
+		"access_retry": "Could not check membership. Please try again shortly.",
 		"no_membership": "You need a membership to use Bunny. Contact the owner to request access.",
 		"contact_owner_btn": "Request membership",
 		"owner_dashboard": "Bunny · Owner dashboard\nChoose an option below.",
@@ -64,6 +65,7 @@
 		"english": "English"
 	},
 	"lists": {
+		"invalid_name": "Enter a list name between 1 and 50 characters.",
 		"title": "Manage lists",
 		"title_active": "Manage lists (active list: {list_name})",
 		"choose_ready": "Ready-made lists",
@@ -86,6 +88,7 @@
 		"removed": "The owner deleted the list “{name}”."
 	},
 	"owner": {
+		"partial_backup": "Some media is missing or empty. Available data was saved. Any last complete backup is protected.",
 		"ask_member": "Send a username or numeric user ID.",
 		"member_added": "Member added. They can now use the bot.",
 		"add_member_btn": "Add member",
@@ -219,6 +222,9 @@
 		"limit": "Stop one of your active tasks first."
 	},
 	"advanced": {
+		"unavailable": "Unavailable",
+		"closing": "Restarting. Please try again shortly.",
+		"partial": "Partial",
 		"permissions": "Manage permissions",
 		"title": "Advanced settings",
 		"mine": "Stop my tasks",

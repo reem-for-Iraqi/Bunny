@@ -16,7 +16,7 @@ class Filter(logging.Filter):
 
 	def filter(self, record):
 		now = time.monotonic()
-		key = record.name, record.lineno, record.levelno
+		key = record.name, record.pathname, record.lineno, record.levelno, hash(str(record.msg)), record.exc_info and record.exc_info[0]
 		if self.times.get(key, 0) > now:
 			return False
 		self.times[key] = now+30

@@ -9,10 +9,19 @@ from pathlib import Path
 from database import archive, media, migration, snapshots
 import config
 
+def prepare_target(target, staged, rollback):
+	if not target.exists():
+		return
+	if target.is_file() and target.stat().st_size == 0:
+		# Only an empty placeholder can be replaced. Restore it on rollback.
+		target.unlink()
+		rollback.callback(target.touch, exist_ok=True)
+	elif archive.digest(target) != archive.digest(staged):
+		raise ValueError('Media conflict')
+
 def install_files(stage, files, rollback):
 	for name, target in files.items():
-		if target.exists() and archive.digest(target) != archive.digest(stage / name):
-			raise ValueError('Media conflict')
+		prepare_target(target, stage / name, rollback)
 	for name, target in files.items():
 		if target.exists():
 			continue
@@ -79,7 +88,10 @@ def apply(path, digest, recovery=False):
 			migration.check(current)
 			snapshots.save(snapshots.folder(), snapshots.serialize(current), time.time_ns())
 			preserve_access(source, current)
-			files = archive.validate(source)
+			migration.ensure_mutes(source)
+			source.commit()
+			current_files = archive.validate(source)
+			files = {n:p for n,p in files.items() if n in current_files}
 			install_files(stage, files, rollback)
 			source.backup(current)
 			rollback.pop_all()

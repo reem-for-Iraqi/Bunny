@@ -67,22 +67,36 @@ def backup(conn):
 		with trial:
 			trial.execute("BEGIN")
 			upgrade(trial)
+			ensure_mutes(trial)
 
 def ensure_permissions(conn):
 	# Optional table so backups created before permissions remain readable.
 	conn.execute('CREATE TABLE IF NOT EXISTS restricted_features (feature TEXT PRIMARY KEY NOT NULL)')
+
+def ensure_mutes(conn):
+	conn.execute('''DELETE FROM muted_users WHERE id NOT IN
+		(SELECT MIN(id) FROM muted_users GROUP BY db_user_id, chat_id, target_user_id)''')
+	conn.execute('CREATE UNIQUE INDEX IF NOT EXISTS unique_mute ON muted_users(db_user_id,chat_id,target_user_id)')
+
+def migrate_tables(conn):
+	update = needs_update(conn)
+	existing = conn.execute("SELECT 1 FROM sqlite_master WHERE type='table'").fetchone()
+	indexed = conn.execute("SELECT 1 FROM sqlite_master WHERE type='index' AND name='unique_mute'").fetchone()
+	if existing and (update or not indexed):
+		backup(conn)
+	if update:
+		upgrade(conn)
+	else:
+		check(conn)
+	if update or not indexed:
+		ensure_mutes(conn)
 
 def initialize(conn):
 	vault.cipher()
 	if columns(conn,'sessions'):
 		check(conn)
 	snapshots.protect_old()
-	if needs_update(conn):
-		if conn.execute("SELECT 1 FROM sqlite_master WHERE type='table'").fetchone():
-			backup(conn)
-		upgrade(conn)
-	else:
-		check(conn)
+	migrate_tables(conn)
 	ensure_permissions(conn)
 	if not conn.execute("SELECT 1 FROM commands").fetchone():
 		conn.execute("INSERT INTO commands DEFAULT VALUES")

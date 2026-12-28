@@ -1,3 +1,4 @@
+from utils.setup_env import numeric_id
 from telethon import events, Button
 from utils import localization as i18n
 from utils.ui import send_or_edit, set_state, get_state, get_back_button
@@ -85,7 +86,7 @@ async def add_monitor_process(event, client):
 	
 	try:
 		if text.isdigit() or (text.startswith('-') and text[1:].isdigit()):
-			target_id = int(text)
+			target_id = numeric_id(text, signed=True)
 		else:
 			target_id = text
 			

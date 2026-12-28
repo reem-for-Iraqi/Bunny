@@ -28,7 +28,7 @@ async def show(event, bot, text, rows=None, back='menu'):
 	await ui.send_or_edit(event, bot, text, buttons)
 
 def stamp(item):
-	return datetime.fromtimestamp(item['stamp'],timezone.utc).strftime('%Y-%m-%d %H:%M UTC')
+	return (label('partial') + ' ' if item.get('partial') else '') + datetime.fromtimestamp(item['stamp'],timezone.utc).strftime('%Y-%m-%d %H:%M UTC')
 
 async def panel(event, bot):
 	ui.set_state(config.OWNER_ID,None)
@@ -53,9 +53,12 @@ async def background(bot):
 		await ui.send_notification(config.OWNER_ID,label('failure'),urgent=True)
 
 def launch(bot):
+	if getattr(bot, "closing", False) is True:
+		return False
 	task = asyncio.create_task(background(bot))
 	jobs.add(task)
 	task.add_done_callback(jobs.discard)
+	return True
 
 async def preview(event, bot, item=None, message=None):
 	members, files, token = await recovery.preview(bot,item,message)
@@ -152,7 +155,8 @@ async def save_panel(event, bot, action):
 			return await show(event,bot,label('busy'))
 		if not backups.state():
 			return await route(event,bot,'bind')
-		launch(bot)
+		if not launch(bot):
+			return await show(event,bot,label("closing"))
 		return await show(event,bot,label('saving'),back='data')
 
 async def restore_panel(event, bot, action):
@@ -162,7 +166,7 @@ async def restore_panel(event, bot, action):
 			entries = backups.state().get('entries',[])
 		except (OSError,ValueError,AttributeError):
 			entries = []
-		rows = [[Button.inline(stamp(item), f"advanced_pick_{item['id']}".encode())] for item in reversed(entries)]
+		rows = [[Button.inline(stamp(item), f"advanced_pick_{item['id']}".encode())] for item in sorted(reversed(entries), key=lambda e: bool(e.get('partial')))]
 		return await show(event,bot,label('choose'),rows+[button('upload')])
 	if action.startswith('pick_'):
 		item = next(x for x in backups.state()['entries'] if str(x['id']) == action[5:])

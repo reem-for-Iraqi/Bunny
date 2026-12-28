@@ -1,6 +1,6 @@
 import asyncio
 import logging
-import os
+import psutil
 import time
 from pathlib import Path
 from collections import deque
@@ -16,27 +16,33 @@ samples = deque(maxlen=2016)
 integrity = None
 disk = 0
 
+def memory_mb():
+	try:
+		return round(psutil.Process().memory_info().rss / 1048576, 1)
+	except (OSError, psutil.Error):
+		return None
+
 def measure():
 	global previous
 	now = time.monotonic()
 	cpu = time.process_time()
 	percent = (cpu-previous[1])*100/max(0.001,now-previous[0])
 	previous = now, cpu
-	try:
-		rss = int(Path('/proc/self/statm').read_text().split()[1])*os.sysconf('SC_PAGE_SIZE')/1048576
-	except (OSError, ValueError, IndexError):
-		rss = 0
-	return round(now-started), round(percent, 1), round(rss, 1), len(sessions.clients), len(process_manager.kinds), len(asyncio.all_tasks())
+	return round(now-started), round(percent, 1), memory_mb(), len(sessions.clients), len(process_manager.kinds), len(asyncio.all_tasks())
 
 def report(uid):
-	elapsed, cpu, memory, users, tasks, total = samples[-1] if samples else measure()
+	sample = measure()
+	samples.append(sample)
+	elapsed, cpu, memory, users, tasks, total = sample
+	missing = i18n.text(uid, 'advanced.unavailable')
+	peak = max((s[2] for s in samples if s[2] is not None), default=missing)
 	try:
 		entries = backups.state().get('entries', [])
 		age = int((time.time()-entries[-1]['stamp'])/60) if entries else '-'
 	except (OSError, ValueError, KeyError):
 		age = '?'
 	return i18n.text(uid, 'advanced.report', uptime=int((time.monotonic()-started)/60), cpu=cpu,
-		memory=memory, peak=max((s[2] for s in samples),default=memory), users=len(sessions.clients),
+		memory=missing if memory is None else memory, peak=peak, users=len(sessions.clients),
 		tasks=len(process_manager.kinds), total=total, disk=disk, age=age,
 		status={None:'-',True:'OK',False:'ERROR'}[integrity])
 
@@ -76,7 +82,6 @@ async def monitor():
 	while True:
 		try:
 			await sessions.retry_stalled()
-			samples.append(measure())
 			if tick % 3 == 0:
 				cleanup()
 			if tick % 288 == 0:

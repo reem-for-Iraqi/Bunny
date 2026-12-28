@@ -32,11 +32,19 @@ from handlers.user.block_transfer import register_block_transfer_handlers
 from handlers.user.report.handlers import register_report_handlers
 from handlers.user.monitor import register_monitor_handlers
 
+def recovery_mode():
+	path = Path(config.DB_PATH)
+	if path.exists():
+		if not path.is_file() or not path.stat().st_size:
+			raise SystemExit('Empty database. Check storage before starting.')
+		return False
+	if os.getenv('BACKUP_PASSWORD'):
+		return True
+	raise SystemExit('Missing database. Restore the original database or explicitly initialize a new one with prepare.py.')
+
 async def main():
 	os.umask(0o077)
-	if Path(config.DB_PATH).exists() and not Path(config.DB_PATH).stat().st_size:
-		raise SystemExit('Empty database. Check storage before starting.')
-	recovery.rescue = not Path(config.DB_PATH).exists() and bool(os.getenv('BACKUP_PASSWORD'))
+	recovery.rescue = recovery_mode()
 	if recovery.rescue:
 		setup_logging()
 		from database import vault
@@ -87,16 +95,37 @@ async def serve(bot):
 
 async def shutdown(bot, jobs, *, grace=15, budget=35):
 	bot.closing = True
+	clock = asyncio.get_running_loop().time
+	started = clock()
 	try:
-		async with asyncio.timeout(budget):
-			await drain(bot, jobs, grace)
-	except TimeoutError:
-		logging.error('Shutdown deadline exceeded')
+		late = await drain(bot, jobs, min(grace, budget * .2), started + budget * .3)
+		await phase('sessions', cleanup_sessions(), started + budget * .7)
+		await phase('disconnect', bot.disconnect(), started + budget * .8)
+		# A cancelled archive worker may still be completing a protected disk write.
+		if late:
+			_, unfinished = await asyncio.wait(late, timeout=max(0, started + budget * .9 - clock()))
+			for task in unfinished:
+				task.cancel()
+			await asyncio.gather(*late, return_exceptions=True)
+		recovery.discard()
 	finally:
 		session_manager.bot_client = None
 		client_events.bot_id = None
+		await phase('database', db.close_pool(), started + budget)
 
-async def drain(bot, jobs, grace):
+async def phase(name, work, deadline):
+	try:
+		async with asyncio.timeout_at(deadline):
+			await work
+	except Exception as exc:
+		logging.error('Shutdown %s: %s', name, type(exc).__name__)
+
+async def cleanup_sessions():
+	await asyncio.gather(linking.close(), list_notices.close(),
+		*(session_manager.stop_session(uid) for uid in session_manager.tracked_users()),
+		return_exceptions=True)
+
+async def drain(bot, jobs, grace, deadline):
 	for task in jobs:
 		task.cancel()
 	pending = set(advanced.jobs) | set(bot.active.values())
@@ -104,17 +133,14 @@ async def drain(bot, jobs, grace):
 		_, remaining = await asyncio.wait(pending, timeout=grace)
 		for task in remaining:
 			task.cancel()
-	try:
-		await asyncio.gather(*jobs, *pending, return_exceptions=True)
-		await asyncio.gather(*(session_manager.stop_session(uid) for uid in session_manager.tracked_users()))
-		await linking.close()
-		await list_notices.close()
-		recovery.discard()
-	finally:
-		try:
-			await bot.disconnect()
-		finally:
-			await db.close_pool()
+	all_jobs = set(jobs) | pending
+	if not all_jobs:
+		return set()
+	done, late = await asyncio.wait(all_jobs, timeout=max(0, deadline - asyncio.get_running_loop().time()))
+	await asyncio.gather(*done, return_exceptions=True)
+	if late:
+		logging.warning('Shutdown waiting for %d protected jobs', len(late))
+	return late
 
 def register(bot):
 	register_start_handler(bot)

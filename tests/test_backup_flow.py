@@ -138,3 +138,26 @@ class BackupFlow(Case):
 		with patch.object(backups, 'get_file', download), patch.object(backups.asyncio,'sleep',AsyncMock()):
 			await backups.save(self.bot, True)
 		self.assertEqual([r['id'] for r in backups.state()['entries']], [1,2])
+
+	async def test_partial_retention(self):
+		await backups.bind(self.bot,self.event)
+		path = Path('data/media/2/example')
+		path.parent.mkdir(parents=True)
+		path.write_bytes(b'valid')
+		await models.add_list(2,'list',[dict(type='media',file_path=str(path).replace('/',chr(92)))])
+		await backups.save(self.bot)
+		path.write_bytes(b'')
+		with patch.object(backups, 'critical') as alert:
+			for _ in range(4):
+				await backups.save(self.bot)
+				path.unlink(missing_ok=True)
+			alert.assert_awaited_once()
+		self.assertEqual(list(self.bot.posts),[1,3,4,5])
+		items = backups.state()['entries']
+		self.assertFalse(items[0]['partial'])
+		self.assertTrue(items[-1]['partial'])
+		self.assertEqual((await recovery.preview(self.bot,items[-1]))[1],0)
+		path.touch()
+		_,_,token = await recovery.preview(self.bot,items[0])
+		await recovery.confirm(token)
+		self.assertEqual(path.read_bytes(),b'valid')

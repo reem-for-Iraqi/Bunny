@@ -2,20 +2,15 @@ import json
 from database import models
 from managers import permissions
 from managers import process_manager
+from handlers.user import reply_target
 from handlers.user.sending_task import start_sending_task
 
 async def process_start_command(event, db_user_id, clean_text, text, start_kw, prefix_sym, suffix_sym, settings):
 	if clean_text == start_kw or clean_text.startswith(f"{start_kw}{prefix_sym}") or clean_text.startswith(f"{start_kw}{suffix_sym}"):
 		reply_to = event.message.reply_to_msg_id
-		target_user_id = None
-		if reply_to:
-			try:
-				replied_msg = await event.get_reply_message()
-				if replied_msg:
-					target_user_id = replied_msg.sender_id
-			except Exception:
-				pass
-				
+		target_user_id = await reply_target.sender(event) if reply_to else None
+		if reply_to and not target_user_id:
+			return True
 		try:
 			await event.delete()
 		except Exception: pass

@@ -137,9 +137,13 @@ def create(dest):
 		with ZipFile(writer, 'w', compression=ZIP_DEFLATED, compresslevel=1) as archive:
 			archive.writestr('database.sqlite', data)
 			for name, path in files.items():
-				archive.write(path, name)
+				try:
+					archive.write(path, name)
+				except FileNotFoundError:
+					archive.writestr(name, b'')
 		writer.finish()
-	verify(dest)
+	_, present, _ = verify(dest)
+	return len(present) != len(files)
 
 def verify(path, stage=None):
 	with path.open('rb') as file, io.BufferedReader(Reader(file)) as stream, ZipFile(stream) as archive:
@@ -161,7 +165,7 @@ def verify(path, stage=None):
 				else:
 					while src.read(chunk):
 						pass
-		return data, files, members
+		return data, {n: p for n,p in files.items() if archive.getinfo(n).file_size}, members
 
 def digest(path):
 	with path.open('rb') as file:
