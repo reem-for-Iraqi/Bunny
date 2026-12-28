@@ -2,7 +2,6 @@
 !requirements.lock
 !config.py
 !main.py
-!login.py
 !prepare.py
 !messages.json
 !messages.en.json

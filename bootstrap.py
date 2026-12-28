@@ -56,8 +56,7 @@ def launch(check=False):
     from utils.setup_env import configure
     fresh = configure(automatic=True)
     import main
-    print('Bunny | Local account linking only / ربط الحسابات محلي فقط', flush=True)
-    main.run(fresh, local_only=True)
+    main.run(fresh)
     return 0
 
 

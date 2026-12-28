@@ -3,7 +3,7 @@ import os
 from pathlib import Path
 import tempfile
 import unittest
-from unittest.mock import patch, Mock
+from unittest.mock import patch
 
 import bootstrap
 
@@ -19,16 +19,6 @@ class Launcher(unittest.TestCase):
             self.assertTrue(bootstrap.needs_install())
         with patch.object(bootstrap.metadata, 'version', side_effect=bootstrap.metadata.PackageNotFoundError):
             self.assertTrue(bootstrap.needs_install())
-
-    def test_launcher_registers_no_message_input(self):
-        from handlers.user import auth
-        from telethon import events
-        bot = Mock()
-        auth.register_auth_handlers(bot, local_only=True)
-        calls = bot.add_event_handler.call_args_list
-        self.assertEqual(len(calls), 2)
-        self.assertIs(calls[0].args[0], auth.local_notice)
-        self.assertTrue(all(isinstance(call.args[1], events.CallbackQuery) for call in calls))
 
     def test_local_files(self):
         from database import snapshots
