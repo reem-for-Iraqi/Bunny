@@ -188,7 +188,7 @@ class LocalService(Case):
 		self.enterContext(patch.object(main, 'serve', AsyncMock()))
 		with (
 			patch.object(config, 'DB_PATH', str(self.root / 'absent.db')),
-			patch.dict(os.environ, BACKUP_PASSWORD='local'),
+			patch.dict(os.environ, BACKUP_PASSWORD=os.urandom(20).hex()),
 		):
 			await main.main()
 			self.assertTrue(recovery.rescue)
