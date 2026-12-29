@@ -6,7 +6,6 @@ from telethon.tl.functions.messages import ReportRequest
 from managers import session_manager
 from utils import localization as i18n
 from utils.ui import get_back_button
-from handlers.user.report import clean
 import config
 
 
@@ -29,7 +28,7 @@ async def edit(bot_client, user_id, message_id, text, buttons):
 	try:
 		await bot_client.edit_message(user_id, message_id, text, buttons=buttons, parse_mode=None)
 	except Exception as e:
-		logging.warning('Report screen edit failed for %s: %s', user_id, type(e).__name__)
+		logging.warning('Report screen edit failed: %s', type(e).__name__)
 
 
 async def report_once(user_client, peer, ids, path, final, comment):
@@ -77,14 +76,14 @@ async def run_report_task(bot_client, user_id, data, message_id):
 	except asyncio.CancelledError:
 		await edit(bot_client, user_id, message_id, i18n.text(user_id, 'report.cancelled'), buttons)
 	except errors.FloodWaitError as e:
-		logging.warning('Report task flood wait: %s seconds', e.seconds)
+		logging.warning('Report task failed: %s: %s seconds', type(e).__name__, e.seconds)
 		reason = i18n.text(user_id, 'report.wait', seconds=e.seconds)
 		await edit(bot_client, user_id, message_id, summary(user_id, 'report.stopped', progress, error=reason), buttons)
 	except errors.RPCError as e:
-		logging.warning('Report task rejected: %s: %s', type(e).__name__, clean(e))
+		logging.warning('Report task failed: %s', type(e).__name__)
 		reason = i18n.text(user_id, 'report.rejected')
 		await edit(bot_client, user_id, message_id, summary(user_id, 'report.stopped', progress, error=reason), buttons)
 	except Exception as e:
-		logging.error('Report task failed: %s: %s', type(e).__name__, clean(e))
+		logging.error('Report task failed: %s', type(e).__name__)
 		reason = i18n.text(user_id, 'report.unknown')
 		await edit(bot_client, user_id, message_id, summary(user_id, 'report.stopped', progress, error=reason), buttons)

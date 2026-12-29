@@ -5,7 +5,7 @@ import logging
 from telethon import Button, types, errors, events, utils
 from telethon.tl.functions.messages import ReportRequest
 from managers import session_manager, process_manager
-from handlers.user.report import REPORT_COMMENT, REPORT_LINKS, REPORT_REASON, clean
+from handlers.user.report import REPORT_COMMENT, REPORT_LINKS, REPORT_REASON
 from utils.ui import send_or_edit, set_state, get_state, get_data, get_back_button
 import config
 
@@ -145,13 +145,13 @@ async def submit_report(event, client, user_client, data, option=b'', text=''):
 	try:
 		return await user_client(ReportRequest(data['peer'], [data['ids'][0]], option, text))
 	except errors.FloodWaitError as e:
-		logging.warning('Report submit flood wait: %s seconds', e.seconds)
+		logging.warning('Report submit failed: %s: %s seconds', type(e).__name__, e.seconds)
 		reason = i18n.text(user_id, 'report.wait', seconds=e.seconds)
 	except errors.RPCError as e:
-		logging.warning('Report submit rejected: %s: %s', type(e).__name__, clean(e))
+		logging.warning('Report submit failed: %s', type(e).__name__)
 		reason = i18n.text(user_id, 'report.rejected')
 	except Exception as e:
-		logging.warning('Report submit failed: %s: %s', type(e).__name__, clean(e))
+		logging.warning('Report submit failed: %s', type(e).__name__)
 		reason = i18n.text(user_id, 'report.unknown')
 	set_state(user_id, None)
 	await screen(event, client, stopped_text(user_id, data['ids'], reason))
