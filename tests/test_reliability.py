@@ -193,4 +193,4 @@ class Reliability(Case):
 			event = Record(chat_id=3, sender_id=uid, id=mid, client=client)
 			client.get_messages.return_value = event
 			await interaction_reply.process_interaction_reply(event, 2)
-		client.send_message.assert_awaited_once_with(3,'first',reply_to=56)
+		client.send_message.assert_awaited_once_with(3,'first',reply_to=56,parse_mode=None)

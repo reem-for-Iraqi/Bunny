@@ -1,5 +1,5 @@
 from utils.setup_env import numeric_id
-from telethon import events, Button
+from telethon import events, Button, types
 from utils import localization as i18n
 from utils.ui import send_or_edit, set_state, get_state, get_back_button
 from database import models
@@ -91,6 +91,8 @@ async def add_monitor_process(event, client):
 			target_id = text
 			
 		entity = await client.get_entity(target_id)
+		if not isinstance(entity, types.User) or entity.deleted or entity.bot:
+			raise ValueError('Expected a person')
 		
 		target_actual_id = entity.id
 		target_name = getattr(entity, 'first_name', getattr(entity, 'title', str(target_actual_id)))

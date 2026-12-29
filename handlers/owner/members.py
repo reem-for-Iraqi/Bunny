@@ -1,8 +1,10 @@
 from utils.setup_env import numeric_id
 import logging
+import secrets
+import time
 from telethon import events, Button, types
 from utils import localization as i18n
-from utils.ui import send_or_edit, set_state, get_state, get_back_button, styled_button
+from utils.ui import send_or_edit, set_state, get_state, get_data, get_back_button, styled_button
 from database import models
 import config
 
@@ -97,10 +99,25 @@ async def purge_member(target):
 	process_manager.blocked.discard(target)
 	return True
 
+async def confirm_purge(event, client, target, token):
+	uid = event.sender_id
+	data = get_data(uid)
+	if (get_state(uid) != 'member_purge' or not token or token != data.get('token')
+			or target != data.get('target') or time.monotonic() >= data['expires']):
+		return await event.answer(i18n.text(uid, 'owner.purge_expired'))
+	set_state(uid, None)
+	async with client.gate(target):
+		removed = await purge_member(target)
+	if not removed:
+		return await send_or_edit(event, client, i18n.text(uid, 'owner.purge_pending'),
+			[get_back_button(i18n.text(uid, 'settings.return'), b'owner_members')])
+	await members_dashboard(event, client)
+
+
 async def member_manage(event, client):
 	if event.sender_id != config.OWNER_ID:
 		return
-	_, action, number = event.data.decode().split('_')
+	_, action, number, *tokens = event.data.decode().split('_')
 	target = int(number)
 	row = await models.get_user(target)
 	if not row or not row['is_approved'] or target == config.OWNER_ID:
@@ -108,6 +125,9 @@ async def member_manage(event, client):
 
 	from database import db
 	from managers import session_manager
+	if action == 'confirm':
+		return await confirm_purge(event, client, target, tokens[0] if tokens else None)
+	set_state(event.sender_id, None)
 	if action == 'show':
 		toggle = (i18n.text(event.sender_id, 'owner.resume'), 'resume') if row['is_paused'] else (i18n.text(event.sender_id, 'owner.pause'), 'pause')
 		buttons = [
@@ -118,18 +138,14 @@ async def member_manage(event, client):
 		]
 		return await send_or_edit(event, client, f"{row['username'] or ''} · {target}", buttons, parse_mode=None)
 	if action == 'purge':
-		buttons = [[styled_button(i18n.text(event.sender_id, 'owner.confirm'), f'member_confirm_{target}'.encode(), bg_danger=True)],
+		token = secrets.token_hex(12)
+		set_state(event.sender_id, 'member_purge', dict(target=target, token=token, expires=time.monotonic()+60))
+		buttons = [[styled_button(i18n.text(event.sender_id, 'owner.confirm'), f'member_confirm_{target}_{token}'.encode(), bg_danger=True)],
 			get_back_button(i18n.text(event.sender_id, 'settings.back'), f'member_show_{target}'.encode())]
 		return await send_or_edit(event, client, i18n.text(event.sender_id, 'owner.question', target=target), buttons)
 	if action == 'resume':
 		await db.execute("UPDATE users SET is_paused = 0 WHERE user_id = ?", (target,))
 		await session_manager.start_session(target)
-	elif action == 'confirm':
-		async with client.gate(target):
-			removed = await purge_member(target)
-		if not removed:
-			return await send_or_edit(event, client, i18n.text(event.sender_id, 'owner.purge_pending'),
-				[get_back_button(i18n.text(event.sender_id, 'settings.return'), b'owner_members')])
 	elif action in ('pause', 'remove'):
 		paused = int(action == 'pause')
 		await db.execute("UPDATE users SET is_paused = ?, is_approved = ? WHERE user_id = ?", (paused, paused, target))
@@ -139,6 +155,6 @@ async def member_manage(event, client):
 def register_owner_handlers(bot):
 	bot.add_event_handler(lambda e: members_dashboard(e, bot), events.CallbackQuery(data=b'owner_members'))
 	bot.add_event_handler(lambda e: add_member_start(e, bot), events.CallbackQuery(data=b'member_add'))
-	bot.add_event_handler(lambda e: member_manage(e, bot), events.CallbackQuery(pattern=b'member_(show|remove|pause|resume|purge|confirm)_[0-9]+$'))
+	bot.add_event_handler(lambda e: member_manage(e, bot), events.CallbackQuery(pattern=b'^member_(?:(?:show|remove|pause|resume|purge)_[0-9]+|confirm_[0-9]+(?:_[0-9a-f]{24})?)$'))
 	bot.add_event_handler(lambda e: add_member_process(e, bot), events.NewMessage(func=lambda e: get_state(e.sender_id) == 'member_add'))
 

@@ -3,7 +3,7 @@ import asyncio
 from types import SimpleNamespace as Record
 from unittest.mock import AsyncMock, Mock, patch
 
-from telethon import types
+from telethon import types, TelegramClient
 from database import models
 from handlers.user import kick_all, sending_task
 from handlers.user.delete import commands, engine
@@ -49,20 +49,40 @@ class LocalPreview(Case):
 		for left, right in [('', ''), ('[', ''), ('', ']'), ('[', ']')]:
 			client = AsyncMock()
 			await sending_task.send_item(client, 7, item, left, right)
-			client.send_message.assert_awaited_once_with(7, left + before['content'] + right, reply_to=None)
+			client.send_message.assert_awaited_once_with(7, left + before['content'] + right, reply_to=None, parse_mode=None)
 			self.assertEqual(item, before)
+
+	async def test_literal_links_and_mentions(self):
+		client = AsyncMock()
+		client.get_entity.return_value = Record(first_name='😀[x]')
+		parser = TelegramClient(None, 123, 'offline')
+		parser.get_input_entity = AsyncMock(return_value=types.InputPeerUser(12, 1))
+		literal = 'https://example.org/a__test__b **example**'
+		for uid in (None, 12):
+			await sending_task.send_item(client, 7, literal, mention_id=uid)
+			call = client.send_message.await_args
+			text, entities = await parser._parse_message_text(call.args[1], call.kwargs['parse_mode'])
+			self.assertEqual(text, ('😀[x] ' if uid else '') + literal)
+			self.assertEqual(len(entities), int(bool(uid)))
+			if uid:
+				self.assertIsInstance(entities[0], types.InputMessageEntityMentionName)
+				self.assertEqual(entities[0].length, 5)
 
 	async def test_f48_identity_and_revocation(self):
 		client = AsyncMock()
 		client.get_entity.return_value = Record(first_name='Fixture')
 		await sending_task.send_item(client, 7, 'preview', mention_id=12)
 		client.get_entity.assert_awaited_once_with(12)
-		client.send_message.assert_awaited_once_with(7, '[Fixture](tg://user?id=12) preview', reply_to=None)
+		call = client.send_message.await_args
+		self.assertEqual(call.args, (7, 'Fixture preview'))
+		text, entities = call.kwargs['parse_mode'](call.args[1])
+		self.assertEqual(text, 'Fixture preview')
+		self.assertEqual((entities[0].user_id, entities[0].length), (12, 7))
 		client.reset_mock()
 		await sending_task.send_item(client, 7, 'preview', mention_id=12, valid=lambda: False)
 		client.send_message.assert_not_awaited()
 		await sending_task.send_item(client, 7, 'preview')
-		client.send_message.assert_awaited_once_with(7, 'preview', reply_to=None)
+		client.send_message.assert_awaited_once_with(7, 'preview', reply_to=None, parse_mode=None)
 
 	async def test_f47_stop_during_wait(self):
 		from handlers.user import repeat_cmd

@@ -96,7 +96,7 @@ class Services(Case):
 				await sending_task.start_sending_task(e, None, 2, settings, items, loop_forever=loop)
 				await asyncio.wait_for(process_manager.active_processes[2][6], 1)
 		e.client.send_file.assert_not_awaited()
-		e.client.send_message.assert_awaited_once_with(6, 'next', reply_to=None)
+		e.client.send_message.assert_awaited_once_with(6, 'next', reply_to=None, parse_mode=None)
 
 	async def test_unmute(self):
 		await models.add_list(2, 'reply', ['a', 'b'])

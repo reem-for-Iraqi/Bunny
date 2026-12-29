@@ -5,12 +5,12 @@ from contextlib import chdir
 from types import SimpleNamespace as Record
 from unittest.mock import AsyncMock, patch
 
-from telethon import events
+from telethon import events, types
 
 import config
 from database import db, models
 from handlers.owner import advanced
-from handlers.user import lists, settings
+from handlers.user import lists, settings, monitor
 from handlers.user.delete.progress import Progress
 from managers import access, backups, linking, recovery
 from tests.known_issues import OpenIssues as OpenIssues
@@ -86,6 +86,18 @@ class FieldReview(Case):
 		self.assertIn(i18n.text(2, 'lists.count', count=1), rows[0][0].text)
 		self.assertNotEqual(rows[0][0].text, rows[1][0].text)
 		self.assertEqual([row[0].type.data for row in rows], [b'list_manage_2', b'list_manage_1'])
+
+	async def test_monitor_rejects_channels_and_accepts_people(self):
+		action = event(uid=2)
+		action.message.text = '@sample'
+		ui.set_state(2, 'monitor_add')
+		self.bot.get_entity.return_value = types.Channel(123, 'News', types.ChatPhotoEmpty(), None, broadcast=True)
+		await monitor.add_monitor_process(action, self.bot)
+		self.assertFalse(await models.get_monitored_users(2))
+		self.assertEqual(ui.get_state(2), 'monitor_add')
+		self.bot.get_entity.return_value = types.User(42, first_name='Sample')
+		await monitor.add_monitor_process(action, self.bot)
+		self.assertTrue(await models.get_monitored_user(2, 42))
 
 	def test_saved_messages_label(self):
 		progress = Progress('Display Name', 2)
@@ -179,6 +191,29 @@ class BackupPanels(Case):
 			await advanced.route(self.action, self.bot, 'apply_' + recovery.pending['token'])
 		self.assertEqual([c.args[2] for c in self.bot.edit_message.await_args_list[-2:]],
 			[advanced.label('restoring'), advanced.label('restored')])
+
+	async def test_verified_backup_survives_retention_error(self):
+		await backups.bind(self.bot, self.action)
+		for _ in range(4):
+			await backups.save(self.bot)
+		ui.set_state(1, 'backup_progress')
+		with patch.object(self.bot, 'delete_messages', side_effect=TimeoutError), self.assertLogs(level='WARNING'):
+			await advanced.background(self.bot)
+		text = self.bot.edit_message.await_args.args[2]
+		self.assertIn(advanced.label('saved'), text)
+		self.assertIn(advanced.label('retention_warning'), text)
+		self.assertNotIn(advanced.label('failure'), text)
+		data = backups.state()
+		self.assertEqual(len(data['entries']), 5)
+		await backups.rotate(self.bot, self.bot.entity, data)
+		self.assertEqual([e['id'] for e in backups.state()['entries']], [2, 3, 4, 5])
+
+	async def test_restore_identifies_same_second_archives(self):
+		items = [dict(id=i, stamp=1234567890) for i in (1, 2)]
+		self.assertNotEqual(*map(advanced.stamp, items))
+		with patch.object(recovery, 'preview', return_value=(1, 0, 'preview')):
+			await advanced.preview(self.action, self.bot, item=items[1])
+		self.assertIn(advanced.stamp(items[1]), self.bot.edit_message.await_args.args[2])
 
 	async def test_navigation_during_backup(self):
 		ui.set_state(1, 'list_ask_name')

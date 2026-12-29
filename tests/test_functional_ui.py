@@ -218,13 +218,32 @@ class Membership(ScreenCase):
 
 	async def test_f14_cancel_purge(self):
 		await self.manage('purge')
-		self.assertIn(b'member_confirm_2', self.buttons())
-		self.assertEqual(set(self.buttons()), {b'member_confirm_2', b'member_show_2'})
+		old = next(key for key in self.buttons() if key.startswith(b'member_confirm_2_'))
+		self.assertEqual(set(self.buttons()), {old, b'member_show_2'})
 		await self.manage('show')
+		await members.member_manage(event(1, old), self.bot)
 		self.assertIn(b'owner_members', self.buttons())
 		await members.members_dashboard(event(1), self.bot)
 		self.assertTrue(await models.allowed(2))
 		await self.assert_preserved()
+
+	async def test_purge_requires_latest_unexpired_confirmation(self):
+		self.bot.gate = lambda target: asyncio.Lock()
+		async def request():
+			await self.manage('purge')
+			return next(key for key in self.buttons() if key.startswith(b'member_confirm_2_'))
+		first = await request()
+		current = await request()
+		with patch.object(members, 'purge_member', return_value=True) as purge:
+			for key in (b'member_confirm_2', first):
+				await members.member_manage(event(1, key), self.bot)
+			ui.get_data(1)['expires'] = 0
+			await members.member_manage(event(1, current), self.bot)
+			purge.assert_not_awaited()
+			valid = await request()
+			for _ in range(2):
+				await members.member_manage(event(1, valid), self.bot)
+			purge.assert_awaited_once_with(2)
 
 	async def test_f15_purge_only_member_data(self):
 		await models.add_list(1, 'public', ['b'], is_ready=True)
@@ -380,6 +399,16 @@ class Lists(ScreenCase):
 		await lists.delete_list(event(data=f'list_delete_{key}'.encode()), self.bot)
 		self.assertFalse(path.exists())
 		self.assertFalse(await models.get_lists(2))
+
+	async def test_active_list_and_details_show_id(self):
+		for value in ('first', 'second'):
+			key = await self.create(value)
+			await lists.select_list(event(data=f'list_select_{key}'.encode()), self.bot)
+			self.assertIn(f'#{key}', self.bot.edit_message.await_args.args[2])
+			await start.start_handler(event(), self.bot)
+			self.assertIn(f'#{key}', self.buttons()[b'user_lists'])
+			await lists.manage_list(event(data=f'list_manage_{key}'.encode()), self.bot)
+			self.assertIn(f'#{key}', self.bot.edit_message.await_args.args[2])
 
 	async def test_f31_same_name(self):
 		key = await self.create('first')

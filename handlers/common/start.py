@@ -3,6 +3,7 @@ from utils import localization as i18n, ui
 from utils.ui import send_or_edit, set_state, contact_button, styled_button
 from database import models
 from handlers.user.auth import pending
+from handlers.user.lists import list_label
 from managers import process_manager
 from managers import session_manager, linking
 import config
@@ -24,7 +25,7 @@ async def start_handler(event, client):
 	if settings and settings['active_list_id']:
 		list_data = await models.get_list(settings['active_list_id'], user_id)
 		if list_data:
-			active_list_name = list_data['name']
+			active_list_name = list_label(list_data)
 			
 	lists_btn_text = i18n.text(user_id, 'start.lists_btn')
 	if active_list_name:

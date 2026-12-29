@@ -2,7 +2,7 @@ import asyncio
 from database import media
 import random
 import logging
-from telethon.tl.types import DocumentAttributeSticker, InputStickerSetEmpty
+from telethon.tl.types import DocumentAttributeSticker, InputStickerSetEmpty, MessageEntityMentionName
 from managers import process_manager
 from handlers.user import reply_target
 
@@ -23,13 +23,19 @@ def available(item):
 async def send_item(client, chat_id, item, prefix="", suffix="", reply_to=None, mention_id=None, valid=None):
 	parsed = parse_item(item)
 	mention_text = ""
+	parse_mode = None
 	if mention_id:
 		try:
 			entity = await client.get_entity(mention_id)
 			name = getattr(entity, 'first_name', '') or str(mention_id)
-			mention_text = f"[{name}](tg://user?id={mention_id}) "
 		except Exception:
-			mention_text = f"[{mention_id}](tg://user?id={mention_id}) "
+			name = str(mention_id)
+		mention_text = name + ' '
+		length = len(name.encode('utf-16-le')) // 2
+
+		# Only the generated name is formatted. The user's text stays literal.
+		def parse_mode(text):
+			return text, [MessageEntityMentionName(0, length, mention_id)]
 
 	if valid and not valid():
 		return
@@ -44,6 +50,7 @@ async def send_item(client, chat_id, item, prefix="", suffix="", reply_to=None, 
 			str(media.resolve(parsed["file_path"])),
 			reply_to=reply_to,
 			voice_note=True,
+			parse_mode=parse_mode,
 			caption=final_caption if final_caption else None
 		)
 	elif parsed["type"] == "sticker":
@@ -61,10 +68,11 @@ async def send_item(client, chat_id, item, prefix="", suffix="", reply_to=None, 
 			chat_id,
 			str(media.resolve(parsed["file_path"])),
 			reply_to=reply_to,
+			parse_mode=parse_mode,
 			caption=final_caption if final_caption else None
 		)
 	else:
-		await client.send_message(chat_id, final_msg, reply_to=reply_to)
+		await client.send_message(chat_id, final_msg, reply_to=reply_to, parse_mode=parse_mode)
 
 async def start_sending_task(event, reply_to, user_id, settings, items, prefix="", suffix="", loop_forever=False, mention_id=None, fallback_mention_id=None, use_list=True):
 	if not items: return

@@ -142,6 +142,13 @@ async def notify_partial(data):
 		data['warned'] = partial
 		store(data)
 
+class RetentionFailed(RuntimeError):
+	"""The new backup is verified but older posts still need cleanup."""
+	def __init__(self, partial):
+		super().__init__('Backup retention failed')
+		self.partial = partial
+
+
 async def save(bot, scheduled=False, *, verifying=None):
 	if getattr(bot, 'closing', False) is True:
 		raise RuntimeError('Closing')
@@ -164,8 +171,12 @@ async def save(bot, scheduled=False, *, verifying=None):
 			if not verified or not scheduled or item['stamp'] + period <= time.time():
 				await upload(bot, channel, data, folder, verifying)
 			await notify_partial(data)
-			await rotate(bot, channel, data)
-			return bool(data['entries'][-1].get('partial'))
+			partial = bool(data['entries'][-1].get('partial'))
+			try:
+				await rotate(bot, channel, data)
+			except Exception as exc:
+				raise RetentionFailed(partial) from exc
+			return partial
 
 async def scheduler(bot):
 	failures = 0

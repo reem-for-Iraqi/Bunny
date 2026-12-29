@@ -14,6 +14,10 @@ from handlers.user.list_editor import create_list_start, create_list_process, sa
 def can_edit(row, user_id):
 	return bool(row and row['user_id'] == user_id and (not row['is_ready'] or user_id == config.OWNER_ID))
 
+def list_label(row):
+	return f"#{row['list_id']} · {row['name']}"
+
+
 async def lists_dashboard(event, client):
 	user_id = event.sender_id
 	set_state(user_id, None)
@@ -23,7 +27,7 @@ async def lists_dashboard(event, client):
 	if settings and settings['active_list_id']:
 		list_data = await models.get_list(settings['active_list_id'], user_id)
 		if list_data:
-			active_list_name = list_data['name']
+			active_list_name = list_label(list_data)
 			
 	title_text = i18n.text(user_id, 'lists.title')
 	if active_list_name:
@@ -47,7 +51,7 @@ def list_buttons(user_id, rows, action):
 			except (ValueError, TypeError):
 				count = '?'
 			total = i18n.text(user_id, 'lists.count', count=count)
-			name = f"#{row['list_id']} · {name} · {total}"
+			name = f"{list_label(row)} · {total}"
 		buttons.append([Button.inline(name, f"{action}_{row['list_id']}".encode())])
 	return buttons
 
@@ -90,7 +94,7 @@ async def manage_list(event, client):
 		[Button.inline(i18n.text(user_id, 'lists.delete'), f"list_delete_{list_id}".encode('utf-8'))],
 		get_back_button(i18n.text(user_id, 'settings.back'), back_action)
 	]
-	title = i18n.text(user_id, 'lists.title') + '\n' + list_data['name']
+	title = i18n.text(user_id, 'lists.title') + '\n' + list_label(list_data)
 	await send_or_edit(event, client, title, buttons, parse_mode=None)
 
 async def append_to_list_start(event, client):

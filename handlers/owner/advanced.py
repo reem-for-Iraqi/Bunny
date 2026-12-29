@@ -34,7 +34,7 @@ async def show(event, bot, text, rows=None, back='menu'):
 	await ui.send_or_edit(event, bot, text, buttons)
 
 def stamp(item):
-	return (label('partial') + ' ' if item.get('partial') else '') + datetime.fromtimestamp(item['stamp'],timezone.utc).strftime('%Y-%m-%d %H:%M UTC')
+	return (label('partial') + ' ' if item.get('partial') else '') + datetime.fromtimestamp(item['stamp'],timezone.utc).strftime('%Y-%m-%d %H:%M:%S UTC') + f" · #{item['id']}"
 
 async def panel(event, bot):
 	ui.set_state(config.OWNER_ID,None)
@@ -88,6 +88,10 @@ async def background(bot):
 
 	try:
 		partial = await backups.save(bot, verifying=verifying)
+	except backups.RetentionFailed as exc:
+		failed = True
+		logging.warning('Backup retention: %s', type(exc.__cause__).__name__)
+		text = label('saved_partial' if exc.partial else 'saved') + '\n' + label('retention_warning')
 	except Exception as exc:
 		failed = True
 		logging.error('Backup job failed: %s', type(exc).__name__)
@@ -120,7 +124,10 @@ async def preview(event, bot, item=None, message=None):
 			await message.delete()
 		except Exception as exc:
 			logging.warning('Restore attachment cleanup: %s',type(exc).__name__)
-	await show(event,bot,label('confirm_restore',members=members,files=files),
+	text = label('confirm_restore',members=members,files=files)
+	if item:
+		text = stamp(item) + '\n' + text
+	await show(event,bot,text,
 		[button('confirm','apply_'+token, bg_danger=True),button('cancel','cancel_restore_'+token)],None)
 
 async def receive(event, bot):

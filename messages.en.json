@@ -138,6 +138,7 @@
 		"remove": "Remove membership",
 		"purge": "Remove membership and data",
 		"confirm": "Confirm removal of membership and data",
+		"purge_expired": "Confirmation expired. Open the member details and request deletion again.",
 		"purge_pending": "Membership paused. Logout could not be confirmed. Data retained. Retry permanent removal.",
 		"question": "Permanently delete data for member {target}?",
 		"recovered": "Bunny is running again.",
@@ -288,6 +289,7 @@
 		"saved": "■■■ Backup saved and verified.",
 		"checking": "■□□ Checking the backup",
 		"restoring": "■■□ Restoring data",
+		"retention_warning": "Could not clean up older backups. Cleanup will retry automatically.",
 		"saved_partial": "■■■ Partial backup saved. Some files are missing or empty."
 	},
 	"permissions": {
