@@ -129,7 +129,7 @@ class Safety(Case):
 		from handlers.user import list_editor
 		from utils import ui
 		started, resume = asyncio.Event(), asyncio.Event()
-		data = dict(name='test', items=['item'], drafts=['example'])
+		data = dict(name='test', items=['item'], drafts=['example'], save_button=b'list_save_current')
 		ui.set_state(2, 'list_ask_content', data)
 		self.addCleanup(ui.set_state, 2, None)
 		original = models.add_list
@@ -138,7 +138,7 @@ class Safety(Case):
 			await resume.wait()
 			await original(*args, **kwargs)
 		with patch.object(models, 'add_list', delayed):
-			task = asyncio.create_task(list_editor.save_list(Record(sender_id=2), None))
+			task = asyncio.create_task(list_editor.save_list(Record(sender_id=2, data=data['save_button']), None))
 			await started.wait()
 			task.cancel()
 			resume.set()

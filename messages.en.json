@@ -73,6 +73,7 @@
 		"return": "Back",
 		"enabled": "Enabled",
 		"disabled": "Disabled",
+		"warning_note": "The safety warning in Settings is fixed. Editing the ownership transfer explanation only changes the guide.",
 		"warning": "Rejecting ownership transfers can permanently delete the chat for everyone if rejection fails and the transfer and your continued ownership are confirmed. Deletion stops if the count exceeds five or remains unknown after three attempts.",
 		"arabic": "العربية",
 		"english": "English",

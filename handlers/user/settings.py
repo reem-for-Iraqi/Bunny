@@ -43,7 +43,8 @@ async def settings_dashboard(event, client):
 async def warnings(event, client):
 	uid = event.sender_id
 	rows = [get_back_button(i18n.text(uid, 'settings.back'), b'user_settings')]
-	await send_or_edit(event, client, i18n.text(uid, 'settings.warning'), rows)
+	text = i18n.text(uid, 'settings.warning') + '\n\n' + i18n.text(uid, 'settings.warning_note')
+	await send_or_edit(event, client, text, rows)
 
 async def settings_toggle(event, client):
 	user_id = event.sender_id

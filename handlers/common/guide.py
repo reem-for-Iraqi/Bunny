@@ -59,7 +59,10 @@ async def edit_page(event, bot, lang, slug, action):
 	if action == 'restore':
 		return await preview(event, bot, lang, slug, None)
 	ui.set_state(uid, 'guide_edit', {'language': lang, 'slug': slug})
-	text = i18n.text(uid, 'guide.prompt') + '\n\n' + body
+	text = i18n.text(uid, 'guide.prompt')
+	if slug == 'transfer_warning':
+		text += '\n' + i18n.text(uid, 'settings.warning_note')
+	text += '\n\n' + body
 	await ui.send_or_edit(event, bot, text, [back(uid, f'guide:page:{lang}:{slug}'.encode())], parse_mode=None)
 
 

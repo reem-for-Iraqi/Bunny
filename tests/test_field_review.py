@@ -71,8 +71,12 @@ class FieldReview(Case):
 				self.assertIn(i18n.text(2, 'settings.risk'), text)
 				self.assertNotIn(i18n.text(2, 'settings.warning'), text)
 				self.assertIn(b'settings_warnings', [b.type.data for row in rows for b in row])
+				await guide.save(lang, 'transfer_warning', 'Custom explanation')
 				await settings.warnings(event(uid=2), self.bot)
-				self.assertEqual(screen.await_args.args[2], guide.originals(lang)['transfer_warning'][1])
+				self.assertIn(guide.originals(lang)['transfer_warning'][1], screen.await_args.args[2])
+				self.assertIn(i18n.text(2, 'settings.warning_note'), screen.await_args.args[2])
+				self.assertNotIn('Custom explanation', screen.await_args.args[2])
+				self.assertEqual((await guide.pages(lang, False))['transfer_warning'][1], 'Custom explanation')
 				self.assertEqual(screen.await_args.args[3][0][0].type.data, b'user_settings')
 
 	async def test_repeated_list_names_are_distinct(self):
@@ -126,6 +130,30 @@ class BackupPanels(Case):
 		self.assertEqual(call.kwargs['buttons'][0][0].text, advanced.label('change'))
 		self.assertEqual(backups.state(), info)
 
+	async def test_channel_rename_and_offline_fallback(self):
+		await backups.bind(self.bot, self.action)
+		self.bot.entity.title = 'Renamed'
+		await advanced.data(self.action, self.bot)
+		self.assertIn('Renamed', self.bot.edit_message.await_args.args[2])
+		with patch.object(backups, 'target', side_effect=OSError), self.assertLogs(level='WARNING'):
+			await advanced.data(self.action, self.bot)
+		self.assertIn('lab', self.bot.edit_message.await_args.args[2])
+
+	async def test_restore_after_owner_session_stops(self):
+		async def confirm(token):
+			ui.last_messages.pop(1)
+			return True
+		with patch.object(recovery, 'confirm', confirm):
+			await advanced.handle(event(b'advanced_apply_current'), self.bot)
+		self.assertEqual(self.bot.edit_message.await_args.args, (1, 30, advanced.label('restored')))
+
+	async def test_delivery_failure_never_reports_failed_restore(self):
+		with patch.object(recovery, 'confirm', return_value=True), patch.object(ui, 'send_notification') as notify:
+			with patch.object(advanced, 'show', side_effect=[None, OSError(), None]) as show, self.assertLogs(level='WARNING'):
+				await advanced.handle(event(b'advanced_apply_current'), self.bot)
+			self.assertEqual(show.await_count, 2)
+			notify.assert_awaited_once_with(1, advanced.label('restored'), urgent=True)
+
 	async def test_invalid_channel_does_not_replace_binding(self):
 		await backups.bind(self.bot, self.action)
 		before = backups.state()
@@ -145,6 +173,8 @@ class BackupPanels(Case):
 		self.assertTrue(all(c.args[:2] == (1, 30) for c in self.bot.edit_message.await_args_list))
 		await advanced.route(self.action, self.bot, 'pick_1')
 		self.assertEqual(self.bot.edit_message.await_args_list[-2].args[2], advanced.label('checking'))
+		cancel = self.bot.edit_message.await_args.kwargs['buttons'][1][0].type.data
+		self.assertEqual(cancel, ('advanced_cancel_restore_' + recovery.pending['token']).encode())
 		with patch.object(recovery, 'confirm', return_value=True):
 			await advanced.route(self.action, self.bot, 'apply_' + recovery.pending['token'])
 		self.assertEqual([c.args[2] for c in self.bot.edit_message.await_args_list[-2:]],

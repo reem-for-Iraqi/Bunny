@@ -164,7 +164,7 @@ def register_lists_handlers(bot):
 	bot.add_event_handler(lambda e: view_ready_lists(e, bot), events.CallbackQuery(data=b'lists_ready'))
 	bot.add_event_handler(lambda e: view_custom_lists(e, bot), events.CallbackQuery(data=b'lists_custom'))
 	bot.add_event_handler(lambda e: create_list_start(e, bot), events.CallbackQuery(pattern=b'lists_create_ready|lists_custom_create'))
-	bot.add_event_handler(lambda e: save_list(e, bot), events.CallbackQuery(data=b'list_save'))
+	bot.add_event_handler(lambda e: save_list(e, bot), events.CallbackQuery(pattern=b'^list_save(?:_|$)'))
 	bot.add_event_handler(lambda e: manage_list(e, bot), events.CallbackQuery(pattern=b'list_manage_.*'))
 	bot.add_event_handler(lambda e: append_to_list_start(e, bot), events.CallbackQuery(pattern=b'list_append_.*'))
 	bot.add_event_handler(lambda e: select_list(e, bot), events.CallbackQuery(pattern=b'list_select_.*'))

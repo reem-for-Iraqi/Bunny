@@ -120,7 +120,8 @@ async def create_list_process(event, client):
 			msg = i18n.text(user_id, 'lists.failed')
 		buttons = []
 		if len(data['items']) > 0:
-			buttons.append([Button.inline(i18n.text(user_id, 'lists.save'), b'list_save')])
+			data['save_button'] = b'list_save_' + uuid.uuid4().hex.encode()
+			buttons.append([Button.inline(i18n.text(user_id, 'lists.save'), data['save_button'])])
 		buttons.append(get_back_button(i18n.text(user_id, 'lists.cancel'), back_action))
 		
 		await send_or_edit(event, client, msg, buttons)
@@ -135,7 +136,7 @@ async def save_list(event, client):
 	data = get_data(user_id)
 	
 	from handlers.user.lists import view_ready_lists, view_custom_lists
-	if get_state(user_id) != 'list_ask_content':
+	if get_state(user_id) != 'list_ask_content' or event.data != data.get('save_button'):
 		await event.answer(i18n.text(user_id, 'lists.expired'))
 		return
 	if data.get('is_ready') and user_id != config.OWNER_ID: return

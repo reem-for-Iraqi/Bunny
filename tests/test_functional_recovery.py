@@ -53,8 +53,13 @@ class BackupSchedule(Case):
 		await models.update_settings(2, language='en')
 		_, _, token = await recovery.preview(self.bot, backups.state()['entries'][0])
 		path = recovery.pending['path']
-		with patch.object(advanced, 'panel'):
+		await advanced.route(Record(sender_id=1), self.bot, 'cancel_restore_old')
+		self.assertTrue(path.exists())
+		with patch.object(advanced, 'show'):
 			await advanced.route(Record(sender_id=1), self.bot, 'cancel')
+			await advanced.route(Record(sender_id=1), self.bot, 'cancel_restore')
+			self.assertEqual(recovery.pending['token'], token)
+			await advanced.route(Record(sender_id=1), self.bot, 'cancel_restore_' + token)
 		self.assertFalse(path.exists())
 		with self.assertRaises(ValueError):
 			await recovery.confirm(token)

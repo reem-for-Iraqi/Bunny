@@ -258,7 +258,7 @@ class Lists(ScreenCase):
 	async def create(self, text='a', uid=2, shared=False):
 		await self.begin(uid, shared=shared)
 		await editor.create_list_process(event(uid, text=text), self.bot)
-		await editor.save_list(event(uid), self.bot)
+		await editor.save_list(event(uid, ui.get_data(uid)['save_button']), self.bot)
 		rows = await models.get_lists(uid, shared)
 		return max(r['list_id'] for r in rows)
 
@@ -312,12 +312,28 @@ class Lists(ScreenCase):
 		self.assertIsNone(await self.active())
 		self.assertFalse(await models.get_lists(2, True))
 
+	async def test_old_save_cannot_commit_new_draft(self):
+		await self.begin()
+		await editor.create_list_process(event(text='one'), self.bot)
+		old = next(key for key in self.buttons() if key.startswith(b'list_save_'))
+		await self.begin()
+		await editor.create_list_process(event(text='two'), self.bot)
+		for key in (old, b'list_save'):
+			click = event(data=key)
+			await editor.save_list(click, self.bot)
+			click.answer.assert_awaited_once()
+			self.assertEqual(ui.get_state(2), 'list_ask_content')
+			self.assertFalse(await models.get_lists(2))
+		current = next(key for key in self.buttons() if key.startswith(b'list_save_'))
+		await editor.save_list(event(data=current), self.bot)
+		self.assertEqual(len(await models.get_lists(2)), 1)
+
 	async def test_f25_order_after_reopen(self):
 		await self.begin()
 		await editor.create_list_process(event(text='first'), self.bot)
 		for ext in ('.jpg', '.ogg', '.webp', '.mp4', '.gif'):
 			await self.media(ext, voice=ext == '.ogg', sticker=ext == '.webp')
-		await editor.save_list(event(), self.bot)
+		await editor.save_list(event(data=ui.get_data(2)['save_button']), self.bot)
 		await db.init_db()
 		items = await self.items((await models.get_lists(2))[0]['list_id'])
 		self.assertEqual([x['type'] for x in items], ['text','media','voice','sticker','media','media'])
@@ -330,8 +346,9 @@ class Lists(ScreenCase):
 		await models.update_settings(2, active_list_id=key)
 		await lists.append_to_list_start(event(data=f'list_append_{key}'.encode()), self.bot)
 		await editor.create_list_process(event(text='b\nc'), self.bot)
-		await editor.save_list(event(), self.bot)
-		await editor.save_list(event(), self.bot)
+		save = event(data=ui.get_data(2)['save_button'])
+		await editor.save_list(save, self.bot)
+		await editor.save_list(save, self.bot)
 		self.assertEqual([x['content'] for x in await self.items(key)], ['a', 'b', 'c'])
 		self.assertEqual(len(await models.get_lists(2)), 1)
 		self.assertEqual(await self.active(), key)
@@ -357,7 +374,7 @@ class Lists(ScreenCase):
 	async def test_f29_saved_media_cleanup(self):
 		await self.begin()
 		path = await self.media('.jpg')
-		await editor.save_list(event(), self.bot)
+		await editor.save_list(event(data=ui.get_data(2)['save_button']), self.bot)
 		self.assertTrue(path.exists())
 		key = (await models.get_lists(2))[0]['list_id']
 		await lists.delete_list(event(data=f'list_delete_{key}'.encode()), self.bot)
@@ -377,7 +394,7 @@ class Lists(ScreenCase):
 	async def test_f32_shared_media_reference(self):
 		await self.begin()
 		path = await self.media('.jpg')
-		await editor.save_list(event(), self.bot)
+		await editor.save_list(event(data=ui.get_data(2)['save_button']), self.bot)
 		first = (await models.get_lists(2))[0]['list_id']
 		await models.add_list(2, 'other', await self.items(first))
 		await models.remove_list(first, 2)
@@ -402,7 +419,7 @@ class PolicyAndGuide(ScreenCase):
 		await editor.create_list_process(event(text='draft'), self.bot)
 		await editor.create_list_process(event(text='second'), self.bot)
 		permissions.restricted.add('create_list')
-		save = event(data=b'list_save')
+		save = event(data=ui.get_data(2)['save_button'])
 		save.is_private = True
 		with patch.object(permissions.ui, 'send_notification') as warn, self.assertRaises(events.StopPropagation):
 			await access.check(save)

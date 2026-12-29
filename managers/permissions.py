@@ -103,7 +103,7 @@ def bot_feature(event):
 		return 'monitor'
 	if data.startswith(b'mute_remove_') or data in (b'mute_clear_all', b'mute_dashboard'):
 		return 'unmute'
-	if data == b'list_save':
+	if data == b'list_save' or data.startswith(b'list_save_'):
 		return state_feature(uid, ui.get_state(uid))
 	return {
 		b'lists_ready': 'ready', b'lists_custom_create': 'create_list',

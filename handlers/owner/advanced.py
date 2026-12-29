@@ -50,7 +50,7 @@ async def data(event, bot):
 	entries = info.get('entries', [])
 	last = stamp(entries[-1]) if entries else '-'
 	name = info.get('title')
-	if info.get('channel') and not name:
+	if info.get('channel'):
 		try:
 			name = (await backups.target(bot, info)).title
 		except Exception as exc:
@@ -121,7 +121,7 @@ async def preview(event, bot, item=None, message=None):
 		except Exception as exc:
 			logging.warning('Restore attachment cleanup: %s',type(exc).__name__)
 	await show(event,bot,label('confirm_restore',members=members,files=files),
-		[button('confirm','apply_'+token, bg_danger=True),button('cancel','cancel_restore')],None)
+		[button('confirm','apply_'+token, bg_danger=True),button('cancel','cancel_restore_'+token)],None)
 
 async def receive(event, bot):
 	if not authorized(event) or event.raw_text == '/start':
@@ -152,6 +152,12 @@ async def route(event, bot, action):
 	uid = config.OWNER_ID
 	if recovery.rescue and not action.startswith(('restore','apply_','cancel','pick_','upload')):
 		return await panel(event,bot)
+	if action.startswith('cancel_restore'):
+		token = action.removeprefix('cancel_restore_')
+		if not token or token != recovery.pending.get('token'):
+			return
+		recovery.discard()
+		action = 'restore'
 	ui.set_state(uid,None)
 	if action == 'menu':
 		return await panel(event,bot)
@@ -165,12 +171,8 @@ async def route(event, bot, action):
 
 
 async def backup_panel(event, bot, action):
-	if action == 'cancel_restore':
-		recovery.discard()
-		return await restore_panel(event, bot, 'restore')
 	if action == 'cancel':
 		confirmation.clear()
-		recovery.discard()
 		return await panel(event,bot)
 	if action in ('save','restore','upload'):
 		try:
@@ -252,23 +254,31 @@ async def restore_panel(event, bot, action):
 		return await apply_restore(event, bot, action[6:])
 
 async def apply_restore(event, bot, token):
-	restart = False
 	try:
 		await show(event, bot, label('restoring'), back=None)
 	except Exception as exc:
 		logging.warning('Restore status: %s', type(exc).__name__)
+	uid = config.OWNER_ID
+	progress = ui.last_messages.get(uid)
 	try:
-		try:
-			clean = await recovery.confirm(token)
-			restart = recovery.rescue
-		except recovery.RestartRequired:
-			restart = True
-			text = label('restart_warning')
-		else:
-			text = label('restored')
-			if clean is False:
-				text += '\n' + label('cleanup_warning')
+		clean = await recovery.confirm(token)
+		restart = recovery.rescue
+	except recovery.RestartRequired:
+		restart = True
+		text = label('restart_warning')
+	else:
+		text = label('restored')
+		if clean is False:
+			text += '\n' + label('cleanup_warning')
+	finally:
+		# Stopping the owner's session clears the dashboard even on failure.
+		if progress:
+			ui.last_messages.setdefault(uid, progress)
+	try:
 		await show(event, bot, text, back=None if restart else 'data')
+	except Exception as exc:
+		logging.warning('Restore result delivery: %s', type(exc).__name__)
+		await ui.send_notification(uid, text, urgent=True)
 	finally:
 		if restart:
 			asyncio.create_task(disconnect(bot))

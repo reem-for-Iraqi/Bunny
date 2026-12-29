@@ -42,8 +42,9 @@ class Advanced(Case):
 	async def test_recovery_restart(self):
 		bot = AsyncMock()
 		with patch.object(advanced.recovery,'rescue',True), patch.object(advanced.recovery,'confirm',AsyncMock()):
-			with patch.object(advanced,'show',side_effect=OSError()), self.assertRaises(OSError):
+			with patch.object(advanced,'show',side_effect=OSError()), patch.object(advanced.ui, 'send_notification') as notify:
 				await advanced.route(None,bot,'apply_example')
+			notify.assert_awaited_once_with(1, advanced.label('restored'), urgent=True)
 			await asyncio.sleep(0)
 			bot.disconnect.assert_awaited_once()
 
