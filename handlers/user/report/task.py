@@ -6,6 +6,7 @@ from telethon.tl.functions.messages import ReportRequest
 from managers import session_manager
 from utils import localization as i18n
 from utils.ui import get_back_button
+from handlers.user.report import clean
 import config
 
 
@@ -76,12 +77,14 @@ async def run_report_task(bot_client, user_id, data, message_id):
 	except asyncio.CancelledError:
 		await edit(bot_client, user_id, message_id, i18n.text(user_id, 'report.cancelled'), buttons)
 	except errors.FloodWaitError as e:
+		logging.warning('Report task flood wait: %s seconds', e.seconds)
 		reason = i18n.text(user_id, 'report.wait', seconds=e.seconds)
 		await edit(bot_client, user_id, message_id, summary(user_id, 'report.stopped', progress, error=reason), buttons)
-	except errors.RPCError:
+	except errors.RPCError as e:
+		logging.warning('Report task rejected: %s: %s', type(e).__name__, clean(e))
 		reason = i18n.text(user_id, 'report.rejected')
 		await edit(bot_client, user_id, message_id, summary(user_id, 'report.stopped', progress, error=reason), buttons)
-	except Exception:
-		logging.error('Report task failed for %s', user_id)
+	except Exception as e:
+		logging.error('Report task failed: %s: %s', type(e).__name__, clean(e))
 		reason = i18n.text(user_id, 'report.unknown')
 		await edit(bot_client, user_id, message_id, summary(user_id, 'report.stopped', progress, error=reason), buttons)

@@ -80,7 +80,8 @@ async def _apply(feature):
 
 
 def state_feature(uid, state):
-	if state in ('report_links', 'report_comment', 'report_reason'):
+	from handlers.user.report import REPORT_STATES
+	if state in REPORT_STATES:
 		return 'report'
 	if state == 'monitor_add':
 		return 'monitor'

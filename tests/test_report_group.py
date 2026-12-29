@@ -2,7 +2,7 @@ import asyncio
 from types import SimpleNamespace as Record
 from unittest.mock import AsyncMock, patch
 from telethon import errors, events, types
-from handlers.user.report import flow, task
+from handlers.user.report import REPORT_COMMENT, REPORT_LINKS, REPORT_REASON, REPORT_STATES, flow, task
 from managers import permissions, process_manager, session_manager
 from tests.support import Case
 from utils import localization as i18n
@@ -34,7 +34,7 @@ class Report(Case):
 
 	async def links(self, text, reset=True):
 		if reset:
-			ui.set_state(2, 'report_links', {'links': []})
+			ui.set_state(2, REPORT_LINKS, {'links': []})
 		with self.assertRaises(events.StopPropagation):
 			await flow.handle_links_input(message(text), None)
 
@@ -52,7 +52,7 @@ class Report(Case):
 		await self.links('https://t.me/c/123456789/55\n\n  https://t.me/example/56  \nhttps://t.me/c/123456789/55')
 		data = ui.get_data(2)
 		self.assertEqual(data['ids'], [55, 56])
-		self.assertEqual(ui.get_state(2), 'report_reason')
+		self.assertEqual(ui.get_state(2), REPORT_REASON)
 		self.assertEqual(self.client.await_args.args[0].id, [55])
 		rows = self.screen.await_args.kwargs['buttons']
 		self.assertEqual([row[0].text for row in rows[:2]], ['سبام', 'إزعاج'])
@@ -68,7 +68,7 @@ class Report(Case):
 	async def test_invalid_then_corrected(self):
 		await self.links('https://t.me/c/123456789/55\nليست رابطًا')
 		self.assertIn('ليست رابطًا', self.screen.await_args.args[2])
-		self.assertEqual(ui.get_state(2), 'report_links')
+		self.assertEqual(ui.get_state(2), REPORT_LINKS)
 		self.assertEqual(ui.get_data(2)['links'], [('c/123456789', 55)])
 		self.client.assert_not_awaited()
 		self.client.side_effect = [types.ReportResultReported()]
@@ -93,7 +93,7 @@ class Report(Case):
 
 	async def test_comment_launches(self):
 		await self.options()
-		self.assertEqual(ui.get_state(2), 'report_comment')
+		self.assertEqual(ui.get_state(2), REPORT_COMMENT)
 		token = ui.get_data(2)['token']
 		again = message(data=f'report_opt_{token}_0'.encode())
 		await flow.choose(again, None)
@@ -130,7 +130,7 @@ class Report(Case):
 			await flow.skip(e, None)
 			launch.assert_not_awaited()
 		e.answer.assert_awaited_once_with(i18n.text(2, 'report.expired'))
-		self.assertEqual(ui.get_state(2), 'report_comment')
+		self.assertEqual(ui.get_state(2), REPORT_COMMENT)
 
 	async def test_probe_reported_launches(self):
 		self.client.side_effect = [types.ReportResultReported()]
@@ -219,5 +219,5 @@ class Report(Case):
 		self.assertEqual(bot.edit_message.await_args.args[2], i18n.text(2, 'report.cancelled'))
 
 	def test_permission_states(self):
-		for state in ('report_links', 'report_comment', 'report_reason'):
+		for state in REPORT_STATES:
 			self.assertEqual(permissions.state_feature(2, state), 'report')

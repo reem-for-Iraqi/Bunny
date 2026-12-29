@@ -8,7 +8,7 @@ from telethon.sessions import StringSession
 from database import models
 from managers import process_manager, session_manager
 from handlers.user import list_editor, sending_task, mute, mute_cmd, mute_incoming
-from handlers.user.report import flow
+from handlers.user.report import REPORT_LINKS, flow
 from tests.support import Case
 from utils import ui
 
@@ -41,7 +41,7 @@ class Services(Case):
 			client.get_input_entity.return_value = types.InputPeerChannel(uid, 42)
 			with patch.object(session_manager, 'get_client', AsyncMock(return_value=client)), \
 					patch.object(flow, 'screen', AsyncMock()), patch.object(flow, 'launch', AsyncMock()) as launch:
-				ui.set_state(2, 'report_links', {'links': []})
+				ui.set_state(2, REPORT_LINKS, {'links': []})
 				e = Record(sender_id=2, message=Record(text=f'https://t.me/{name}/55'), delete=AsyncMock())
 				with self.assertRaises(events.StopPropagation):
 					await flow.handle_links_input(e, None)
@@ -55,7 +55,7 @@ class Services(Case):
 		with patch.object(session_manager, 'get_client', AsyncMock(return_value=client)), patch.object(flow, 'screen', AsyncMock()) as screen:
 			for peer in (types.InputPeerUser(42, 5), types.InputPeerChannel(43, 5), None):
 				client.get_input_entity.return_value = peer
-				ui.set_state(2, 'report_links', {'links': []})
+				ui.set_state(2, REPORT_LINKS, {'links': []})
 				e = Record(sender_id=2, message=Record(text='https://t.me/c/42/7'), delete=AsyncMock())
 				with self.assertRaises(events.StopPropagation):
 					await flow.handle_links_input(e, None)

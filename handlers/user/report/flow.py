@@ -1,9 +1,11 @@
 from utils import localization as i18n
 import re
 import secrets
+import logging
 from telethon import Button, types, errors, events, utils
 from telethon.tl.functions.messages import ReportRequest
 from managers import session_manager, process_manager
+from handlers.user.report import REPORT_COMMENT, REPORT_LINKS, REPORT_REASON, clean
 from utils.ui import send_or_edit, set_state, get_state, get_data, get_back_button
 import config
 
@@ -64,13 +66,13 @@ async def discard(event):
 async def start_report_flow(event, client):
 	user_id = event.sender_id
 	await event.answer()
-	set_state(user_id, 'report_links', {'links': []})
+	set_state(user_id, REPORT_LINKS, {'links': []})
 	await screen(event, client, i18n.text(user_id, 'report.ask_links'))
 
 
 async def handle_links_input(event, client):
 	user_id = event.sender_id
-	if get_state(user_id) != 'report_links':
+	if get_state(user_id) != REPORT_LINKS:
 		return
 	await discard(event)
 	data = get_data(user_id)
@@ -135,43 +137,46 @@ async def resolve(event, client, data):
 		return await screen(event, client, i18n.text(user_id, 'report.many', max=config.REPORT_MAX_LINKS))
 	data.update(links=[], peer=peers.popitem()[1], ids=ids, path=[], final=b'',
 		token=secrets.token_hex(6))
-	await probe(event, client, user_client, data)
+	await probe_report_options(event, client, user_client, data)
 
 
-async def submit(event, client, user_client, data, option=b'', text=''):
+async def submit_report(event, client, user_client, data, option=b'', text=''):
 	user_id = event.sender_id
 	try:
 		return await user_client(ReportRequest(data['peer'], [data['ids'][0]], option, text))
 	except errors.FloodWaitError as e:
+		logging.warning('Report submit flood wait: %s seconds', e.seconds)
 		reason = i18n.text(user_id, 'report.wait', seconds=e.seconds)
-	except errors.RPCError:
+	except errors.RPCError as e:
+		logging.warning('Report submit rejected: %s: %s', type(e).__name__, clean(e))
 		reason = i18n.text(user_id, 'report.rejected')
-	except Exception:
+	except Exception as e:
+		logging.warning('Report submit failed: %s: %s', type(e).__name__, clean(e))
 		reason = i18n.text(user_id, 'report.unknown')
 	set_state(user_id, None)
 	await screen(event, client, stopped_text(user_id, data['ids'], reason))
 	return None
 
 
-async def probe(event, client, user_client, data):
-	answer = await submit(event, client, user_client, data)
+async def probe_report_options(event, client, user_client, data):
+	answer = await submit_report(event, client, user_client, data)
 	if answer is None:
 		return
-	await advance(event, client, data, answer)
+	await advance_report(event, client, data, answer)
 
 
-async def advance(event, client, data, answer):
+async def advance_report(event, client, data, answer):
 	user_id = event.sender_id
 	if isinstance(answer, types.ReportResultChooseOption):
 		token = secrets.token_hex(6)
 		data.update(token=token, options=[item.option for item in answer.options])
-		set_state(user_id, 'report_reason', data)
+		set_state(user_id, REPORT_REASON, data)
 		rows = [[Button.inline(item.text, f'report_opt_{token}_{index}'.encode())]
 			for index, item in enumerate(answer.options)]
 		return await screen(event, client, i18n.text(user_id, 'report.choose_type'), rows)
 	if isinstance(answer, types.ReportResultAddComment):
 		data.update(option=answer.option, final=answer.option, optional=bool(answer.optional))
-		set_state(user_id, 'report_comment', data)
+		set_state(user_id, REPORT_COMMENT, data)
 		rows = []
 		if answer.optional:
 			rows.append([Button.inline(i18n.text(user_id, 'report.skip_btn'), f'report_skip_{data["token"]}'.encode())])
@@ -195,7 +200,7 @@ def pressed(event, state, action, data):
 async def choose(event, client):
 	user_id = event.sender_id
 	data = get_data(user_id)
-	index = pressed(event, 'report_reason', 'opt', data)
+	index = pressed(event, REPORT_REASON, 'opt', data)
 	if index is None or index >= len(data.get('options', [])):
 		return await event.answer(i18n.text(user_id, 'report.expired'))
 	await event.answer()
@@ -205,16 +210,16 @@ async def choose(event, client):
 		return await screen(event, client, i18n.text(user_id, 'report.no_session'))
 	option = data['options'][index]
 	data.update(path=data.get('path', []) + [option])
-	answer = await submit(event, client, user_client, data, option)
+	answer = await submit_report(event, client, user_client, data, option)
 	if answer is None:
 		return
-	await advance(event, client, data, answer)
+	await advance_report(event, client, data, answer)
 
 
 async def skip(event, client):
 	user_id = event.sender_id
 	data = get_data(user_id)
-	if pressed(event, 'report_comment', 'skip', data) is None or not data.get('optional'):
+	if pressed(event, REPORT_COMMENT, 'skip', data) is None or not data.get('optional'):
 		return await event.answer(i18n.text(user_id, 'report.expired'))
 	await event.answer()
 	set_state(user_id, None)
@@ -224,7 +229,7 @@ async def skip(event, client):
 
 async def comment(event, client):
 	user_id = event.sender_id
-	if get_state(user_id) != 'report_comment':
+	if get_state(user_id) != REPORT_COMMENT:
 		return
 	await discard(event)
 	data = get_data(user_id)
