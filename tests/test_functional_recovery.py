@@ -142,10 +142,10 @@ class Diagnostics(Case):
 	async def test_f89_health_in_both_languages(self):
 		self.enterContext(patch.object(i18n, 'english_users', {2}))
 		self.enterContext(patch.object(sessions, 'clients', {}))
-		self.enterContext(patch.multiple(health, samples=[], previous=health.previous, disk=0.5,
+		self.enterContext(patch.multiple(health, started=0, samples=[], previous=health.previous, disk=0.5,
 			integrity=True, measure=lambda: (120, 0.3, 64.5, 0, 0, 13)))
 		with patch.object(backups, 'state', return_value={'entries': [{'stamp': 100}]}), \
-				patch.object(health, 'time', Record(time=lambda: 700, monotonic=lambda: health.started+120)):
+				patch.object(health, 'time', Record(time=lambda: 700, monotonic=lambda: 120)):
 			for english in (False, True):
 				i18n.remember(1, 'en' if english else 'ar')
 				event = Record(sender_id=1, is_private=True, answer=AsyncMock(), data=b'advanced_menu')
