@@ -22,6 +22,7 @@ from utils.logger import setup_logging
 from managers import session_manager, startup, list_notices, profile, linking
 
 from handlers.common.start import register_start_handler
+from handlers.common import guide
 from handlers.user.auth import register_auth_handlers
 from handlers.user.settings import register_settings_handlers
 from handlers.user.lists import register_lists_handlers
@@ -144,6 +145,7 @@ async def drain(bot, jobs, grace, deadline):
 
 def register(bot):
 	register_start_handler(bot)
+	guide.register(bot)
 	register_auth_handlers(bot)
 	register_settings_handlers(bot)
 	register_lists_handlers(bot)

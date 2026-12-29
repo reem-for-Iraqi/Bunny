@@ -36,7 +36,8 @@ async def panel(event, bot):
 	ui.set_state(config.OWNER_ID,None)
 	if recovery.rescue:
 		return await show(event,bot,label('rescue'),[button('restore')],None)
-	rows = [button('permissions'),button('data'),button('health'),button('stop', bg_danger=True)]
+	guide = Button.inline(i18n.text(config.OWNER_ID, 'guide.manage'), b'guide:manage')
+	rows = [button('permissions'), [guide], button('data'), button('health'), button('stop', bg_danger=True)]
 	rows.append([Button.inline(label('back'),b'main_menu')])
 	await show(event,bot,f"**{label('title')}**",rows,None)
 

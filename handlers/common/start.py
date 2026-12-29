@@ -59,6 +59,7 @@ async def start_handler(event, client):
 	buttons.append([Button.inline(i18n.text(user_id, 'mute.btn'), b'mute_dashboard')])
 	if session_str:
 		buttons.append([Button.inline(i18n.text(user_id, 'report.btn'), b'report_start')])
+	buttons.append([styled_button(i18n.text(user_id, 'guide.title'), b'guide:open', bg_primary=True)])
 	buttons.append([Button.inline(i18n.text(user_id, 'start.refresh_btn'), b'refresh_dashboard')])
 		
 	text = i18n.text(user_id, 'start.owner_dashboard' if user_id == config.OWNER_ID else 'start.user_dashboard')

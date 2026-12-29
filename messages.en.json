@@ -1,4 +1,15 @@
 {
+	"guide": {
+		"title": "User guide",
+		"manage": "Manage user guide",
+		"edit": "Edit text",
+		"restore": "Restore original",
+		"prompt": "Send the new text. Keep command names inside backticks so they update automatically.",
+		"failure": "Could not display the guide. Try again.",
+		"preview": "Preview",
+		"index": "Contents",
+		"long": "This section is too long. Shorten it and try again."
+	},
 	"start": {
 		"access_retry": "Could not check membership. Please try again shortly.",
 		"no_membership": "You need a membership to use Bunny. Contact the owner to request access.",

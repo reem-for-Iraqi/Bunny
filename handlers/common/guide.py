@@ -1,0 +1,135 @@
+"""Guide reader and private owner editor. Never broadcast document changes."""
+import logging
+import secrets
+
+from telethon import Button, errors, events, functions, types
+
+import config
+from utils import guide, localization as i18n, ui
+
+
+def row(text, action):
+	return [Button.inline(text, ('guide:' + action).encode())]
+
+
+def back(uid, action):
+	return [Button.inline(i18n.text(uid, 'settings.back'), action)]
+
+
+async def display(event, bot, lang, rows, *, draft=None):
+	uid = event.sender_id
+	labels = i18n.messages[lang]['guide']
+	html = await guide.render(lang, uid == config.OWNER_ID, labels, draft)
+	message_id = ui.last_messages[uid] if draft else event.message_id
+	request = functions.messages.EditMessageRequest(
+		peer=await event.get_input_chat(), id=message_id,
+		rich_message=types.InputRichMessageHTML(html, rtl=lang == 'ar', noautolink=True),
+		reply_markup=bot.build_reply_markup(rows))
+	try:
+		await bot(request)
+	except errors.MessageNotModifiedError:
+		pass
+	ui.last_messages[uid] = message_id
+
+
+async def sections(event, bot, lang):
+	uid = event.sender_id
+	ui.set_state(uid, None)
+	rows = [row(name, f'page:{lang}:{slug}') for slug, (name, _) in guide.originals(lang).items()]
+	rows.append(back(uid, b'guide:manage'))
+	await ui.send_or_edit(event, bot, i18n.text(uid, 'guide.manage'), rows)
+
+
+async def edit_page(event, bot, lang, slug, action):
+	uid = event.sender_id
+	title, body = (await guide.pages(lang, True))[slug]
+	cancel = back(uid, f'guide:sections:{lang}'.encode())
+	if action == 'page':
+		ui.set_state(uid, None)
+		rows = [row(i18n.text(uid, 'guide.' + key), f'{key}:{lang}:{slug}') for key in ('edit', 'restore')]
+		return await ui.send_or_edit(event, bot, title + '\n\n' + body, rows + [cancel], parse_mode=None)
+	if action == 'restore':
+		return await preview(event, bot, lang, slug, None)
+	ui.set_state(uid, 'guide_edit', {'language': lang, 'slug': slug})
+	text = i18n.text(uid, 'guide.prompt') + '\n\n' + body
+	await ui.send_or_edit(event, bot, text, [cancel], parse_mode=None)
+
+
+async def preview(event, bot, lang, slug, body):
+	uid = event.sender_id
+	token = secrets.token_hex(8)
+	rows = [[ui.styled_button(i18n.text(uid, 'lists.save'), ('guide:save:' + token).encode(), bg_success=True)],
+		row(i18n.text(uid, 'lists.cancel'), f'page:{lang}:{slug}')]
+	try:
+		await display(event, bot, lang, rows, draft=(slug, body))
+	except (ValueError, errors.RPCError) as exc:
+		key = 'guide.long' if isinstance(exc, ValueError) else 'guide.failure'
+		cancel = back(uid, f'guide:page:{lang}:{slug}'.encode())
+		return await ui.send_or_edit(event, bot, i18n.text(uid, key), [cancel])
+	ui.set_state(uid, 'guide_preview', {'language': lang, 'slug': slug, 'body': body, 'token': token})
+
+
+async def receive(event, bot):
+	uid = event.sender_id
+	if not event.is_private or uid != config.OWNER_ID or ui.get_state(uid) != 'guide_edit':
+		return
+	body = (event.raw_text or '').strip()
+	if body.split(maxsplit=1)[:1] == ['/start']:
+		return
+	data = ui.get_data(uid)
+	lang, slug = data['language'], data['slug']
+	if not body or len(body.encode('utf-16-le')) > 6400 or len(body.splitlines()) > 60:
+		key = 'guide.long' if body else 'errors.invalid_input'
+		await ui.send_or_edit(event, bot, i18n.text(uid, key), [back(uid, f'guide:page:{lang}:{slug}'.encode())])
+	else:
+		await preview(event, bot, lang, slug, body)
+	raise events.StopPropagation
+
+
+async def manage(event, bot, parts):
+	uid = event.sender_id
+	action = parts[0]
+	if parts == ['manage']:
+		ui.set_state(uid, None)
+		rows = [row(i18n.text(uid, 'settings.' + name), 'sections:' + lang)
+			for name, lang in [('arabic', 'ar'), ('english', 'en')]]
+		return await ui.send_or_edit(event, bot, i18n.text(uid, 'settings.choose'), rows + [back(uid, b'advanced_menu')])
+	if action == 'save':
+		return await commit(event, bot, parts)
+	if len(parts) < 2 or parts[1] not in ('ar', 'en'):
+		return
+	lang = parts[1]
+	if action == 'sections':
+		return await sections(event, bot, lang)
+	if action in ('page', 'edit', 'restore') and len(parts) == 3 and parts[2] in guide.originals(lang):
+		await edit_page(event, bot, lang, parts[2], action)
+
+
+async def commit(event, bot, parts):
+	uid = event.sender_id
+	data = ui.get_data(uid)
+	if ui.get_state(uid) != 'guide_preview' or parts != ['save', data.get('token')]:
+		return
+	await guide.save(data['language'], data['slug'], data['body'])
+	await sections(event, bot, data['language'])
+
+
+async def handle(event, bot):
+	uid = event.sender_id
+	if not event.is_private:
+		return
+	await event.answer()
+	if event.data == b'guide:open':
+		ui.set_state(uid, None)
+		try:
+			await display(event, bot, i18n.language(uid), [back(uid, b'main_menu')])
+		except errors.RPCError as exc:
+			logging.warning('Guide unavailable: %s', type(exc).__name__)
+			await ui.send_or_edit(event, bot, i18n.text(uid, 'guide.failure'), [back(uid, b'main_menu')])
+	elif uid == config.OWNER_ID:
+		await manage(event, bot, event.data.decode().split(':')[1:])
+
+
+def register(bot):
+	bot.add_event_handler(lambda e: handle(e, bot), events.CallbackQuery(pattern=b'^guide:'))
+	bot.add_event_handler(lambda e: receive(e, bot), events.NewMessage(func=lambda e: ui.get_state(e.sender_id) == 'guide_edit'))
