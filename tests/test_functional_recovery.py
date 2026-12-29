@@ -1,13 +1,14 @@
 """Use the existing channel double, a controlled clock and real temporary archives."""
 import asyncio
+import json
 import os
 from contextlib import chdir
 from types import SimpleNamespace as Record
 from unittest.mock import AsyncMock, patch
 
-from database import db, models, restore
+from database import db, models, vault
 from handlers.owner import advanced
-from managers import alerts, backups, health, recovery, session_manager as sessions
+from managers import client_events, permissions, alerts, backups, health, recovery, session_manager as sessions
 from tests.support import Case
 from tests.test_backup_flow import Channel
 from utils import localization as i18n
@@ -19,6 +20,9 @@ class BackupSchedule(Case):
 		self.enterContext(chdir(self.root))
 		self.enterContext(patch.dict(os.environ, BACKUP_PASSWORD=os.urandom(24).hex()))
 		self.enterContext(patch.object(backups, 'lock', asyncio.Lock()))
+		self.enterContext(patch.object(permissions, 'restricted', set()))
+		self.enterContext(patch.object(client_events, 'refresh_hooks'))
+		self.enterContext(patch.object(i18n, 'english_users', set()))
 		self.addCleanup(recovery.discard)
 		self.addAsyncCleanup(db.close_pool)
 		await db.open_pool()
@@ -79,16 +83,21 @@ class BackupSchedule(Case):
 
 	async def test_f79_restore_preserves_current_access(self):
 		await models.add_user(3)
+		await models.add_list(2, 'saved', ['original'])
 		await models.save_session(2, 'before')
 		await backups.save(self.bot)
+		await models.add_list(2, 'after', ['new'])
 		await models.save_session(2, 'current')
 		await db.execute('UPDATE users SET is_paused=1 WHERE user_id=2')
 		await models.remove_user(3)
 		await models.add_user(4)
 		await db.execute("INSERT INTO restricted_features VALUES ('ready')")
-		await recovery.preview(self.bot, item=backups.state()['entries'][0])
-		await db.close_pool()
-		await db.archive_job(restore.apply, recovery.pending['path'], recovery.pending['digest'])
+		_, _, token = await recovery.preview(self.bot, item=backups.state()['entries'][0])
+		with patch.object(recovery, 'resume'):
+			await recovery.confirm(token)
+		entry, = await models.get_lists(2)
+		self.assertEqual((entry['name'], json.loads(entry['content'])), ('saved', ['original']))
+		self.assertIn('ready', permissions.restricted)
 		self.assertFalse(await models.allowed(2))
 		self.assertEqual(await models.get_session(2), 'current')
 		self.assertIsNone(await models.get_user(3))
@@ -137,9 +146,17 @@ class Diagnostics(Case):
 			integrity=True, measure=lambda: (120, 0.3, 64.5, 0, 0, 13)))
 		with patch.object(backups, 'state', return_value={'entries': [{'stamp': 100}]}), \
 				patch.object(health, 'time', Record(time=lambda: 700, monotonic=lambda: health.started+120)):
-			for uid in (1, 2):
-				self.assertEqual(health.report(uid), i18n.text(uid, 'advanced.report', uptime=2, cpu=0.3,
-					memory=64.5, peak=64.5, users=0, tasks=0, total=13, disk=0.5, age=10, status='OK'))
+			for english in (False, True):
+				i18n.remember(1, 'en' if english else 'ar')
+				event = Record(sender_id=1, is_private=True, answer=AsyncMock(), data=b'advanced_menu')
+				with patch.object(advanced.ui, 'send_or_edit') as screen:
+					await advanced.handle(event, None)
+					rows = screen.await_args.args[3]
+					button, = [b for row in rows for b in row if b.text == i18n.text(1, 'advanced.health')]
+					event.data = button.type.data
+					await advanced.handle(event, None)
+					self.assertEqual(screen.await_args.args[2], i18n.text(1, 'advanced.report', uptime=2, cpu=0.3,
+						memory=64.5, peak=64.5, users=0, tasks=0, total=13, disk=0.5, age=10, status='OK'))
 
 	async def test_f92_failed_alert_retries_then_cools_down(self):
 		self.enterContext(patch.object(alerts, 'next_alert', {}))
@@ -185,6 +202,44 @@ class Diagnostics(Case):
 		self.assertEqual((await models.get_settings(2))['language'], 'en')
 		self.assertEqual((await models.get_lists(2))[0]['name'], 'persistent')
 
+	async def test_f90_restart_service(self):
+		import main
+		from unittest.mock import Mock
+		self.enterContext(chdir(self.root))
+		self.addAsyncCleanup(db.close_pool)
+		self.enterContext(patch.object(os, 'umask'))
+		self.enterContext(patch.object(main.startup, 'initialize', return_value=AsyncMock()))
+		self.enterContext(patch.object(i18n, 'english_users', set()))
+		self.enterContext(patch.object(permissions, 'restricted', set()))
+		self.enterContext(patch.object(client_events, 'refresh_hooks'))
+		self.enterContext(patch.object(recovery, 'rescue', False))
+		self.enterContext(patch.object(recovery, 'clean_staging'))
+		self.enterContext(patch.object(main, 'register_access'))
+		self.enterContext(patch.object(main, 'register'))
+		self.enterContext(patch.object(advanced, 'register'))
+		for module, name in [(recovery, 'janitor'), (health, 'monitor'), (health, 'network'),
+				(backups, 'scheduler'), (main.profile, 'sync')]:
+			self.enterContext(patch.object(module, name, AsyncMock(return_value=None)))
+		await models.save_session(2, 'fixture')
+		for cycle in range(2):
+			bot = Record(start=AsyncMock(), disconnect=AsyncMock(), active={}, is_connected=Mock(return_value=True),
+				get_me=AsyncMock(return_value=Record(id=99)))
+			async def serve(current):
+				self.assertIs(current, bot)
+				self.assertEqual(await models.get_session(2), 'fixture')
+				if not cycle:
+					await models.add_list(2, 'persist', ['item'])
+				else:
+					entry, = await models.get_lists(2)
+					self.assertEqual(json.loads(entry['content']), ['item'])
+			with patch.object(main, 'TelegramClient', return_value=bot), patch.object(main, 'serve', serve), \
+					patch.object(sessions, 'start_session') as resume:
+				await main.main()
+			resume.assert_any_await(2)
+			bot.disconnect.assert_awaited_once()
+			self.assertIsNone(db.pool)
+			self.assertIsNone(sessions.bot_client)
+
 	async def test_f91_reconnect_wakes_waiters_once(self):
 		from unittest.mock import Mock
 		bot = Record(is_connected=Mock(side_effect=[False, False, True, True]))
@@ -207,8 +262,15 @@ class Diagnostics(Case):
 		await db.execute('ALTER TABLE commands DROP COLUMN delete_end_keyword')
 		await db.init_db()
 		before, = snapshots.folder().glob('before-*.sealed')
-		with closing(sqlite3.connect(':memory:')) as previous:
-			previous.deserialize(snapshots.read(before))
+		rollback = self.root / 'rollback.db'
+		with closing(sqlite3.connect(rollback)) as target, closing(sqlite3.connect(':memory:')) as source:
+			source.deserialize(snapshots.read(before))
+			source.backup(target)
+		with closing(sqlite3.connect(rollback)) as previous:
+			content, = previous.execute('SELECT content FROM lists WHERE user_id=2').fetchone()
+			self.assertEqual(json.loads(content), ['first'])
+			value, = previous.execute('SELECT session_string FROM sessions WHERE user_id=2').fetchone()
+			self.assertEqual(vault.decrypt(2, value), 'local-fixture')
 			self.assertEqual(previous.execute('SELECT name FROM lists WHERE user_id=2').fetchone()[0], 'legacy')
 			self.assertNotIn('delete_end_keyword', {r[1] for r in previous.execute('PRAGMA table_info(commands)')})
 			self.assertEqual(previous.execute('PRAGMA integrity_check').fetchone()[0], 'ok')

@@ -88,13 +88,20 @@ class Screens(ScreenCase):
 			before = await models.get_settings(2)
 			await settings.set_interval(event(text=value), self.bot)
 			self.assertEqual(await models.get_settings(2), before)
+		original = before['interval_ms']
 		await settings.set_interval(event(text='500'), self.bot)
-		self.assertIn('500', self.buttons()[b'settings_interval'])
+		await settings.settings_dashboard(event(), self.bot)
+		label = i18n.text(2, 'settings.interval').rstrip(':')
+		self.assertEqual(self.buttons()[b'settings_interval'], f'{label}: 500ms')
 		for leave in (settings.settings_dashboard, start.start_handler):
 			await settings.ask_interval(event(), self.bot)
 			await leave(event(), self.bot)
 			await settings.set_interval(event(text='800'), self.bot)
 			self.assertEqual((await models.get_settings(2))['interval_ms'], 500)
+		await settings.ask_interval(event(), self.bot)
+		await settings.set_interval(event(text=str(original)), self.bot)
+		self.assertEqual(await models.get_settings(2), before)
+		self.assertEqual(self.buttons()[b'settings_interval'], f'{label}: {original}ms')
 
 	async def check_toggle(self, action, field, value):
 		await settings.settings_dashboard(event(), self.bot)
@@ -136,7 +143,11 @@ class Screens(ScreenCase):
 		await commands.commands_process(event(1, text='\n'.join(before[k] for k in updates)), self.bot)
 		self.assertEqual(await models.get_commands(), before)
 
-	async def test_f38_single_command(self):
+	async def test_f38_stop_keyword_only(self):
+		before = await models.get_commands()
+		await self.check_command('lists', {'start_keyword': before['start_keyword'], 'stop_keyword': 'local_stop'})
+
+	async def test_single_command(self):
 		await self.check_command('delme', {'delete_me_keyword': 'local_one'})
 
 	async def test_f39_command_pair(self):
@@ -178,8 +189,10 @@ class Membership(ScreenCase):
 		await self.assert_preserved()
 
 	async def test_f11_duplicate(self):
-		for identifier in ('2', '@member'):
+		for identifier, expected in [('2', 2), ('@member', '@member')]:
+			self.bot.get_entity.reset_mock()
 			await self.add(identifier)
+			self.bot.get_entity.assert_awaited_once_with(expected)
 			self.assertEqual(self.bot.edit_message.await_args.args[2], i18n.text(1, 'owner.member_exists'))
 			self.assertEqual(len(await models.get_all_users()), 1)
 		self.start.assert_not_awaited()
