@@ -63,6 +63,13 @@ def get_back_button(text: str, data: bytes):
 	from telethon import Button
 	return [Button.inline(text, data)]
 
+def styled_button(text: str, data: bytes, **style):
+	from telethon import Button, types
+	button = Button.inline(text, data)
+	button.style = types.KeyboardButtonStyle(**style)
+	return button
+
+
 def contact_button(user_id, key):
 	import config
 	from telethon import Button
