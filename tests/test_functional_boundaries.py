@@ -1,0 +1,146 @@
+"""Small, deterministic fixtures. No Telegram connection, real messages or recipients."""
+import asyncio
+from types import SimpleNamespace as Record
+from unittest.mock import AsyncMock, Mock, patch
+
+from telethon import types
+from database import models
+from handlers.user import kick_all, sending_task
+from handlers.user.delete import commands, engine
+from handlers.user.delete.progress import Progress
+from managers import process_manager as jobs
+from tests.support import Case
+from tests.test_operations import History
+from utils import localization as i18n
+
+
+class LocalPreview(Case):
+	async def test_f42_order_and_copy(self):
+		original = ['one', 'two', 'three']
+		settings = await models.get_settings(2)
+		for random_order in (False, True):
+			with self.subTest(random_order=random_order):
+				seen = []
+				complete = asyncio.Event()
+
+				async def capture(client, chat, item, *args, **kwargs):
+					seen.append(item)
+					if len(seen) == 4:
+						complete.set()
+						await asyncio.Event().wait()
+
+				options = dict(settings, random_send=random_order)
+				clock = Record(sleep=AsyncMock(side_effect=[None, None, None, asyncio.CancelledError()]))
+				with patch.object(sending_task, 'send_item', capture), patch.object(sending_task, 'asyncio', clock), \
+						patch.object(sending_task, 'random', Record(shuffle=list.reverse)):
+					await sending_task.start_sending_task(Record(client=None, chat_id=7), None, 2, options,
+						original, loop_forever=True)
+					try:
+						await asyncio.wait_for(complete.wait(), 2)
+					finally:
+						await jobs.stop(2, 7)
+				self.assertEqual(original, ['one', 'two', 'three'])
+				order = original[::-1] if random_order else original
+				self.assertEqual(seen, order + order[:1])
+
+	async def test_f43_text_unchanged(self):
+		item = {'type': 'text', 'content': 'مثال\nsecond'}
+		before = item.copy()
+		for left, right in [('', ''), ('[', ''), ('', ']'), ('[', ']')]:
+			client = AsyncMock()
+			await sending_task.send_item(client, 7, item, left, right)
+			client.send_message.assert_awaited_once_with(7, left + before['content'] + right, reply_to=None)
+			self.assertEqual(item, before)
+
+	async def test_f48_identity_and_revocation(self):
+		client = AsyncMock()
+		client.get_entity.return_value = Record(first_name='Fixture')
+		await sending_task.send_item(client, 7, 'preview', mention_id=12)
+		client.get_entity.assert_awaited_once_with(12)
+		client.send_message.assert_awaited_once_with(7, '[Fixture](tg://user?id=12) preview', reply_to=None)
+		client.reset_mock()
+		await sending_task.send_item(client, 7, 'preview', mention_id=12, valid=lambda: False)
+		client.send_message.assert_not_awaited()
+		await sending_task.send_item(client, 7, 'preview')
+		client.send_message.assert_awaited_once_with(7, 'preview', reply_to=None)
+
+	async def test_f47_stop_during_wait(self):
+		from handlers.user import repeat_cmd
+		waiting = asyncio.Event()
+		gate = asyncio.Event()
+
+		async def wait_for_cancel(*args):
+			waiting.set()
+			await gate.wait()
+
+		event = Record(chat_id=7, message=Record(reply_to_msg_id=None), client=AsyncMock(), delete=AsyncMock())
+		with patch.object(sending_task, 'asyncio', Record(sleep=wait_for_cancel)):
+			await repeat_cmd.process_repeat_command(event, 2, 'repeat fixture', 'repeat fixture',
+				'repeat', await models.get_settings(2))
+			await asyncio.wait_for(waiting.wait(), 2)
+			task = jobs.active_processes[2][7]
+			event.client.send_message.assert_awaited_once()
+			await jobs.stop(2, 7)
+			self.assertTrue(task.done())
+			self.assertFalse(jobs.is_running(2, 7))
+			gate.set()
+			await asyncio.sleep(0)
+			event.client.send_message.assert_awaited_once()
+
+
+class Protection(Case):
+	async def test_f61_do_not_cross_boundaries(self):
+		await models.toggle_excluded_messages(10, [8])
+		for text, reply, expected in [('delete 3', None, [9, 7]), ('delete', 6, [9, 7, 6])]:
+			with self.subTest(text=text):
+				client = History(12)
+				event = Record(client=client, chat_id=10, delete=AsyncMock(),
+					message=Record(id=10, message=text, reply_to_msg_id=reply))
+				with patch.object(engine, 'send_notification'), patch.object(jobs, 'send_notification'):
+					self.assertTrue(await commands.process_delete_command(event, 2, {}, True))
+					await asyncio.wait_for(jobs.active_processes[2][10], 2)
+					await asyncio.sleep(0)
+				self.assertEqual(client.targets(), expected)
+
+	async def test_f65_summary_matches_received_events(self):
+		for size in (81, 1541):
+			with self.subTest(size=size):
+				progress = Progress('test', 10)
+				ids = list(range(1, size + 1))
+				progress.begin(ids)
+				await progress.update(Record(chat_id=11, deleted_ids=ids))
+				self.assertEqual((progress.deleted, progress.unknown), (0, size))
+				self.assertIn(i18n.text(2, 'delete.unknown', count=size), progress.summary(user_id=2))
+				await progress.update(Record(chat_id=10, deleted_ids=ids[:-1] + [1]))
+				self.assertEqual((progress.deleted, progress.unknown), (size - 1, 1))
+				await progress.update(Record(chat_id=10, deleted_ids=ids))
+				self.assertEqual((progress.deleted, progress.unknown), (size, 0))
+				self.assertFalse(progress.pending)
+				self.assertIn(i18n.text(2, 'delete.confirmed', count=size), progress.summary(user_id=2))
+
+	async def test_f66_deny_without_rights(self):
+		client = AsyncMock()
+		client.iter_participants = Mock()
+		client.get_permissions.return_value = Record(is_creator=False, ban_users=False)
+		event = Record(client=client, chat_id=7, get_chat=AsyncMock(return_value=object.__new__(types.Chat)))
+		with patch.object(kick_all, 'send_notification') as notice:
+			await kick_all.handle_kickall(event, 2)
+		notice.assert_awaited_once_with(2, i18n.text(2, 'kickall.no_permission'))
+		client.iter_participants.assert_not_called()
+		client.kick_participant.assert_not_awaited()
+
+	async def test_f66_exempt_accounts(self):
+		async def exempt(chat):
+			yield Record(id=2, bot=False)
+			yield Record(id=3, bot=True)
+
+		client = AsyncMock()
+		client.get_me.return_value = Record(id=2)
+		client.get_permissions.return_value = Record(is_creator=True)
+		client.iter_participants = Mock(side_effect=exempt)
+		event = Record(client=client, chat_id=7, get_chat=AsyncMock(return_value=object.__new__(types.Chat)))
+		with patch.object(kick_all, 'send_notification', return_value=None), patch.object(kick_all, 'finish') as finish:
+			await kick_all.handle_kickall(event, 2)
+		client.iter_participants.assert_called_once()
+		client.kick_participant.assert_not_awaited()
+		finish.assert_awaited_once_with(2, None, i18n.text(2, 'kickall.done', chat='7', kicked=0, skipped=2))
