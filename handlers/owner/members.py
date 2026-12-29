@@ -2,7 +2,7 @@ from utils.setup_env import numeric_id
 import logging
 from telethon import events, Button, types
 from utils import localization as i18n
-from utils.ui import send_or_edit, set_state, get_state, get_back_button
+from utils.ui import send_or_edit, set_state, get_state, get_back_button, styled_button
 from database import models
 import config
 
@@ -22,7 +22,7 @@ async def members_dashboard(event, client):
 	buttons.append([Button.inline(i18n.text(user_id, 'owner.add_member_btn'), b'member_add')])
 	buttons.append(get_back_button(i18n.text(user_id, 'settings.back'), b'main_menu'))
 	
-	await send_or_edit(event, client, i18n.text(user_id, 'start.manage_members_btn'), buttons)
+	await send_or_edit(event, client, f"**{i18n.text(user_id, 'start.manage_members_btn')}**", buttons)
 
 async def add_member_start(event, client):
 	user_id = event.sender_id
@@ -113,14 +113,14 @@ async def member_manage(event, client):
 	if action == 'show':
 		toggle = (i18n.text(event.sender_id, 'owner.resume'), 'resume') if row['is_paused'] else (i18n.text(event.sender_id, 'owner.pause'), 'pause')
 		buttons = [
-			[Button.inline(i18n.text(event.sender_id, 'owner.remove'), f'member_remove_{target}'.encode())],
-			[Button.inline(i18n.text(event.sender_id, 'owner.purge'), f'member_purge_{target}'.encode())],
+			[styled_button(i18n.text(event.sender_id, 'owner.remove'), f'member_remove_{target}'.encode(), bg_danger=True)],
+			[styled_button(i18n.text(event.sender_id, 'owner.purge'), f'member_purge_{target}'.encode(), bg_danger=True)],
 			[Button.inline(toggle[0], f'member_{toggle[1]}_{target}'.encode())],
 			get_back_button(i18n.text(event.sender_id, 'settings.return'), b'owner_members')
 		]
 		return await send_or_edit(event, client, f"{row['username'] or ''} · {target}", buttons)
 	if action == 'purge':
-		buttons = [[Button.inline(i18n.text(event.sender_id, 'owner.confirm'), f'member_confirm_{target}'.encode())], get_back_button(i18n.text(event.sender_id, 'settings.return'), b'owner_members')]
+		buttons = [[styled_button(i18n.text(event.sender_id, 'owner.confirm'), f'member_confirm_{target}'.encode(), bg_danger=True)], get_back_button(i18n.text(event.sender_id, 'settings.return'), b'owner_members')]
 		return await send_or_edit(event, client, i18n.text(event.sender_id, 'owner.question', target=target), buttons)
 	if action == 'resume':
 		await db.execute("UPDATE users SET is_paused = 0 WHERE user_id = ?", (target,))

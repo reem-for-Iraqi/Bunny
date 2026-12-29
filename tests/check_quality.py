@@ -9,7 +9,6 @@ import subprocess
 LEGACY = {
     ('handlers/user/kick_all.py', 'handle_kickall'): 19,
     ('handlers/user/mute_incoming.py', 'reply'): 12,
-    ('handlers/user/report/flow.py', 'request'): 11,
     ('handlers/user/sending_task.py', 'start_sending_task'): 17,
     ('handlers/user/sending_task.py', 'task_loop'): 14,
     ('handlers/user/start_cmd.py', 'process_start_command'): 16,

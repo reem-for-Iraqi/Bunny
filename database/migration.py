@@ -98,6 +98,9 @@ def initialize(conn):
 	snapshots.protect_old()
 	migrate_tables(conn)
 	ensure_permissions(conn)
+	conn.execute("""CREATE TABLE IF NOT EXISTS guide_overrides (
+		language TEXT NOT NULL, page TEXT NOT NULL, body TEXT NOT NULL,
+		PRIMARY KEY(language, page))""")
 	if not conn.execute("SELECT 1 FROM commands").fetchone():
 		conn.execute("INSERT INTO commands DEFAULT VALUES")
 	if config.OWNER_ID:

@@ -1,6 +1,6 @@
 from telethon import events, Button
 from utils import localization as i18n
-from utils.ui import send_or_edit, set_state, contact_button
+from utils.ui import send_or_edit, set_state, contact_button, styled_button
 from database import models
 from handlers.user.auth import pending
 from managers import process_manager
@@ -39,10 +39,11 @@ async def start_handler(event, client):
 	if await pending(user_id):
 		buttons.append([Button.inline(i18n.text(user_id, 'start.recheck'), b'user_logout')])
 	elif session_str:
-		buttons.append([Button.inline(i18n.text(user_id, 'start.logout_btn'), b'user_logout')])
+		buttons.append([styled_button(i18n.text(user_id, 'start.logout_btn'), b'user_logout', bg_danger=True)])
 		is_active = settings['is_active'] if settings and 'is_active' in settings.keys() else 1
 		toggle_btn = i18n.text(user_id, 'start.toggle_off_btn') if is_active else i18n.text(user_id, 'start.toggle_on_btn')
-		buttons.append([Button.inline(toggle_btn, b'toggle_script')])
+		button = styled_button(toggle_btn, b'toggle_script', bg_danger=True) if is_active else Button.inline(toggle_btn, b'toggle_script')
+		buttons.append([button])
 	else:
 		buttons.append([Button.inline(i18n.text(user_id, 'start.session_btn'), b'user_auth')])
 		
@@ -52,15 +53,17 @@ async def start_handler(event, client):
 		buttons.append([Button.inline(i18n.text(user_id, 'advanced.title'), b'advanced_menu')])
 
 	if process_manager.active_processes.get(user_id):
-		buttons.append([Button.inline(i18n.text(user_id, 'advanced.mine' if user_id == config.OWNER_ID else 'start.stop_all_btn'), b'stop_all_processes')])
+		stop_text = i18n.text(user_id, 'advanced.mine' if user_id == config.OWNER_ID else 'start.stop_all_btn')
+		buttons.append([styled_button(stop_text, b'stop_all_processes', bg_danger=True)])
 		
 	buttons.append([Button.inline(i18n.text(user_id, 'mute.btn'), b'mute_dashboard')])
 	if session_str:
 		buttons.append([Button.inline(i18n.text(user_id, 'report.btn'), b'report_start')])
+	buttons.append([styled_button(i18n.text(user_id, 'guide.title'), b'guide:open', bg_primary=True)])
 	buttons.append([Button.inline(i18n.text(user_id, 'start.refresh_btn'), b'refresh_dashboard')])
 		
 	text = i18n.text(user_id, 'start.owner_dashboard' if user_id == config.OWNER_ID else 'start.user_dashboard')
-	await send_or_edit(event, client, text, buttons, force_new=force_new)
+	await send_or_edit(event, client, f'**{text}**', buttons, force_new=force_new)
 
 async def stop_all_handler(event, client):
 	user_id = event.sender_id

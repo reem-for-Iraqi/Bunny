@@ -11,6 +11,12 @@
 !managers/*.py
 !utils/
 !utils/*.py
+!docs/
+!docs/guide/
+!docs/guide/ar/
+!docs/guide/en/
+!docs/guide/ar/*.md
+!docs/guide/en/*.md
 !handlers/
 !handlers/**/
 !handlers/**/*.py

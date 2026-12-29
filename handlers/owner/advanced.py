@@ -15,8 +15,10 @@ confirmation = {}
 def label(key, **values):
 	return i18n.text(config.OWNER_ID, 'advanced.'+key, **values)
 
-def button(key, action=None):
-	return [Button.inline(label(key), ('advanced_'+(action or key)).encode())]
+def button(key, action=None, **style):
+	text = label(key)
+	data = ('advanced_'+(action or key)).encode()
+	return [ui.styled_button(text, data, **style) if style else Button.inline(text, data)]
 
 def authorized(event):
 	return bool(config.OWNER_ID and event.sender_id == config.OWNER_ID and event.is_private)
@@ -34,15 +36,16 @@ async def panel(event, bot):
 	ui.set_state(config.OWNER_ID,None)
 	if recovery.rescue:
 		return await show(event,bot,label('rescue'),[button('restore')],None)
-	rows = [button('permissions'),button('data'),button('health'),button('stop')]
+	guide = Button.inline(i18n.text(config.OWNER_ID, 'guide.manage'), b'guide:manage')
+	rows = [button('permissions'), [guide], button('data'), button('health'), button('stop', bg_danger=True)]
 	rows.append([Button.inline(label('back'),b'main_menu')])
-	await show(event,bot,label('title'),rows,None)
+	await show(event,bot,f"**{label('title')}**",rows,None)
 
 async def data(event, bot):
 	info = backups.state()
 	entries = info.get('entries',[])
 	text = label('channel', channel=info.get('channel','-'), last=stamp(entries[-1]) if entries else '-')
-	rows = [button('bind'),button('save'),button('restore')]
+	rows = [button('bind'),button('save', bg_success=True),button('restore')]
 	await show(event, bot, text, rows)
 
 async def background(bot):
@@ -68,7 +71,7 @@ async def preview(event, bot, item=None, message=None):
 		except Exception as exc:
 			logging.warning('Restore attachment cleanup: %s',type(exc).__name__)
 	await show(event,bot,label('confirm_restore',members=members,files=files),
-		[button('confirm','apply_'+token),button('cancel','cancel')],None)
+		[button('confirm','apply_'+token, bg_danger=True),button('cancel','cancel')],None)
 
 async def receive(event, bot):
 	if not authorized(event) or event.raw_text == '/start':
@@ -126,7 +129,7 @@ async def policy_panel(event, bot, action):
 		name = i18n.text(uid, 'permissions.' + feature)
 		state = i18n.text(uid, 'permissions.' + mode)
 		rows.append([Button.inline(f'{name} · {state}', ('advanced_restrict_' + feature).encode())])
-	return await show(event, bot, label('permissions'), rows)
+	return await show(event, bot, f"**{label('permissions')}**", rows)
 
 async def stop_panel(event, bot, action):
 	if action == 'stop':
@@ -135,7 +138,7 @@ async def stop_panel(event, bot, action):
 			return await show(event,bot,label('none'))
 		token = secrets.token_hex(8)
 		confirmation.update(token=token, expires=time.monotonic()+60)
-		return await show(event,bot,label('confirm_stop',count=count,users=users),[button('confirm','halt_'+token),button('cancel','cancel')],None)
+		return await show(event,bot,label('confirm_stop',count=count,users=users),[button('confirm','halt_'+token, bg_danger=True),button('cancel','cancel')],None)
 	if action.startswith('halt_'):
 		if confirmation.get('token') != action[5:] or confirmation['expires'] <= time.monotonic():
 			return await panel(event,bot)
@@ -167,7 +170,7 @@ async def restore_panel(event, bot, action):
 		except (OSError,ValueError,AttributeError):
 			entries = []
 		rows = [[Button.inline(stamp(item), f"advanced_pick_{item['id']}".encode())] for item in sorted(reversed(entries), key=lambda e: bool(e.get('partial')))]
-		return await show(event,bot,label('choose'),rows+[button('upload')])
+		return await show(event,bot,label('choose'),rows+[button('upload', bg_primary=True)])
 	if action.startswith('pick_'):
 		item = next(x for x in backups.state()['entries'] if str(x['id']) == action[5:])
 		return await preview(event,bot,item=item)

@@ -36,7 +36,7 @@ async def settings_dashboard(event, client):
 	
 	buttons.append(get_back_button(i18n.text(user_id, 'settings.back'), b'main_menu'))
 	
-	text = i18n.text(user_id, 'settings.title') + '\n\n' + i18n.text(user_id, 'settings.warning')
+	text = f"**{i18n.text(user_id, 'settings.title')}**\n\n" + i18n.text(user_id, 'settings.warning')
 	await send_or_edit(event, client, text, buttons)
 
 async def settings_toggle(event, client):
@@ -109,7 +109,7 @@ async def select_language(event, client):
 			[Button.inline(i18n.text(user_id, 'settings.arabic'), b'language_ar'), Button.inline(i18n.text(user_id, 'settings.english'), b'language_en')],
 			get_back_button(i18n.text(user_id, 'settings.back'), b'user_settings')
 		]
-		return await send_or_edit(event, client, i18n.text(user_id, 'settings.choose'), buttons)
+		return await send_or_edit(event, client, f"**{i18n.text(user_id, 'settings.choose')}**", buttons)
 	if event.data not in (b'language_ar', b'language_en'):
 		return
 	value = event.data[-2:].decode()

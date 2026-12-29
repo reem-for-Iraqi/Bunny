@@ -1,1 +1,4 @@
- 
+REPORT_LINKS = 'report_links'
+REPORT_REASON = 'report_reason'
+REPORT_COMMENT = 'report_comment'
+REPORT_STATES = (REPORT_LINKS, REPORT_REASON, REPORT_COMMENT)

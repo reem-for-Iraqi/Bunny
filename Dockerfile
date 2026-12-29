@@ -18,6 +18,7 @@ COPY database/ database/
 COPY managers/ managers/
 COPY handlers/ handlers/
 COPY utils/ utils/
+COPY docs/guide/ docs/guide/
 COPY docker/entrypoint.sh /app/entrypoint.sh
 WORKDIR /state
 USER 10001:10001
