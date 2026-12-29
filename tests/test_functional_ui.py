@@ -194,6 +194,8 @@ class Membership(ScreenCase):
 			await self.add(identifier)
 			self.bot.get_entity.assert_awaited_once_with(expected)
 			self.assertEqual(self.bot.edit_message.await_args.args[2], i18n.text(1, 'owner.member_exists'))
+			self.assertEqual(set(self.buttons()), {b'member_add'})
+			self.assertIsNone(ui.get_state(1))
 			self.assertEqual(len(await models.get_all_users()), 1)
 		self.start.assert_not_awaited()
 		await self.assert_preserved()
@@ -217,6 +219,8 @@ class Membership(ScreenCase):
 	async def test_f14_cancel_purge(self):
 		await self.manage('purge')
 		self.assertIn(b'member_confirm_2', self.buttons())
+		self.assertEqual(set(self.buttons()), {b'member_confirm_2', b'member_show_2'})
+		await self.manage('show')
 		self.assertIn(b'owner_members', self.buttons())
 		await members.members_dashboard(event(1), self.bot)
 		self.assertTrue(await models.allowed(2))

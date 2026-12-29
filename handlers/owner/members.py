@@ -59,10 +59,7 @@ async def add_member_process(event, client):
 			await send_or_edit(
 				event, client,
 				i18n.text(user_id, 'owner.member_exists'),
-				buttons=[
-					get_back_button(i18n.text(user_id, 'start.manage_members_btn'), b'owner_members'),
-					get_back_button(i18n.text(user_id, 'settings.back'), b'main_menu')
-				]
+				buttons=[get_back_button(i18n.text(user_id, 'settings.back'), b'member_add')]
 			)
 			set_state(user_id, None)
 			return
@@ -77,10 +74,11 @@ async def add_member_process(event, client):
 
 		await members_dashboard(event, client)
 	except Exception:
+		set_state(user_id, None)
 		await send_or_edit(
 			event, client,
 			i18n.text(user_id, 'owner.lookup_error'),
-			buttons=[get_back_button(i18n.text(user_id, 'settings.back'), b'owner_members')]
+			buttons=[get_back_button(i18n.text(user_id, 'settings.back'), b'member_add')]
 		)
 
 async def purge_member(target):
@@ -118,9 +116,10 @@ async def member_manage(event, client):
 			[Button.inline(toggle[0], f'member_{toggle[1]}_{target}'.encode())],
 			get_back_button(i18n.text(event.sender_id, 'settings.return'), b'owner_members')
 		]
-		return await send_or_edit(event, client, f"{row['username'] or ''} · {target}", buttons)
+		return await send_or_edit(event, client, f"{row['username'] or ''} · {target}", buttons, parse_mode=None)
 	if action == 'purge':
-		buttons = [[styled_button(i18n.text(event.sender_id, 'owner.confirm'), f'member_confirm_{target}'.encode(), bg_danger=True)], get_back_button(i18n.text(event.sender_id, 'settings.return'), b'owner_members')]
+		buttons = [[styled_button(i18n.text(event.sender_id, 'owner.confirm'), f'member_confirm_{target}'.encode(), bg_danger=True)],
+			get_back_button(i18n.text(event.sender_id, 'settings.back'), f'member_show_{target}'.encode())]
 		return await send_or_edit(event, client, i18n.text(event.sender_id, 'owner.question', target=target), buttons)
 	if action == 'resume':
 		await db.execute("UPDATE users SET is_paused = 0 WHERE user_id = ?", (target,))
