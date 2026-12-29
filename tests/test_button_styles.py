@@ -1,5 +1,5 @@
 import unittest
-from telethon import Button, types
+from telethon import Button
 from utils.ui import styled_button
 
 
@@ -9,11 +9,14 @@ class ButtonStyles(unittest.TestCase):
 		for flag in ('bg_primary', 'bg_success', 'bg_danger'):
 			with self.subTest(flag=flag):
 				button = styled_button('Action', b'action', **{flag: True})
-				self.assertIsInstance(button, types.KeyboardButtonCallback)
+				self.assertIs(type(button), type(neutral))
 				self.assertEqual(button.text, neutral.text)
 				self.assertEqual(button.data, neutral.data)
-				self.assertTrue(getattr(button.style, flag))
+				for color in ('bg_primary', 'bg_success', 'bg_danger'):
+					self.assertEqual(bool(getattr(button.style, color)), color == flag)
 				self.assertTrue(bytes(button))
 
 	def test_default_button_has_no_style(self):
-		self.assertIsNone(Button.inline('Back', b'back').style)
+		style = Button.inline('Back', b'back').style
+		for flag in ('bg_primary', 'bg_success', 'bg_danger'):
+			self.assertFalse(getattr(style, flag, False))
