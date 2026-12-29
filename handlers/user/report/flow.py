@@ -138,22 +138,25 @@ async def resolve(event, client, data):
 	await probe(event, client, user_client, data)
 
 
-async def probe(event, client, user_client, data):
+async def submit(event, client, user_client, data, option=b'', text=''):
 	user_id = event.sender_id
 	try:
-		answer = await user_client(ReportRequest(data['peer'], [data['ids'][0]], b'', ''))
+		return await user_client(ReportRequest(data['peer'], [data['ids'][0]], option, text))
 	except errors.FloodWaitError as e:
-		set_state(user_id, None)
-		return await screen(event, client, stopped_text(user_id, data['ids'],
-			i18n.text(user_id, 'report.wait', seconds=e.seconds)))
+		reason = i18n.text(user_id, 'report.wait', seconds=e.seconds)
 	except errors.RPCError:
-		set_state(user_id, None)
-		return await screen(event, client, stopped_text(user_id, data['ids'],
-			i18n.text(user_id, 'report.rejected')))
+		reason = i18n.text(user_id, 'report.rejected')
 	except Exception:
-		set_state(user_id, None)
-		return await screen(event, client, stopped_text(user_id, data['ids'],
-			i18n.text(user_id, 'report.unknown')))
+		reason = i18n.text(user_id, 'report.unknown')
+	set_state(user_id, None)
+	await screen(event, client, stopped_text(user_id, data['ids'], reason))
+	return None
+
+
+async def probe(event, client, user_client, data):
+	answer = await submit(event, client, user_client, data)
+	if answer is None:
+		return
 	await advance(event, client, data, answer)
 
 
@@ -172,7 +175,8 @@ async def advance(event, client, data, answer):
 		rows = []
 		if answer.optional:
 			rows.append([Button.inline(i18n.text(user_id, 'report.skip_btn'), f'report_skip_{data["token"]}'.encode())])
-		return await screen(event, client, i18n.text(user_id, 'report.ask_message'), rows)
+		key = 'report.ask_message_optional' if answer.optional else 'report.ask_message'
+		return await screen(event, client, i18n.text(user_id, key), rows)
 	if isinstance(answer, types.ReportResultReported):
 		set_state(user_id, None)
 		return await launch(event, client, data)
@@ -201,20 +205,9 @@ async def choose(event, client):
 		return await screen(event, client, i18n.text(user_id, 'report.no_session'))
 	option = data['options'][index]
 	data.update(path=data.get('path', []) + [option])
-	try:
-		answer = await user_client(ReportRequest(data['peer'], [data['ids'][0]], option, ''))
-	except errors.FloodWaitError as e:
-		set_state(user_id, None)
-		return await screen(event, client, stopped_text(user_id, data['ids'],
-			i18n.text(user_id, 'report.wait', seconds=e.seconds)))
-	except errors.RPCError:
-		set_state(user_id, None)
-		return await screen(event, client, stopped_text(user_id, data['ids'],
-			i18n.text(user_id, 'report.rejected')))
-	except Exception:
-		set_state(user_id, None)
-		return await screen(event, client, stopped_text(user_id, data['ids'],
-			i18n.text(user_id, 'report.unknown')))
+	answer = await submit(event, client, user_client, data, option)
+	if answer is None:
+		return
 	await advance(event, client, data, answer)
 
 

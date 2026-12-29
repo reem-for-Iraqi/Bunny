@@ -2,7 +2,7 @@
 
 # Report messages
 
-Submit one report for several messages in the same channel or group.
+Report several messages from the same channel or group in one go. The bot sends the report in automatic rounds over the same messages until it is complete.
 
 **Dashboard → Report**
 
