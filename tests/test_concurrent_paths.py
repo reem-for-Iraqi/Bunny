@@ -1,0 +1,327 @@
+"""Pause work at explicit boundaries and check the observable outcome."""
+
+import asyncio
+from collections import OrderedDict
+from pathlib import Path
+from types import SimpleNamespace as Row
+from unittest.mock import AsyncMock, Mock, patch
+
+from telethon import errors, events, types
+from database import models, db
+from handlers.owner import members, advanced
+from handlers.user import (
+	mute_incoming as mute,
+	interaction_reply as replies,
+	lists,
+	list_editor,
+	sending_task,
+)
+from handlers.user.delete import commands, engine
+from handlers.user.delete.progress import Progress
+from managers import access, client_events, keep_online, permissions, process_manager as jobs, recovery
+from managers import session_manager as sessions
+from tests import test_functional_ui as screens
+from utils import ui, localization as lang
+
+
+class InFlight(screens.ScreenCase):
+	async def asyncSetUp(self):
+		await super().asyncSetUp()
+		self.enterContext(patch.multiple(mute, checking={}, pending={}, queues={}))
+		self.enterContext(patch.object(sessions, 'bot_client', self.bot))
+		self.enterContext(patch.object(ui, 'recent', OrderedDict()))
+		self.event = Row(client=AsyncMock(), chat_id=7, sender_id=9, delete=AsyncMock(), id=30)
+		self.event.client.get_entity.return_value = Row(first_name='Sam')
+		await models.add_list(2, 'demo', ['A', 'B'])
+		await models.update_settings(2, mute_reply=1, active_list_id=1, interval_ms=100)
+		await models.add_muted_user(2, 7, 'test', 9, 'user')
+
+	async def test_revoke_while_checking_mute(self):
+		started, release = asyncio.Event(), asyncio.Event()
+
+		async def checking(*args):
+			started.set()
+			await release.wait()
+			return True
+
+		with patch.object(models, 'is_user_muted', checking):
+			task = asyncio.create_task(mute.process_mute_incoming(self.event, 2))
+			await asyncio.wait_for(started.wait(), 2)
+			mute.revoke('mute')
+			release.set()
+			self.assertTrue(await task)
+		self.event.delete.assert_not_awaited()
+		self.assertFalse(mute.checking)
+
+	async def test_revoke_during_reply(self):
+		started = asyncio.Event()
+
+		async def lookup(uid):
+			started.set()
+			await asyncio.Event().wait()
+
+		self.event.client.get_entity.side_effect = lookup
+		task = asyncio.create_task(mute.process_mute_incoming(self.event, 2))
+		await asyncio.wait_for(started.wait(), 2)
+		mute.revoke('mute_reply')
+		self.assertTrue(await asyncio.wait_for(task, 2))
+		self.assertFalse(mute.queues)
+		self.assertFalse(mute.pending)
+		self.event.client.send_message.assert_not_awaited()
+
+	async def test_missing_or_restricted_mute_content(self):
+		for items in ([], [dict(type='media', file_path='data/media/2/missing')]):
+			await models.update_list(1, 2, 'demo', items)
+			self.assertTrue(await mute.process_mute_incoming(self.event, 2))
+		await models.add_list(1, 'shared', ['shared'], is_ready=True)
+		await models.update_settings(2, active_list_id=2)
+		permissions.restricted.add('ready')
+		self.assertTrue(await mute.process_mute_incoming(self.event, 2))
+		self.event.client.send_message.assert_not_awaited()
+		permissions.restricted.clear()
+		self.event.delete.side_effect = OSError
+		self.event.client.send_message.side_effect = OSError
+		with self.assertLogs(level='WARNING'):
+			self.assertTrue(await mute.process_mute_incoming(self.event, 2))
+		self.event.client.send_message.assert_awaited_once()
+		self.assertFalse(mute.pending)
+		self.assertFalse(mute.queues)
+
+	async def test_deleting_active_list_cancels_only_that_list(self):
+		for key in (1, 2):
+			await jobs.start(2, key, 'interaction', replies.InteractionState(['A'], '', '', None, key))
+		await lists.delete_list(screens.event(data=b'list_delete_1'), self.bot)
+		self.assertFalse(jobs.is_running(2, 1))
+		self.assertTrue(jobs.is_running(2, 2))
+		self.assertIsNone((await models.get_settings(2))['active_list_id'])
+
+	async def test_stop_waits_for_pending_interaction(self):
+		state = replies.InteractionState(['one', 'two'], '', '', None, 1)
+		await jobs.start(2, 7, 'interaction', state)
+		started = asyncio.Event()
+
+		async def wait(*args, **kwargs):
+			started.set()
+			await asyncio.Event().wait()
+
+		self.event.client.send_message.side_effect = wait
+		handler = asyncio.create_task(replies.process_interaction_reply(self.event, 2))
+		await asyncio.wait_for(started.wait(), 2)
+		self.assertEqual(await jobs.stop(2, 7, 'kick'), 0)
+		self.assertEqual(await jobs.stop(2, 7), 1)
+		await asyncio.gather(handler, return_exceptions=True)
+		self.assertFalse(jobs.is_running(2, 7))
+		self.assertFalse(state.pending)
+		self.assertFalse(state.items)
+
+	async def test_cancelled_preparation_never_starts_sender(self):
+		async def cancelled():
+			asyncio.current_task().cancel()
+			try:
+				await asyncio.sleep(0)
+			except asyncio.CancelledError:
+				return await jobs.start(2, 7, 'send', asyncio.sleep(0))
+
+		self.assertFalse(await asyncio.create_task(cancelled()))
+		self.assertFalse(jobs.is_running(2, 7))
+
+	async def test_removing_file_during_send_advances_to_text(self):
+		path = Path('data/media/2/voice.ogg')
+		path.parent.mkdir(parents=True)
+		path.write_bytes(b'voice')
+
+		async def disappear(*args, **kwargs):
+			path.unlink()
+			raise OSError
+
+		self.event.client.send_file.side_effect = disappear
+		items = [dict(type='voice', file_path=str(path)), 'remaining']
+		settings = await models.get_settings(2)
+		await sending_task.start_sending_task(self.event, None, 2, settings, items)
+		await jobs.active_processes[2][7]
+		self.assertEqual(self.event.client.send_message.await_args.args[1], 'remaining')
+		self.event.client.send_message.side_effect = OSError
+		with self.assertLogs(level='ERROR'):
+			await sending_task.start_sending_task(self.event, None, 2, settings, ['one', 'two'])
+			await jobs.active_processes[2][7]
+		self.assertEqual(self.event.client.send_message.await_count, 2)
+
+	async def test_reply_falls_back_to_same_speaker(self):
+		self.event.client.get_messages.side_effect = [None, [Row(sender_id=9, chat_id=7, id=55)]]
+		await sending_task.start_sending_task(
+			self.event, 10, 2, await models.get_settings(2), ['ok'], fallback_mention_id=9
+		)
+		await jobs.active_processes[2][7]
+		self.assertEqual(self.event.client.send_message.await_args.kwargs['reply_to'], 55)
+
+	async def test_inflight_restore_gate(self):
+		bot = access.OrderedBot(None, 1, 'offline')
+		self.addAsyncCleanup(bot.disconnect)
+		deliver = AsyncMock()
+		with patch.object(recovery, 'maintenance', True):
+			await bot.ordered(2, deliver, 1)
+		await bot.deliver(2, deliver, 2, bot.generation - 1)
+		deliver.assert_not_awaited()
+		await bot.ordered(1, deliver, 3)
+		deliver.assert_awaited_once_with(3)
+		self.assertFalse(bot.active)
+		with patch('telethon.TelegramClient._dispatch_update', new_callable=AsyncMock) as other:
+			await bot._dispatch_update(types.UpdateDeleteMessages([], 1, 1))
+			other.assert_awaited_once()
+
+	async def test_access_denial_and_notification_close(self):
+		event = screens.event()
+		event.is_private = False
+		with self.assertRaises(events.StopPropagation):
+			await access.check(event)
+		event.is_private = True
+		event.respond = AsyncMock()
+		with (
+			patch.object(access, 'membership', side_effect=OSError),
+			self.assertRaises(events.StopPropagation),
+		):
+			await access.check(event)
+		event.respond.assert_awaited_once()
+		event.data = b'close_notif'
+		await models.remove_user(2)
+		await access.check(event)
+		event.answer.assert_not_awaited()
+
+	async def test_failed_notification_cooldown_is_released(self):
+		self.bot.send_message.side_effect = [OSError(), Row(id=7)]
+		with self.assertLogs(level='ERROR'):
+			await ui.send_notification(2, 'offline', topic='status')
+		self.assertFalse(ui.recent)
+		self.assertEqual((await ui.send_notification(2, 'retry', topic='status')).id, 7)
+		await ui.send_notification(2, 'duplicate', topic='status')
+		self.assertEqual(self.bot.send_message.await_count, 2)
+		ui.recent.update((i, 1) for i in range(511))
+		self.bot.send_message.side_effect = None
+		await ui.send_notification(2, 'next', topic='other')
+		self.assertEqual(len(ui.recent), 512)
+
+	async def test_panel_survives_inaccessible_message(self):
+		ui.last_messages[2] = 80
+		self.bot.edit_message.side_effect = OSError
+		self.bot.delete_messages.side_effect = OSError
+		await ui.send_or_edit(Row(chat_id=2), self.bot, 'replacement')
+		self.assertEqual(ui.last_messages[2], 123)
+		self.bot.delete_messages.assert_awaited_once_with(2, 80)
+
+	async def test_keep_online_survives_one_ping_failure(self):
+		client = AsyncMock(side_effect=[OSError(), None])
+		client.is_connected = Mock(return_value=True)
+		clock = Row(
+			sleep=AsyncMock(side_effect=[None, asyncio.CancelledError]), CancelledError=asyncio.CancelledError
+		)
+		with patch.object(sessions, 'clients', {2: client}), patch.object(keep_online, 'asyncio', clock):
+			await keep_online._keep_online_loop(2)
+		self.assertEqual(client.await_count, 2)
+		self.assertFalse(client.await_args.args[0].offline)
+
+	async def test_partial_history_failure_keeps_unknown_count(self):
+		async def history():
+			yield Row(id=12)
+			yield Row(id=12)
+			yield Row(id=10)
+			raise OSError
+
+		progress = Progress('local', 7)
+		client = Mock()
+		client.delete_messages = AsyncMock()
+		with patch.object(engine, 'send_notification') as notify, self.assertLogs(level='WARNING'):
+			await engine.execute_delete_units(client, types.User(7), 7, 2, progress, history(), None, False)
+		self.assertEqual(progress.reason, 'delete.incomplete')
+		self.assertEqual(progress.deleted, 0)
+		client.delete_messages.assert_not_awaited()
+		notify.assert_awaited_once()
+
+	async def test_external_reply_cannot_start_deletion(self):
+		for peer in (types.PeerUser(6), object()):
+			msg = Row(message='delete', reply_to_msg_id=11, reply_to=Row(reply_to_peer_id=peer))
+			event = Row(message=msg, chat_id=7)
+			with patch.object(commands, 'send_notification') as notify:
+				await commands.process_delete_command(event, 2, {}, True)
+				notify.assert_awaited_once_with(2, lang.text(2, 'delete.same'))
+			self.assertFalse(jobs.is_running(2, 7))
+
+
+class FormFailures(screens.ScreenCase):
+	async def test_text_import_and_missing_attachment(self):
+		msg = Row(file=Row(ext='.txt'), document=True)
+		client = AsyncMock()
+		event = Row(client=client, message=msg, sender_id=2)
+		client.download_media.return_value = 'one\n\n two \n'.encode()
+		self.assertEqual([r['content'] for r in await list_editor.download(event, {})], ['one', 'two'])
+		msg.file.ext = '.jpg'
+		client.download_media.return_value = None
+		with self.assertRaises(ValueError):
+			await list_editor.download(event, {})
+		self.assertFalse(list(Path('data/media/2').iterdir()))
+
+	async def test_invalid_name_and_invalid_stored_content(self):
+		await list_editor.create_list_process(screens.event(text='ignored'), self.bot)
+		self.bot.send_message.assert_not_awaited()
+		await list_editor.create_list_start(screens.event(), self.bot)
+		await list_editor.create_list_process(screens.event(text='   '), self.bot)
+		self.assertEqual(ui.get_state(2), 'list_ask_name')
+		await lists.view_custom_lists(screens.event(), self.bot)
+		for _ in range(2):
+			await models.add_list(2, 'same', ['x'])
+		await db.execute("UPDATE lists SET content='invalid' WHERE list_id=1")
+		await lists.view_custom_lists(screens.event(), self.bot)
+		self.assertIn('?', self.buttons()[b'list_manage_1'])
+		await lists.append_to_list_start(screens.event(data=b'list_append_1'), self.bot)
+		self.assertIsNone(ui.get_state(2))
+
+	async def test_failed_member_lookup_and_logout(self):
+		event = screens.event(1, text='candidate')
+		await members.add_member_process(event, self.bot)
+		event.delete.assert_not_awaited()
+		for entity in (
+			types.User(3, bot=True),
+			types.User(3, deleted=True),
+			types.User(3, username='candidate'),
+		):
+			await members.add_member_start(event, self.bot)
+			self.bot.get_entity.return_value = entity
+			await members.add_member_process(event, self.bot)
+			self.assertEqual(bool(await models.get_user(3)), bool(entity.username))
+		await members.add_member_start(event, self.bot)
+		self.bot.get_entity.side_effect = OSError
+		await members.add_member_process(event, self.bot)
+		self.assertEqual(ui.get_state(1), None)
+		with patch.object(sessions, 'logout_client', side_effect=OSError):
+			self.assertFalse(await members.purge_member(3))
+		self.assertTrue((await models.get_user(3))['is_paused'])
+
+	async def test_busy_backup_does_not_duplicate_work(self):
+		with (
+			patch.object(advanced, 'jobs', {asyncio.current_task()}),
+			patch.object(advanced, 'launch') as launch,
+		):
+			await advanced.save_panel(screens.event(1), self.bot, 'save')
+			self.assertEqual(ui.get_state(1), 'backup_progress')
+			launch.assert_not_called()
+		await advanced.stop_panel(screens.event(1), self.bot, 'stop')
+		self.assertEqual(self.bot.edit_message.await_args.args[2], advanced.label('none'))
+
+	async def test_duplicate_session_key_stops_only_affected_worker(self):
+		client = Mock()
+		event = Row(client=client, chat_id=7, out=False)
+		worker, other = Mock(), Mock()
+		with (
+			patch.object(sessions, 'clients', {2: client}),
+			patch.object(sessions, 'workers', {2: worker, 3: other}),
+		):
+			with patch.object(
+				client_events, '_handle_message', side_effect=errors.AuthKeyDuplicatedError(None)
+			):
+				await client_events.handle_session_event(event, 2)
+			with (
+				patch.object(client_events, '_handle_message', side_effect=ValueError),
+				self.assertLogs(level='ERROR'),
+			):
+				await client_events.handle_session_event(event, 2)
+		worker.cancel.assert_called_once()
+		other.cancel.assert_not_called()

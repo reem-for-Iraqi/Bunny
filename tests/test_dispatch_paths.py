@@ -1,0 +1,189 @@
+"""Follow actual registered callbacks with local SQLite and a recording transport."""
+
+import asyncio
+from types import SimpleNamespace as Row
+from unittest.mock import AsyncMock, Mock, patch
+
+from telethon import events, types, errors
+import main
+from database import models
+from handlers.common import guide
+from handlers.owner import advanced, members
+from handlers.user import monitor
+from managers import access, client_events, session_manager as sessions, recovery, keep_online
+from tests import test_functional_ui as screens
+from utils import ui, localization as lang
+
+
+class Routes(screens.ScreenCase):
+	async def asyncSetUp(self):
+		await super().asyncSetUp()
+		self.handlers = []
+		self.bot.add_event_handler = Mock(side_effect=lambda cb, builder: self.handlers.append((cb, builder)))
+		self.bot.build_reply_markup = Mock(return_value=None)
+		self.bot.gate = lambda uid: asyncio.Lock()
+		self.enterContext(patch.object(recovery, 'rescue', False))
+		self.enterContext(patch.object(sessions, 'bot_client', self.bot))
+		self.client = AsyncMock()
+		self.client.is_connected = Mock(return_value=True)
+		self.enterContext(patch.object(sessions, 'clients', {2: self.client}))
+		await models.save_session(2, 'fixture')
+		access.register_access(self.bot)
+		advanced.register(self.bot)
+		main.register(self.bot)
+
+	async def click(self, data, uid=2):
+		e = screens.event(uid, data)
+		e.query = Row(data=data)
+		e.client, e.is_private, e.message_id = self.bot, True, 123
+		e.get_input_chat = AsyncMock(return_value=types.InputPeerSelf())
+		matches = []
+		for callback, builder in self.handlers:
+			if isinstance(builder, events.CallbackQuery) and builder.filter(e):
+				matches.append(callback)
+				try:
+					await callback(e)
+				except events.StopPropagation:
+					break
+		self.assertEqual(len(matches), 2, data)
+		return e
+
+	async def test_monitor_person_lifecycle(self):
+		await self.click(b'user_settings')
+		self.assertIn(b'monitor_dashboard', self.buttons())
+		await self.click(b'monitor_dashboard')
+		await self.click(b'monitor_add')
+		self.assertEqual(ui.get_state(2), 'monitor_add')
+		self.bot.get_entity.return_value = types.User(42, first_name='Dana')
+		await monitor.add_monitor_process(screens.event(text='42'), self.bot)
+		self.assertIn(b'monitor_manage_42', self.buttons())
+		await self.click(b'monitor_manage_42')
+		self.assertIn(b'monitor_toggle_42', self.buttons())
+		for paused in (True, False):
+			await self.click(b'monitor_toggle_42')
+			self.assertEqual((await models.get_monitored_user(2, 42))['is_paused'], paused)
+		await self.click(b'monitor_delete_42')
+		await self.click(b'monitor_manage_42')
+		self.assertNotIn(b'monitor_manage_42', self.buttons())
+		self.assertFalse(await models.get_monitored_users(2))
+		e = await self.click(b'delnotif')
+		e.delete.assert_awaited_once()
+		e.delete.side_effect = OSError
+		await monitor.delete_notification(e, self.bot)
+		self.assertEqual(e.delete.await_count, 2)
+
+	async def test_group_notifications_and_suppression(self):
+		await models.add_monitored_user(2, 42, 'Dana')
+		chat = Row(title='Team', username='team_public')
+		e = Row(
+			client=self.client,
+			chat_id=-1001234567890,
+			is_group=True,
+			sender_id=42,
+			out=False,
+			message=Row(id=55, message='meeting', fwd_from=None),
+			get_sender=AsyncMock(return_value=Row(first_name='Dana')),
+			get_chat=AsyncMock(return_value=chat),
+		)
+		for name, path in [('team_public', 'team_public'), (None, 'c/1234567890')]:
+			chat.username = name
+			await client_events.user_message_handler(e, 2)
+			call = self.bot.send_message.await_args
+			self.assertEqual(call.args[0], 2)
+			for word in ('Dana', 'Team', 'meeting'):
+				self.assertIn(word, call.args[1])
+			self.assertEqual(call.kwargs['buttons'][0][0].type.url, f'https://t.me/{path}/55')
+		self.bot.send_message.reset_mock()
+		for obj, attr, value in [
+			(e, 'out', True),
+			(e, 'is_group', False),
+			(e.message, 'fwd_from', True),
+			(e, 'client', None),
+			(e, 'sender_id', 45),
+		]:
+			with patch.object(obj, attr, value):
+				await monitor.check_and_notify_monitored_message(e, 2)
+		await models.update_monitor_status(2, 42, True)
+		await monitor.check_and_notify_monitored_message(e, 2)
+		self.bot.send_message.assert_not_awaited()
+		await models.update_monitor_status(2, 42, False)
+		self.bot.send_message.side_effect = OSError
+		with self.assertLogs(level='ERROR'):
+			await monitor.check_and_notify_monitored_message(e, 2)
+		self.assertTrue(await models.get_monitored_user(2, 42))
+
+	async def test_online_setting_and_report_cancel(self):
+		with patch.object(keep_online, 'start') as start, patch.object(keep_online, 'stop') as stop:
+			await self.click(b'settings_keep_online')
+			start.assert_called_once_with(2)
+			await self.click(b'settings_keep_online')
+			stop.assert_awaited_once_with(2)
+			self.client.is_connected.return_value = False
+			await self.click(b'settings_keep_online')
+			self.start.assert_awaited_once_with(2)
+		await self.click(b'main_menu')
+		self.assertIn(b'report_start', self.buttons())
+		await self.click(b'report_start')
+		self.assertEqual(ui.get_state(2), 'report_links')
+		await self.click(b'main_menu')
+		self.assertIsNone(ui.get_state(2))
+		self.client.assert_not_awaited()
+
+	async def test_private_and_shared_list_navigation(self):
+		await self.click(b'user_lists')
+		await self.click(b'lists_custom')
+		await self.click(b'lists_custom_create')
+		self.assertEqual(ui.get_state(2), 'list_ask_name')
+		await self.click(b'lists_custom')
+		self.assertIsNone(ui.get_state(2))
+		await self.click(b'lists_ready', 1)
+		self.assertIn(b'lists_create_ready', self.buttons())
+		await self.click(b'lists_create_ready', 1)
+		self.assertTrue(ui.get_data(1)['is_ready'])
+		await self.click(b'list_select_999')
+		self.assertIn(b'lists_ready', self.buttons())
+
+	async def test_member_confirmation_through_filters(self):
+		await self.click(b'owner_members', 1)
+		await self.click(b'member_show_2', 1)
+		await self.click(b'member_purge_2', 1)
+		key = next(k for k in self.buttons() if k.startswith(b'member_confirm_'))
+		with patch.object(members, 'purge_member', return_value=False) as remove:
+			await self.click(key, 1)
+			self.assertIn(b'owner_members', self.buttons())
+			await self.click(key, 1)
+			remove.assert_awaited_once_with(2)
+		self.assertTrue(await models.get_user(2))
+
+	async def test_guide_access_errors_and_language(self):
+		await self.click(b'guide:manage')
+		self.assertIsNone(ui.get_state(2))
+		await self.click(b'guide:manage', 1)
+		self.assertIn(b'guide:sections:ar', self.buttons())
+		await self.click(b'guide:sections:ar', 1)
+		await self.click(b'guide:group:ar:settings', 1)
+		await self.click(b'guide:edit:ar:transfer_warning', 1)
+		self.assertIn(lang.text(1, 'settings.warning_note'), self.bot.edit_message.await_args.args[2])
+		for value in ('', 'x' * 3201):
+			with self.assertRaises(events.StopPropagation):
+				await guide.receive(Row(sender_id=1, is_private=True, raw_text=value), self.bot)
+			self.assertEqual(ui.get_state(1), 'guide_edit')
+		self.bot.side_effect = errors.MessageNotModifiedError(None)
+		await self.click(b'guide:open')
+		self.assertEqual(ui.last_messages[2], 123)
+		self.bot.side_effect = errors.BadRequestError(None, 'offline')
+		with self.assertLogs(level='WARNING'):
+			await self.click(b'guide:open')
+		self.assertEqual(self.bot.edit_message.await_args.args[2], lang.text(2, 'guide.failure'))
+		await guide.preview(Row(sender_id=1, get_input_chat=AsyncMock()), self.bot, 'ar', 'online', 'sample')
+		self.assertNotEqual(ui.get_state(1), 'guide_preview')
+
+	async def test_owner_only_callbacks_do_not_write(self):
+		await self.click(b'owner_members')
+		await self.click(b'member_add')
+		await self.click(b'member_remove_2')
+		await self.click(b'owner_commands')
+		await self.click(b'advanced_menu')
+		self.bot.send_message.assert_not_awaited()
+		self.assertTrue(await models.allowed(2))
+		self.assertIsNone(ui.get_state(2))
