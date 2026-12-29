@@ -29,7 +29,7 @@ class Bot:
 async def check():
 	assert os.getuid() == 10001
 	assert main.main
-	for name in ('start_report_flow', 'handle_links_input', 'resolve', 'probe', 'advance', 'choose', 'skip', 'comment', 'launch', 'stop'):
+	for name in ('start_report_flow', 'handle_links_input', 'resolve', 'probe_report_options', 'advance_report', 'choose', 'skip', 'comment', 'launch', 'stop'):
 		assert callable(getattr(flow, name, None)), name
 	assert callable(report_handlers.register_report_handlers)
 	bot = Bot()
