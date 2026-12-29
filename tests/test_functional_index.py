@@ -1,4 +1,5 @@
 """Keep the offline plan enforceable under standard unittest discovery."""
+import sys
 import unittest
 
 from tests import functional
@@ -29,6 +30,13 @@ class Evidence(unittest.TestCase):
 					others = {k: k for k in tests if k != name}
 					self.assertEqual(functional.assess(number, others, set(others)), 'MISSING TEST: ' + name)
 					self.assertEqual(functional.assess(number, tests, set(others)), 'NOT PASSED: ' + name)
+
+	def test_installation_credit_is_host_specific(self):
+		for number, platform in [(93, 'win32'), (94, 'linux')]:
+			checks = {name: name for name in functional.EVIDENCE[number].split()}
+			status = functional.assess(number, checks, set(checks))
+			self.assertEqual(status == 'PASS (offline)', sys.platform == platform)
+		self.assertIn(95, functional.GAPS)
 
 	def test_partial_and_open_never_count_as_complete(self):
 		for number in functional.GAPS:

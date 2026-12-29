@@ -1,5 +1,6 @@
 """Run all tests and report functional evidence. Usage: python -m tests.functional"""
 import argparse
+import sys
 import unittest
 
 # Pin required checks independently of discovery so removing a test cannot increase coverage.
@@ -88,14 +89,14 @@ EVIDENCE = {
 	84: 'functional_ui.f83_f84_arabic_preview_cancel_save_reset',
 	85: 'chat_guide.preview_then_save_reset_and_replay',
 	86: 'chat_guide.live_commands_and_escaping chat_guide.catalog_titles_do_not_replace_saved_text',
-	87: 'button_styles.native_colors_preserve_text_and_callback language.catalogs',
-	88: 'chat_guide.editor_uses_selected_language_and_returns_to_group bunny.cooldown',
+	87: 'button_styles.native_colors_preserve_text_and_callback language.catalogs functional_ui.f87_dashboard_colors_and_labels',
+	88: 'chat_guide.editor_uses_selected_language_and_returns_to_group bunny.cooldown functional_ui.f88_back_one_level functional_ui.f88_fallback_preserves_notifications',
 	89: 'advanced.report reliability.ram functional_recovery.f89_health_in_both_languages',
 	90: 'safety.shutdown_cancels_hung_backup functional_recovery.f90_clean_shutdown_restart functional_recovery.f90_restart_service',
 	91: 'events.reconnect services_v16.silent_reconnect functional_recovery.f91_reconnect_wakes_waiters_once',
 	92: 'startup_v15.restart startup_v15.post_only_to_owner bunny.owner functional_recovery.f92_failed_alert_retries_then_cools_down',
-	93: 'setup_env.arabic_first_run launcher.prepare_without_network',
-	94: 'setup_env.arabic_first_run launcher.prepare_without_network',
+	93: 'setup_env.arabic_first_run launcher.prepare_without_network functional_install.f93_f94_interactive_restart functional_install.f93_f94_existing_data_blocks_setup',
+	94: 'setup_env.arabic_first_run launcher.prepare_without_network functional_install.f93_f94_interactive_restart functional_install.f93_f94_existing_data_blocks_setup',
 	96: 'database.legacy database.rollback database.legacy_settings_survive_repeated_startup functional_recovery.f96_read_preupgrade_snapshot',
 }
 
@@ -111,10 +112,17 @@ GAPS = {
 	66: 'protected accounts and missing admin rights',
 	87: 'visual checks on both language clients',
 	88: 'consistent back navigation and notification cleanup',
-	93: 'actual Windows launcher',
-	94: 'actual Linux launcher',
-	95: 'Docker volume persistence after recreation',
+	93: 'interactive setup on Windows',
+	94: 'interactive setup on Linux',
+	95: 'external check: docker/smoke.sh for this commit',
 }
+
+
+# Installation evidence is valid only for the host on which it ran.
+if sys.platform == 'win32':
+	del GAPS[93]
+elif sys.platform == 'linux':
+	del GAPS[94]
 
 
 def flatten(suite):

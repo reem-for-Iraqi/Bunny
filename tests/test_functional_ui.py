@@ -460,3 +460,48 @@ class PolicyAndGuide(ScreenCase):
 		await menu.handle(click(1, 'restore:ar:language'), self.bot)
 		await menu.handle(click(1, 'save:' + ui.get_data(1)['token']), self.bot)
 		self.assertEqual(await guide.pages('ar', False), original)
+
+
+class Navigation(ScreenCase):
+	async def test_f87_dashboard_colors_and_labels(self):
+		await models.save_session(2, 'fixture')
+		for language in ('ar', 'en'):
+			i18n.remember(2, language)
+			with self.subTest(language=language):
+				await start.start_handler(event(), self.bot)
+				rows = self.bot.mock_calls[-1].kwargs['buttons']
+				buttons = {button.type.data: button for row in rows for button in row}
+				self.assertTrue(buttons[b'guide:open'].style.bg_primary)
+				self.assertTrue(buttons[b'user_logout'].style.bg_danger)
+				self.assertEqual(buttons[b'guide:open'].text, i18n.text(2, 'guide.title'))
+				self.assertEqual(buttons[b'user_logout'].text, i18n.text(2, 'start.logout_btn'))
+				self.assertTrue(all(button.text.strip() for button in buttons.values()))
+
+	async def test_f88_back_one_level(self):
+		await start.start_handler(event(), self.bot)
+		for language in ('ar', 'en'):
+			i18n.remember(2, language)
+			for action, handler in [(b'language_menu', settings.select_language),
+					(b'settings_interval', settings.ask_interval)]:
+				with self.subTest(language=language, action=action):
+					await settings.settings_dashboard(event(), self.bot)
+					self.assertIn(action, self.buttons())
+					await handler(event(data=action), self.bot)
+					self.assertEqual(self.buttons()[b'user_settings'], i18n.text(2, 'settings.back'))
+					await settings.settings_dashboard(event(data=b'user_settings'), self.bot)
+					self.assertIsNone(ui.get_state(2))
+					self.assertEqual(self.buttons()[b'main_menu'], i18n.text(2, 'settings.back'))
+		self.bot.send_message.assert_awaited_once()
+		self.assertTrue(all(c.args[:2] == (2, 123) for c in self.bot.edit_message.await_args_list))
+		self.bot.delete_messages.assert_not_awaited()
+
+	async def test_f88_fallback_preserves_notifications(self):
+		self.bot.send_message.side_effect = [Record(id=31), Record(id=32), Record(id=33)]
+		await start.start_handler(event(), self.bot)
+		with patch.object(sessions, 'bot_client', self.bot):
+			await ui.send_notification(2, 'fixture')
+		self.assertEqual(ui.last_messages[2], 31)
+		self.bot.edit_message.side_effect = RuntimeError('unavailable')
+		await settings.settings_dashboard(event(), self.bot)
+		self.assertEqual(ui.last_messages[2], 33)
+		self.bot.delete_messages.assert_awaited_once_with(2, 31)
