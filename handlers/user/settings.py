@@ -29,6 +29,7 @@ async def settings_dashboard(event, client):
 		buttons.append([Button.inline(i18n.text(user_id, 'monitor.title'), b'monitor_dashboard')])
 		
 	buttons.append([Button.inline(f"{i18n.text(user_id, 'block_transfer.title')}: {block_transfer_status}", b'settings_block_transfer')])
+	buttons.append([Button.inline(i18n.text(user_id, 'settings.warnings'), b'settings_warnings')])
 	
 	keep_online_val = settings['keep_online'] if 'keep_online' in settings.keys() else 0
 	keep_online_text = i18n.text(user_id, 'settings.keep_online_on') if keep_online_val else i18n.text(user_id, 'settings.keep_online_off')
@@ -36,8 +37,13 @@ async def settings_dashboard(event, client):
 	
 	buttons.append(get_back_button(i18n.text(user_id, 'settings.back'), b'main_menu'))
 	
-	text = f"**{i18n.text(user_id, 'settings.title')}**\n\n" + i18n.text(user_id, 'settings.warning')
+	text = f"**{i18n.text(user_id, 'settings.title')}**\n" + i18n.text(user_id, 'settings.risk')
 	await send_or_edit(event, client, text, buttons)
+
+async def warnings(event, client):
+	uid = event.sender_id
+	rows = [get_back_button(i18n.text(uid, 'settings.back'), b'user_settings')]
+	await send_or_edit(event, client, i18n.text(uid, 'settings.warning'), rows)
 
 async def settings_toggle(event, client):
 	user_id = event.sender_id
@@ -118,6 +124,7 @@ async def select_language(event, client):
 	await settings_dashboard(event, client)
 
 def register_settings_handlers(bot):
+	bot.add_event_handler(lambda e: warnings(e, bot), events.CallbackQuery(data=b'settings_warnings'))
 	bot.add_event_handler(lambda e: select_language(e, bot), events.CallbackQuery(pattern=br'language_(menu|ar|en)$'))
 	bot.add_event_handler(lambda e: settings_dashboard(e, bot), events.CallbackQuery(data=b'user_settings'))
 	bot.add_event_handler(lambda e: settings_toggle(e, bot), events.CallbackQuery(pattern=b'settings_(random|status|mute_reply|keep_online)'))

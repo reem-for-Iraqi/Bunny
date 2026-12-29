@@ -62,9 +62,10 @@ async def bind(bot, event):
 		data = state()
 		if data.get('channel') == channel.id:
 			data['access'] = channel.access_hash
+			data['title'] = channel.title
 			store(data)
 		else:
-			store(dict(channel=channel.id, access=channel.access_hash, entries=[], next=time.time()+period))
+			store(dict(channel=channel.id, title=channel.title, access=channel.access_hash, entries=[], next=time.time()+period))
 
 async def target(bot, data):
 	peer = types.InputPeerChannel(data['channel'], data['access'])
@@ -120,7 +121,7 @@ async def verify_upload(bot, channel, data, folder):
 	store(data)
 	return True
 
-async def upload(bot, channel, data, folder):
+async def upload(bot, channel, data, folder, verifying=None):
 	path = folder / f'Bunny-{time.time_ns()}.bunny'
 	stamp = int(time.time())
 	partial = await db.archive_job(archive.create, path)
@@ -128,6 +129,8 @@ async def upload(bot, channel, data, folder):
 	message = await bot.send_file(channel, str(path), force_document=True, silent=True)
 	data['pending'] = dict(id=message.id, doc=message.document.id, digest=digest, stamp=stamp, partial=partial)
 	store(data)
+	if verifying:
+		await verifying()
 	if not await verify_upload(bot, channel, data, folder):
 		raise InvalidBackup('New backup failed verification')
 
@@ -139,7 +142,7 @@ async def notify_partial(data):
 		data['warned'] = partial
 		store(data)
 
-async def save(bot, scheduled=False):
+async def save(bot, scheduled=False, *, verifying=None):
 	if getattr(bot, 'closing', False) is True:
 		raise RuntimeError('Closing')
 	if lock.locked():
@@ -159,9 +162,10 @@ async def save(bot, scheduled=False):
 				# Keep the pending reference until a new upload actually succeeds.
 				verified = False
 			if not verified or not scheduled or item['stamp'] + period <= time.time():
-				await upload(bot, channel, data, folder)
+				await upload(bot, channel, data, folder, verifying)
 			await notify_partial(data)
 			await rotate(bot, channel, data)
+			return bool(data['entries'][-1].get('partial'))
 
 async def scheduler(bot):
 	failures = 0

@@ -10,7 +10,7 @@ from utils import localization as i18n
 ROOT = Path(__file__).resolve().parents[1] / 'docs' / 'guide'
 # One ordered directory for the reader and editor. Stable page IDs keep saved edits.
 GROUPS = {
-	'settings': ('start.settings_btn', ('language', 'interval', 'random', 'reply_status', 'mute_reply', 'online')),
+	'settings': ('start.settings_btn', ('language', 'interval', 'random', 'reply_status', 'mute_reply', 'transfer_warning', 'online')),
 	'lists': ('start.lists_btn', ('new', 'choose', 'private', 'edit', 'remove_list', 'global')),
 	'account': ('guide.account', ('stop', 'pause', 'logout')),
 	'chats': ('guide.chats', ('former', 'exclude', 'mine')),
@@ -20,7 +20,7 @@ OWNER = {'global', *GROUPS['admin'][1]}
 PARENT = {slug: group for group, (_, slugs) in GROUPS.items() for slug in slugs}
 PUBLIC = tuple(slug for slug in PARENT if slug not in OWNER)
 TITLES = {
-	'online': 'settings.keep_online', 'new': 'lists.create', 'choose': 'lists.choose_ready',
+	'transfer_warning': 'block_transfer.title', 'online': 'settings.keep_online', 'new': 'lists.create', 'choose': 'lists.choose_ready',
 	'private': 'lists.custom_lists', 'edit': 'lists.add_items', 'remove_list': 'lists.delete',
 	'global': 'lists.create_ready', 'stop': 'start.stop_all_btn', 'pause': 'start.toggle_off_btn',
 	'logout': 'start.logout_btn', 'former': 'block_transfer.contact', 'exclude': 'permissions.exclude',
@@ -61,17 +61,14 @@ def steps(lang, slug):
 def bodies(lang):
 	if lang not in ('ar', 'en'):
 		raise ValueError('Unknown language')
-	result = {key: source(lang, key) for key in
-		('online', 'new', 'global', 'stop', 'former', 'exclude', 'mine', 'members', 'permissions')}
+	result = {key: source(lang, key) for key in ('exclude', 'mine')}
+	result.update(i18n.messages[lang]['guide_summary'])
+	result['transfer_warning'] = i18n.messages[lang]['settings']['warning']
 	ready, private, check = steps(lang, 'choose')
 	add, remove, after = steps(lang, 'edit')
 	_, pause, logout, verify = steps(lang, 'logout')
 	result.update(choose=ready + '\n' + check, private=private + '\n' + check,
 		edit=add, remove_list=remove + '\n' + after, pause=pause, logout=logout + '\n' + verify)
-	_, backup, partial, restore, health, halt = source(lang, 'advanced').split('\n## ')
-	result['advanced'] = '## ' + backup + '## ' + partial.strip()
-	for key, section in [('restore', restore), ('health', health), ('halt', halt)]:
-		result[key] = section.split('\n', 1)[1].strip()
 	result['interval'] = steps(lang, 'speed')[0]
 	result['mute_reply'] = steps(lang, 'mute')[0]
 	return result

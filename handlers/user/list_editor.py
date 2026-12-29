@@ -69,6 +69,11 @@ async def download(event, data):
 		path.unlink(missing_ok=True)
 		raise
 
+def list_back(data):
+	if data.get('is_append'):
+		return f"list_manage_{data['list_id']}".encode()
+	return b'lists_ready' if data.get('is_ready') else b'lists_custom'
+
 @protect
 async def create_list_process(event, client):
 	user_id = event.sender_id
@@ -81,9 +86,7 @@ async def create_list_process(event, client):
 	await event.delete()
 	
 	data = get_data(user_id)
-	is_ready = data.get('is_ready', False)
-	back_action = b'lists_ready' if is_ready else b'lists_custom'
-	
+	back_action = list_back(data)
 	if state == 'list_ask_name':
 		name = list_name(text)
 		if not name:
@@ -132,7 +135,9 @@ async def save_list(event, client):
 	data = get_data(user_id)
 	
 	from handlers.user.lists import view_ready_lists, view_custom_lists
-	if get_state(user_id) != 'list_ask_content': return
+	if get_state(user_id) != 'list_ask_content':
+		await event.answer(i18n.text(user_id, 'lists.expired'))
+		return
 	if data.get('is_ready') and user_id != config.OWNER_ID: return
 	is_ready = False
 	if data and 'name' in data and data['items']:

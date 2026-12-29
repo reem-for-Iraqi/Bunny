@@ -9,6 +9,8 @@ When enabled, Bunny watches for new Telegram notices transferring a channel or g
 
 **Settings (إدارة الإعدادات) → Reject ownership transfers (رفض نقل الملكية)**
 
+Open Warnings in Settings to review the risk of permanent deletion before enabling this option.
+
 1. If you intend to accept ownership, switch this setting off before the transfer.
 2. When enabled, Bunny tries the rejection button on a matching original Telegram notice from `777000`. A rejection marker ends the process.
 3. If the button remains, Bunny checks the transfer log, both parties, current ownership and the notice again before attempting deletion.

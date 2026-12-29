@@ -64,7 +64,8 @@ class Progress:
 		else:
 			key = 'delete.done'
 		title = i18n.text(user_id, key)
-		text = i18n.text(user_id, 'delete.summary', title=title, chat=self.name)
+		name = i18n.text(user_id, 'delete.saved_messages') if user_id is not None and self.chat_id == user_id else self.name
+		text = i18n.text(user_id, 'delete.summary', title=title, chat=name)
 		if self.deleted or (stopped and not unknown):
 			text += ' ' + i18n.text(user_id, 'delete.confirmed', count=self.deleted)
 		if unknown:

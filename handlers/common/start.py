@@ -1,5 +1,5 @@
 from telethon import events, Button
-from utils import localization as i18n
+from utils import localization as i18n, ui
 from utils.ui import send_or_edit, set_state, contact_button, styled_button
 from database import models
 from handlers.user.auth import pending
@@ -85,7 +85,11 @@ async def toggle_script_handler(event, client):
 	if is_active:
 		await session_manager.start_session(user_id)
 	else:
+		# Session teardown drops the cached panel. Keep this private dashboard editable.
+		message_id = ui.last_messages.get(user_id) or getattr(event, 'message_id', None)
 		await session_manager.stop_session(user_id)
+		if message_id:
+			ui.last_messages.setdefault(user_id, message_id)
 		
 	await start_handler(event, client)
 

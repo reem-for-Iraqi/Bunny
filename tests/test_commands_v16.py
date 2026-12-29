@@ -8,7 +8,7 @@ from handlers.user.delete import commands
 from handlers.user import stop_cmd, interaction_reply, settings
 from handlers.owner import commands as owner
 from tests.support import Case
-from utils import ui
+from utils import localization as i18n, ui
 
 def event(text, chat_id=6):
 	message = Record(id=20, chat_id=chat_id, message=text, reply_to_msg_id=None)
@@ -104,7 +104,7 @@ class Commands(Case):
 		for i in range(10, 15):
 			await manager.start(2, i, 'send', asyncio.sleep(30))
 		await commands.process_delete_command(event('delend'), 2, {}, True)
-		self.notice.assert_awaited_once_with(2, 'يرجى ايقاف احدى العمليات', topic='tasks.limit')
+		self.notice.assert_awaited_once_with(2, i18n.text(2, 'tasks.limit'), topic='tasks.limit')
 		self.assertIs(commands.range_starts[2, 6], entry)
 		await manager.stop(2, 10)
 		with patch.object(commands, 'handle_delete_range', AsyncMock()) as run:

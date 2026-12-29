@@ -8,7 +8,7 @@ EVIDENCE = {
 	1: 'functional_ui.f01_roles',
 	2: 'language.membership_only language.no_contact_link_when_unconfigured',
 	3: 'login.steps login.other_account login.two_step',
-	4: 'login.cancelled_by_menu_and_stop login.expired_code functional_privacy.f04_timeout_disconnects_only_expired_attempt',
+	4: 'known_issues.f04_expired_attempt_clears_prompt login.cancelled_by_menu_and_stop login.expired_code functional_privacy.f04_timeout_disconnects_only_expired_attempt',
 	5: 'events.reconnect database.session_label_upgrade functional_recovery.f05_resume_active_only',
 	6: 'functional_ui.f06_pause_resume_keeps_data',
 	7: 'events.logout functional_privacy.f07_logout_keeps_lists',
@@ -92,7 +92,7 @@ EVIDENCE = {
 	85: 'chat_guide.preview_then_save_reset_and_replay',
 	86: 'chat_guide.live_commands_and_escaping chat_guide.catalog_titles_do_not_replace_saved_text',
 	87: 'button_styles.native_colors_preserve_text_and_callback language.catalogs functional_ui.f87_dashboard_colors_and_labels',
-	88: 'chat_guide.editor_uses_selected_language_and_returns_to_group bunny.cooldown functional_ui.f88_back_one_level functional_ui.f88_fallback_preserves_notifications',
+	88: 'known_issues.f88_pause_updates_original_dashboard chat_guide.editor_uses_selected_language_and_returns_to_group bunny.cooldown functional_ui.f88_back_one_level functional_ui.f88_fallback_preserves_notifications',
 	89: 'advanced.report reliability.ram functional_recovery.f89_health_in_both_languages',
 	90: 'safety.shutdown_cancels_hung_backup functional_recovery.f90_clean_shutdown_restart functional_recovery.f90_restart_service',
 	91: 'events.reconnect services_v16.silent_reconnect functional_recovery.f91_reconnect_wakes_waiters_once',
@@ -104,10 +104,8 @@ EVIDENCE = {
 
 # A green test for one branch is not enough to close these scenarios.
 GAPS = {
-	4: 'open defect: expired input state (tests.known_issues)',
 	65: 'match actual Telegram confirmations',
 	87: 'visual checks on both language clients',
-	88: 'open defect: dashboard replaced on pause (tests.known_issues)',
 	93: 'interactive setup on Windows',
 	94: 'interactive setup on Linux',
 	95: 'external check: docker/smoke.sh for this commit',

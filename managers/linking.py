@@ -27,7 +27,13 @@ async def cancel(user_id):
 		logging.warning("Link disconnect failed: %s", type(exc).__name__)
 
 async def expire(user_id):
+	from utils import ui
 	await asyncio.sleep(lifetime)
+	attempt = attempts.get(user_id)
+	if not attempt or attempt['timer'] is not asyncio.current_task():
+		return
+	if ui.get_state(user_id) in ('auth_code', 'auth_password'):
+		ui.set_state(user_id, None)
 	await cancel(user_id)
 
 async def begin(user_id):

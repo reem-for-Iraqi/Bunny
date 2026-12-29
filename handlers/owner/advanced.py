@@ -12,6 +12,10 @@ import config
 jobs = set()
 confirmation = {}
 
+class BackupSetupRequired(ValueError):
+	pass
+
+
 def label(key, **values):
 	return i18n.text(config.OWNER_ID, 'advanced.'+key, **values)
 
@@ -43,17 +47,62 @@ async def panel(event, bot):
 
 async def data(event, bot):
 	info = backups.state()
-	entries = info.get('entries',[])
-	text = label('channel', channel=info.get('channel','-'), last=stamp(entries[-1]) if entries else '-')
-	rows = [button('bind'),button('save', bg_success=True),button('restore')]
-	await show(event, bot, text, rows)
+	entries = info.get('entries', [])
+	last = stamp(entries[-1]) if entries else '-'
+	name = info.get('title')
+	if info.get('channel') and not name:
+		try:
+			name = (await backups.target(bot, info)).title
+		except Exception as exc:
+			logging.warning('Backup channel lookup: %s', type(exc).__name__)
+	text = label('data')
+	bind = button('bind')
+	if info.get('channel'):
+		text = label('channel', channel=name or label('unavailable'), last=last)
+		bind = button('change', 'bind')
+	rows = [bind, button('save', bg_success=True), button('restore')]
+	await ui.send_or_edit(event, bot, text, rows + [button('back', 'menu')], parse_mode=None)
+
+
+async def backup_status(bot, text, finished=False):
+	uid = config.OWNER_ID
+	async with bot.gate(uid):
+		if ui.get_state(uid) != 'backup_progress':
+			return False
+		if finished:
+			ui.set_state(uid, None)
+		message_id = ui.last_messages.get(uid)
+		if message_id:
+			await bot.edit_message(uid, message_id, text, buttons=[button('back', 'data')])
+			return True
+		return False
+
 
 async def background(bot):
+	async def verifying():
+		try:
+			async with asyncio.timeout(3):
+				await backup_status(bot, label('verifying'))
+		except Exception as exc:
+			logging.warning('Backup progress: %s', type(exc).__name__)
+
 	try:
-		await backups.save(bot)
+		partial = await backups.save(bot, verifying=verifying)
 	except Exception as exc:
-		logging.error('Backup job failed: %s',type(exc).__name__)
-		await ui.send_notification(config.OWNER_ID,label('failure'),urgent=True)
+		failed = True
+		logging.error('Backup job failed: %s', type(exc).__name__)
+		text = label('failure')
+	else:
+		failed = False
+		text = label('saved_partial' if partial else 'saved')
+	try:
+		shown = await backup_status(bot, text, finished=True)
+	except Exception as exc:
+		logging.warning('Backup status: %s', type(exc).__name__)
+		shown = False
+	if not shown and failed:
+		await ui.send_notification(config.OWNER_ID, text, urgent=True)
+
 
 def launch(bot):
 	if getattr(bot, "closing", False) is True:
@@ -64,6 +113,7 @@ def launch(bot):
 	return True
 
 async def preview(event, bot, item=None, message=None):
+	await show(event, bot, label('checking'), back=None)
 	members, files, token = await recovery.preview(bot,item,message)
 	if message:
 		try:
@@ -71,7 +121,7 @@ async def preview(event, bot, item=None, message=None):
 		except Exception as exc:
 			logging.warning('Restore attachment cleanup: %s',type(exc).__name__)
 	await show(event,bot,label('confirm_restore',members=members,files=files),
-		[button('confirm','apply_'+token, bg_danger=True),button('cancel','cancel')],None)
+		[button('confirm','apply_'+token, bg_danger=True),button('cancel','cancel_restore')],None)
 
 async def receive(event, bot):
 	if not authorized(event) or event.raw_text == '/start':
@@ -83,12 +133,19 @@ async def receive(event, bot):
 	try:
 		if state == 'backup_bind':
 			await backups.bind(bot,event)
+			try:
+				await event.delete()
+			except Exception as exc:
+				logging.warning('Backup input cleanup: %s', type(exc).__name__)
 			await data(event,bot)
 		else:
 			await preview(event,bot,message=event.message)
 	except Exception as exc:
 		logging.warning('Backup input: %s',type(exc).__name__)
-		await show(event,bot,label('failure'))
+		if state == 'backup_bind':
+			await show(event, bot, label('bind_failed'), back='data')
+		else:
+			await show(event, bot, label('failure'), back='restore')
 	raise events.StopPropagation
 
 async def route(event, bot, action):
@@ -104,12 +161,22 @@ async def route(event, bot, action):
 		return await show(event,bot,health.report(uid))
 	if action == 'stop' or action.startswith('halt_'):
 		return await stop_panel(event, bot, action)
+	return await backup_panel(event, bot, action)
+
+
+async def backup_panel(event, bot, action):
+	if action == 'cancel_restore':
+		recovery.discard()
+		return await restore_panel(event, bot, 'restore')
 	if action == 'cancel':
 		confirmation.clear()
 		recovery.discard()
 		return await panel(event,bot)
 	if action in ('save','restore','upload'):
-		archive.password()
+		try:
+			archive.password()
+		except ValueError as exc:
+			raise BackupSetupRequired from exc
 	if action in ('data', 'bind', 'save'):
 		return await save_panel(event, bot, action)
 	return await restore_panel(event, bot, action)
@@ -125,7 +192,7 @@ async def policy_panel(event, bot, action):
 		await permissions.toggle(feature)
 	rows = []
 	for feature in permissions.FEATURES:
-		mode = 'owner' if feature in permissions.restricted else 'everyone'
+		mode = 'short_owner' if feature in permissions.restricted else 'short_all'
 		name = i18n.text(uid, 'permissions.' + feature)
 		state = i18n.text(uid, 'permissions.' + mode)
 		rows.append([Button.inline(f'{name} · {state}', ('advanced_restrict_' + feature).encode())])
@@ -154,13 +221,17 @@ async def save_panel(event, bot, action):
 		ui.set_state(uid,'backup_bind')
 		return await show(event,bot,label('bind_prompt'),back='data')
 	if action == 'save':
-		if jobs or backups.lock.locked():
-			return await show(event,bot,label('busy'))
+		if jobs:
+			ui.set_state(uid, 'backup_progress')
+			return await show(event, bot, label('busy'), back='data')
+		if backups.lock.locked():
+			return await show(event,bot,label('busy'),back='data')
 		if not backups.state():
 			return await route(event,bot,'bind')
+		await show(event, bot, label('saving'), back='data')
 		if not launch(bot):
-			return await show(event,bot,label("closing"))
-		return await show(event,bot,label('saving'),back='data')
+			return await show(event, bot, label('closing'), back='data')
+		ui.set_state(uid, 'backup_progress')
 
 async def restore_panel(event, bot, action):
 	uid = config.OWNER_ID
@@ -170,18 +241,22 @@ async def restore_panel(event, bot, action):
 		except (OSError,ValueError,AttributeError):
 			entries = []
 		rows = [[Button.inline(stamp(item), f"advanced_pick_{item['id']}".encode())] for item in sorted(reversed(entries), key=lambda e: bool(e.get('partial')))]
-		return await show(event,bot,label('choose'),rows+[button('upload', bg_primary=True)])
+		return await show(event,bot,label('choose'),rows+[button('upload', bg_primary=True)], back='menu' if recovery.rescue else 'data')
 	if action.startswith('pick_'):
 		item = next(x for x in backups.state()['entries'] if str(x['id']) == action[5:])
 		return await preview(event,bot,item=item)
 	if action == 'upload':
 		ui.set_state(uid,'backup_upload')
-		return await show(event,bot,label('upload_prompt'))
+		return await show(event,bot,label('upload_prompt'), back='restore')
 	if action.startswith('apply_'):
 		return await apply_restore(event, bot, action[6:])
 
 async def apply_restore(event, bot, token):
 	restart = False
+	try:
+		await show(event, bot, label('restoring'), back=None)
+	except Exception as exc:
+		logging.warning('Restore status: %s', type(exc).__name__)
 	try:
 		try:
 			clean = await recovery.confirm(token)
@@ -193,7 +268,7 @@ async def apply_restore(event, bot, token):
 			text = label('restored')
 			if clean is False:
 				text += '\n' + label('cleanup_warning')
-		await show(event, bot, text)
+		await show(event, bot, text, back=None if restart else 'data')
 	finally:
 		if restart:
 			asyncio.create_task(disconnect(bot))
@@ -206,11 +281,15 @@ async def handle(event, bot):
 	if not authorized(event):
 		return
 	await event.answer()
+	action = event.data.decode(errors='replace')[9:]
 	try:
-		await route(event,bot,event.data.decode()[9:])
+		await route(event,bot,action)
+	except BackupSetupRequired:
+		await show(event, bot, label('setup_required'), back='menu' if recovery.rescue else 'data')
 	except Exception as exc:
 		logging.error('Advanced settings: %s',type(exc).__name__)
-		await show(event,bot,label('failure'))
+		back = 'restore' if action.startswith(('pick_', 'apply_', 'upload')) else 'data'
+		await show(event, bot, label('failure'), back='menu' if recovery.rescue else back)
 
 def register(bot):
 	bot.add_event_handler(lambda e: handle(e,bot), events.CallbackQuery(pattern=b'^advanced_'))

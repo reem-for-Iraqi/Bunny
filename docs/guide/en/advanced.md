@@ -11,6 +11,8 @@ Open Advanced settings on the owner dashboard. To control access to individual f
 3. Open Manage data → Set backup channel. Forward a channel post or send the full channel ID or a private post link.
 4. Select Back up now and check the latest timestamp in UTC. Scheduled backups run every six hours.
 
+Once linked, the channel name appears with a Change backup channel button. The progress bar shows when the backup starts and when verification begins. Check the final status for missing files.
+
 Backups include the database and available list media. Save the settings, key and channel index `database/recovery/channel.json` separately. Changing channels leaves existing backups in the previous channel.
 
 ## What does Partial mean?

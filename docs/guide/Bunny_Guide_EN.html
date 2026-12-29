@@ -188,6 +188,7 @@ article .item span{margin-inline-start:auto}
 <p>When enabled, Bunny watches for new Telegram notices transferring a channel or group to your account.</p>
 <aside>This can permanently delete a channel or group for everyone without asking you to confirm. An unknown member count blocks deletion after three attempts.</aside>
 <div class="path">Settings (إدارة الإعدادات) → Reject ownership transfers (رفض نقل الملكية)</div>
+<p>Open Warnings in Settings to review the risk of permanent deletion before enabling this option.</p>
 <ol><li>If you intend to accept ownership, switch this setting off before the transfer.</li><li>When enabled, Bunny tries the rejection button on a matching original Telegram notice from <code dir="auto">777000</code>. A rejection marker ends the process.</li><li>If the button remains, Bunny checks the transfer log, both parties, current ownership and the notice again before attempting deletion.</li><li>A verified count above five blocks deletion. Missing counts are retried after one second and then two seconds. With a confirmed count of five or fewer, Bunny may delete immediately if the other checks pass.</li><li>If Bunny cannot confirm the outcome, check the notice and ownership in Telegram yourself.</li></ol>
 <p class="note">The setting is off by default. Enabling it does not process past transfers.</p>
 <h2>Related guides</h2>
@@ -302,6 +303,7 @@ article .item span{margin-inline-start:auto}
 <p>Open Advanced settings on the owner dashboard. To control access to individual features, see <a href="#permissions">Manage permissions</a>.</p>
 <h2>Set up backups</h2>
 <ol><li>Configure <code dir="auto">BACKUP_PASSWORD</code>. Keep the backup password and a protected copy of the original key file identified by <code dir="auto">BUNNY_KEY_FILE</code> off the server. You will need both and the original owner ID to restore.</li><li>Create a private channel you own. Make the bot an administrator with permission to post and delete messages.</li><li>Open Manage data → Set backup channel. Forward a channel post or send the full channel ID or a private post link.</li><li>Select Back up now and check the latest timestamp in UTC. Scheduled backups run every six hours.</li></ol>
+<p>Once linked, the channel name appears with a Change backup channel button. The progress bar shows when the backup starts and when verification begins. Check the final status for missing files.</p>
 <p>Backups include the database and available list media. Save the settings, key and channel index <code dir="auto">database/recovery/channel.json</code> separately. Changing channels leaves existing backups in the previous channel.</p>
 <h2>What does Partial mean?</h2>
 <p>A media file was missing or empty. Bunny saves the available data and alerts you. Rotation keeps four verified backups and protects the last complete one if available. After one complete backup and four partial ones, you keep the complete backup and the three newest partial ones.</p>
@@ -318,7 +320,7 @@ article .item span{margin-inline-start:auto}
 <h1>Manage permissions</h1>
 <p>You can let members delete their own messages while reserving full history deletion for the owner. Each feature has its own switch.</p>
 <div class="path">Owner dashboard → Advanced settings → Manage permissions</div>
-<ol><li>Find Delete entire history. The label next to it shows the current setting.</li><li>If it says Everyone, tap once to change it to Owner only. The change saves immediately.</li><li>Leave Delete my messages on Everyone. Members still need the appropriate Telegram permissions.</li><li>To restore access, tap the restricted feature again and check that it says Everyone.</li></ol>
+<ol><li>Find Delete entire history. The label next to it shows the current setting.</li><li>If the button shows All (Everyone), tap once to switch to Owner (Owner only). The change saves immediately.</li><li>Leave Delete my messages on All. Members still need the appropriate Telegram permissions.</li><li>To restore access, tap the restricted feature again and check that it says All.</li></ol>
 <p class="note">Everyone means all approved members whose access is active. The same policy applies to all of them. The owner retains access in both modes.</p>
 <h2>What happens when you restrict a feature?</h2>
 <p>Restricting Continuous sending stops active member sends and preserves their lists. Messages already sent stay in the chat. Members must restart sending after you restore access. Keep online resumes automatically for connected, active sessions that had it enabled.</p>

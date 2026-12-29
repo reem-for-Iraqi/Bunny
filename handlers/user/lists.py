@@ -4,11 +4,12 @@ from utils.ui import send_or_edit, set_state, get_state, get_back_button
 from database import models
 import config
 import json
+from collections import Counter
 
 from managers import process_manager, permissions
 from managers import list_notices
 from handlers.user.mute_incoming import clear_queues
-from handlers.user.list_editor import create_list_start, create_list_process, save_list
+from handlers.user.list_editor import create_list_start, create_list_process, save_list, list_back
 
 def can_edit(row, user_id):
 	return bool(row and row['user_id'] == user_id and (not row['is_ready'] or user_id == config.OWNER_ID))
@@ -33,37 +34,45 @@ async def lists_dashboard(event, client):
 		[Button.inline(i18n.text(user_id, 'lists.custom_lists'), b'lists_custom')],
 		get_back_button(i18n.text(user_id, 'lists.back'), b'main_menu')
 	]
-	await send_or_edit(event, client, title_text, buttons)
+	await send_or_edit(event, client, title_text, buttons, parse_mode=None)
+
+def list_buttons(user_id, rows, action):
+	names = Counter(row['name'] for row in rows)
+	buttons = []
+	for row in sorted(rows, key=lambda row: row['list_id'], reverse=True):
+		name = row['name']
+		if names[name] > 1:
+			try:
+				count = len(json.loads(row['content']))
+			except (ValueError, TypeError):
+				count = '?'
+			total = i18n.text(user_id, 'lists.count', count=count)
+			name = f"#{row['list_id']} · {name} · {total}"
+		buttons.append([Button.inline(name, f"{action}_{row['list_id']}".encode())])
+	return buttons
+
 
 async def view_ready_lists(event, client):
 	user_id = event.sender_id
 	set_state(user_id, None)
-	lists = await models.get_lists(user_id, include_ready=True)
-	
-	buttons = []
-	if user_id == config.OWNER_ID:
-		buttons.append([Button.inline(i18n.text(user_id, 'lists.create_ready'), b'lists_create_ready')])
-
-	for l in lists:
-		if user_id == config.OWNER_ID:
-			buttons.append([Button.inline(l['name'], f"list_manage_{l['list_id']}".encode('utf-8'))])
-		else:
-			buttons.append([Button.inline(l['name'], f"list_select_{l['list_id']}".encode('utf-8'))])
-			
+	rows = await models.get_lists(user_id, include_ready=True)
+	owner = user_id == config.OWNER_ID
+	buttons = list_buttons(user_id, rows, 'list_manage' if owner else 'list_select')
+	if owner:
+		buttons.insert(0, [Button.inline(i18n.text(user_id, 'lists.create_ready'), b'lists_create_ready')])
 	buttons.append(get_back_button(i18n.text(user_id, 'settings.back'), b'user_lists'))
 	await send_or_edit(event, client, i18n.text(user_id, 'lists.choose_ready'), buttons)
+
 
 async def view_custom_lists(event, client):
 	user_id = event.sender_id
 	set_state(user_id, None)
-	lists = await models.get_lists(user_id, include_ready=False)
-	
+	rows = await models.get_lists(user_id, include_ready=False)
 	buttons = [[Button.inline(i18n.text(user_id, 'lists.create'), b'lists_custom_create')]]
-	for l in lists:
-		buttons.append([Button.inline(l['name'], f"list_manage_{l['list_id']}".encode('utf-8'))])
-		
+	buttons.extend(list_buttons(user_id, rows, 'list_manage'))
 	buttons.append(get_back_button(i18n.text(user_id, 'settings.back'), b'user_lists'))
 	await send_or_edit(event, client, i18n.text(user_id, 'lists.custom_lists'), buttons)
+
 
 async def manage_list(event, client):
 	user_id = event.sender_id
@@ -71,6 +80,7 @@ async def manage_list(event, client):
 	
 	list_data = await models.get_list(list_id, user_id)
 	if not can_edit(list_data, user_id): return
+	set_state(user_id, None)
 	is_ready = list_data['is_ready'] if list_data else False
 	back_action = b'lists_ready' if is_ready else b'lists_custom'
 	
@@ -80,7 +90,8 @@ async def manage_list(event, client):
 		[Button.inline(i18n.text(user_id, 'lists.delete'), f"list_delete_{list_id}".encode('utf-8'))],
 		get_back_button(i18n.text(user_id, 'settings.back'), back_action)
 	]
-	await send_or_edit(event, client, i18n.text(user_id, 'lists.title'), buttons)
+	title = i18n.text(user_id, 'lists.title') + '\n' + list_data['name']
+	await send_or_edit(event, client, title, buttons, parse_mode=None)
 
 async def append_to_list_start(event, client):
 	user_id = event.sender_id
@@ -106,7 +117,7 @@ async def append_to_list_start(event, client):
 	}
 	set_state(user_id, 'list_ask_content', data)
 	
-	back_action = b'lists_ready' if is_ready else b'lists_custom'
+	back_action = list_back(data)
 	msg = f"{i18n.text(user_id, 'lists.ask_content')}\n\n{i18n.text(user_id, 'lists.count', count=len(items))}"
 	
 	await send_or_edit(

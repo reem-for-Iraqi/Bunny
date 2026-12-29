@@ -6,7 +6,7 @@ from weakref import WeakValueDictionary
 from telethon import events, TelegramClient
 import config
 from database import models
-from utils.ui import set_state
+from utils.ui import contact_button, send_or_edit, set_state
 
 class OrderedBot(TelegramClient):
 	"""Serialize the whole event, including state checks and all matching handlers."""
@@ -98,12 +98,16 @@ async def authorize(event):
 			raise events.StopPropagation
 		return
 	set_state(user_id, None)
-	if user and user['is_paused']:
-		await event.respond(i18n.text(event.sender_id, 'start.paused'))
-	elif getattr(event, 'raw_text', '') == '/start':
+	paused = user and user['is_paused']
+	if not paused and getattr(event, 'raw_text', '') == '/start':
 		return
-	else:
-		await event.respond(i18n.text(event.sender_id, 'start.inactive'))
+	if getattr(event, 'data', None) == b'close_notif':
+		return
+	if getattr(event, 'data', None) is not None:
+		await event.answer()
+	text = i18n.text(user_id, 'start.paused' if paused else 'start.inactive')
+	buttons = contact_button(user_id, 'permissions.contact')
+	await send_or_edit(event, event.client, text, buttons)
 	raise events.StopPropagation
 
 def register_access(bot):

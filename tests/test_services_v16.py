@@ -10,7 +10,7 @@ from managers import process_manager, session_manager
 from handlers.user import list_editor, sending_task, mute, mute_cmd, mute_incoming
 from handlers.user.report import REPORT_LINKS, flow
 from tests.support import Case
-from utils import ui
+from utils import localization as i18n, ui
 
 class Services(Case):
 	async def asyncSetUp(self):
@@ -83,7 +83,7 @@ class Services(Case):
 		e = Record(sender_id=2, client=Record(download_media=download), message=msg, delete=AsyncMock())
 		with patch.object(list_editor, 'send_or_edit', AsyncMock()) as screen:
 			await list_editor.create_list_process(e, e.client)
-			self.assertIn('تعذر إضافة الملف', screen.await_args.args[2])
+			self.assertEqual(i18n.text(2, 'lists.failed'), screen.await_args.args[2])
 		self.assertEqual(ui.get_data(2)['items'], ['first'])
 		self.assertFalse(list(self.root.rglob('*.jpg')))
 

@@ -104,7 +104,7 @@ class ChatGuide(Case):
 				groups = tree.findall('details')
 				self.assertEqual(len(groups), 5 if owner else 4)
 				features = tree.findall('details/details')
-				self.assertEqual(len(features), 24 if owner else 17)
+				self.assertEqual(len(features), 25 if owner else 18)
 				self.assertTrue(all(f.find('p') is not None for f in features))
 				names = [f.findtext('summary') for f in features]
 				self.assertEqual(i18n.messages[lang]['lists']['create_ready'] in names, owner)

@@ -113,9 +113,6 @@ class Language(Case):
 		for key in ar:
 			self.assertEqual(fields(ar[key]), fields(en[key]), key)
 			value = ar[key]
-			if key == 'start.no_membership':
-				self.assertEqual(value.count('\U0001f62d'), 2)
-				value = value.replace('\U0001f62d', '')
 			self.assertNotRegex(value + en[key], r'[\U0001F000-\U0001FAFF\u2600-\u27ff\ufe0f\u23f8\u25b6]')
 			if key not in ('settings.language', 'settings.arabic'):
 				self.assertNotRegex(en[key], '[ء-ي]')
