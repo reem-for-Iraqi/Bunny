@@ -34,21 +34,21 @@ class ChatGuide(Case):
 			self.assertTrue(bytes(request))
 			page = request.rich_message
 			self.assertEqual(page.rtl, lang == 'ar')
-			self.assertEqual(page.html.count('<details>'), len(guide.PUBLIC))
-			self.assertIn('href="#stop"', page.html)
-			self.assertIn('name="stop"', page.html)
-			self.assertNotIn('name="advanced"', page.html)
+			self.assertEqual(page.html.count('<details>'), len(guide.PUBLIC) + len(guide.directory(lang, False)))
+			self.assertIn('href="#account"', page.html)
+			self.assertIn('name="account"', page.html)
+			self.assertNotIn('name="admin"', page.html)
 			self.assertNotIn('.md)', page.html)
 			self.assertNotIn('<details open>', page.html)
 		self.bot.send_message.assert_not_called()
 
 	async def test_owner_only(self):
-		for action in ('manage', 'sections:ar', 'edit:ar:stop', 'restore:ar:stop', 'save:any'):
+		for action in ('manage', 'sections:ar', 'group:ar:admin', 'edit:ar:stop', 'restore:ar:stop', 'save:any'):
 			await menu.handle(event(2, action), self.bot)
 		self.bot.assert_not_awaited()
 		ui.send_or_edit.assert_not_awaited()
 		await menu.handle(event(1, 'open'), self.bot)
-		self.assertIn('name="advanced"', self.bot.await_args.args[0].rich_message.html)
+		self.assertIn('name="admin"', self.bot.await_args.args[0].rich_message.html)
 
 	async def test_preview_then_save_reset_and_replay(self):
 		old = await guide.pages('en', False)
@@ -94,3 +94,52 @@ class ChatGuide(Case):
 		await menu.handle(event(1, 'page:ar:stop'), self.bot)
 		self.assertIsNone(ui.get_state(1))
 		self.assertEqual(await guide.pages('ar', True), guide.originals('ar'))
+
+	async def test_reader_nested_sections_and_visibility(self):
+		from xml.etree import ElementTree
+		for lang in ('ar', 'en'):
+			for owner in (False, True):
+				html = await guide.render(lang, owner, i18n.messages[lang]['guide'])
+				tree = ElementTree.fromstring('<root>' + html + '</root>')
+				groups = tree.findall('details')
+				self.assertEqual(len(groups), 5 if owner else 4)
+				features = tree.findall('details/details')
+				self.assertEqual(len(features), 24 if owner else 17)
+				self.assertTrue(all(f.find('p') is not None for f in features))
+				names = [f.findtext('summary') for f in features]
+				self.assertEqual(i18n.messages[lang]['lists']['create_ready'] in names, owner)
+				self.assertIn(i18n.messages[lang]['settings']['keep_online'], names)
+				self.assertEqual({link.get('href')[1:] for link in tree.iter('a') if link.get('href')},
+					{a.get('name') for a in tree.iter('a') if a.get('name')})
+
+	async def test_editor_uses_selected_language_and_returns_to_group(self):
+		await menu.handle(event(1, 'sections:en'), self.bot)
+		rows = ui.send_or_edit.await_args.args[3]
+		self.assertEqual(rows[0][0].text, i18n.messages['en']['start']['settings_btn'])
+		await menu.handle(event(1, 'group:en:lists'), self.bot)
+		rows = ui.send_or_edit.await_args.args[3]
+		self.assertIn(i18n.messages['en']['lists']['create_ready'], [r[0].text for r in rows])
+		await menu.handle(event(1, 'page:en:edit'), self.bot)
+		self.assertEqual(ui.send_or_edit.await_args.args[3][-1][0].type.data, b'guide:group:en:lists')
+		await menu.handle(event(1, 'edit:en:edit'), self.bot)
+		message = event(1, '')
+		message.raw_text = 'Revised'
+		with self.assertRaises(events.StopPropagation):
+			await menu.receive(message, self.bot)
+		await menu.handle(event(1, 'save:' + ui.get_data(1)['token']), self.bot)
+		self.assertEqual(ui.send_or_edit.await_args.args[2], i18n.messages['en']['start']['lists_btn'])
+		pages = await guide.pages('en', True)
+		self.assertEqual(pages['edit'][1], 'Revised')
+		self.assertEqual(pages['remove_list'], guide.originals('en')['remove_list'])
+		self.assertEqual((await guide.pages('ar', True))['edit'], guide.originals('ar')['edit'])
+
+	async def test_catalog_titles_do_not_replace_saved_text(self):
+		await guide.save('ar', 'online', 'Existing text')
+		with patch.dict(i18n.messages['ar']['settings'], keep_online='Changed'), \
+				patch.dict(i18n.messages['ar']['start'], settings_btn='Group'):
+			html = await guide.render('ar', False, i18n.messages['ar']['guide'])
+			self.assertIn('<summary>Group</summary>', html)
+			self.assertIn('<summary>Changed</summary>', html)
+			self.assertIn('Existing text', html)
+		await menu.handle(event(1, 'group:ar:invalid'), self.bot)
+		ui.send_or_edit.assert_not_awaited()

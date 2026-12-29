@@ -32,18 +32,26 @@ async def display(event, bot, lang, rows, *, draft=None):
 	ui.last_messages[uid] = message_id
 
 
-async def sections(event, bot, lang):
+async def sections(event, bot, lang, group=None):
 	uid = event.sender_id
 	ui.set_state(uid, None)
-	rows = [row(name, f'page:{lang}:{slug}') for slug, (name, _) in guide.originals(lang).items()]
-	rows.append(back(uid, b'guide:manage'))
-	await ui.send_or_edit(event, bot, i18n.text(uid, 'guide.manage'), rows)
+	groups = guide.directory(lang, True)
+	if group is None:
+		title = i18n.text(uid, 'guide.manage')
+		rows = [row(name, f'group:{lang}:{key}') for key, (name, _) in groups.items()]
+		rows.append(back(uid, b'guide:manage'))
+	else:
+		title, slugs = groups[group]
+		pages = guide.originals(lang)
+		rows = [row(pages[slug][0], f'page:{lang}:{slug}') for slug in slugs]
+		rows.append(back(uid, f'guide:sections:{lang}'.encode()))
+	await ui.send_or_edit(event, bot, title, rows, parse_mode=None)
 
 
 async def edit_page(event, bot, lang, slug, action):
 	uid = event.sender_id
 	title, body = (await guide.pages(lang, True))[slug]
-	cancel = back(uid, f'guide:sections:{lang}'.encode())
+	cancel = back(uid, f'guide:group:{lang}:{guide.PARENT[slug]}'.encode())
 	if action == 'page':
 		ui.set_state(uid, None)
 		rows = [row(i18n.text(uid, 'guide.' + key), f'{key}:{lang}:{slug}') for key in ('edit', 'restore')]
@@ -52,7 +60,7 @@ async def edit_page(event, bot, lang, slug, action):
 		return await preview(event, bot, lang, slug, None)
 	ui.set_state(uid, 'guide_edit', {'language': lang, 'slug': slug})
 	text = i18n.text(uid, 'guide.prompt') + '\n\n' + body
-	await ui.send_or_edit(event, bot, text, [cancel], parse_mode=None)
+	await ui.send_or_edit(event, bot, text, [back(uid, f'guide:page:{lang}:{slug}'.encode())], parse_mode=None)
 
 
 async def preview(event, bot, lang, slug, body):
@@ -99,6 +107,8 @@ async def manage(event, bot, parts):
 	if len(parts) < 2 or parts[1] not in ('ar', 'en'):
 		return
 	lang = parts[1]
+	if action == 'group' and len(parts) == 3 and parts[2] in guide.GROUPS:
+		return await sections(event, bot, lang, parts[2])
 	if action == 'sections':
 		return await sections(event, bot, lang)
 	if action in ('page', 'edit', 'restore') and len(parts) == 3 and parts[2] in guide.originals(lang):
@@ -111,7 +121,7 @@ async def commit(event, bot, parts):
 	if ui.get_state(uid) != 'guide_preview' or parts != ['save', data.get('token')]:
 		return
 	await guide.save(data['language'], data['slug'], data['body'])
-	await sections(event, bot, data['language'])
+	await sections(event, bot, data['language'], guide.PARENT[data['slug']])
 
 
 async def handle(event, bot):
