@@ -21,9 +21,9 @@ async def members_dashboard(event, client):
 	for i, u in enumerate(users, 1):
 		name = u['username'] if u['username'] else str(u['user_id'])
 		data = f"member_show_{u['user_id']}".encode('utf-8')
-		# البند 24: العضو الممنوع فردياً يظهر بلون على زرّه، بلا زر جديد، حتى مع المنع المركزي.
+		# البند 24 وR03: العضو الممنوع فردياً يظهر بلون، والزر الملوّن وحده هو الذي يصفّر القيود.
 		if any(key[0] == u['user_id'] for key in permissions.member_restricted):
-			buttons.append([styled_button(f"{i} - {name}", data, bg_danger=True)])
+			buttons.append([styled_button(f"{i} - {name}", f"member_reset_{u['user_id']}".encode('utf-8'), bg_danger=True)])
 		else:
 			buttons.append([Button.inline(f"{i} - {name}", data)])
 		
@@ -187,12 +187,14 @@ async def member_manage(event, client):
 		if feature in permissions.FEATURES:
 			await permissions.set_member(target, feature, (target, feature) not in permissions.member_restricted)
 		return await member_permissions(event, client, target)
-	if action == 'show':
+	if action == 'reset':
+		# البند 24 وR03: التصفير إجراء مقصود وحده، ويُعاد فيه فحص الهدف وحالة القيود الحالية.
 		from managers import permissions
 		if any(key[0] == target for key in permissions.member_restricted):
-			# البند 24: الضغط على الزر الملوّن يرجّع العضو للافتراضي بدل فتح صفحته.
 			await permissions.clear_member(target)
-			return await members_dashboard(event, client)
+		return await members_dashboard(event, client)
+	if action == 'show':
+		# R03: الرجوع والصفحة تصفّح فقط، ولا يمسّان القيود إطلاقاً.
 		toggle = (i18n.text(event.sender_id, 'owner.resume'), 'resume') if row['is_paused'] else (i18n.text(event.sender_id, 'owner.pause'), 'pause')
 		buttons = [
 			[styled_button(i18n.text(event.sender_id, 'owner.remove'), f'member_remove_{target}'.encode(), bg_danger=True)],

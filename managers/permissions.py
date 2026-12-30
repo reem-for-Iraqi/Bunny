@@ -109,10 +109,11 @@ async def clear_member(uid):
 	# البند 19: الحذف مع البيانات يصفّر قيود العضو الفردية، ولا تعيدها نسخة قديمة لأنها خارج الأرشيف.
 	async with changes:
 		keys = [key for key in member_restricted if key[0] == uid]
+		if keys:
+			# R03: مسح المخزن أولاً؛ فشله يبقي القيود في الذاكرة بدل أن تختفي بلا كتابة.
+			await asyncio.to_thread(store_clear, uid)
 		for key in keys:
 			member_restricted.discard(key)
-		if keys:
-			await asyncio.to_thread(store_clear, uid)
 		return len(keys)
 
 
@@ -122,6 +123,8 @@ async def set_member(uid, feature, restricted_state):
 		raise ValueError('Unknown feature')
 	async with changes:
 		key = (uid, feature)
+		# R03: يُكتب التغيير أولاً ويُلتزم، ثم تُنشر الحالة في الذاكرة؛ فشل الكتابة يبقي الذاكرة السابقة.
+		await db.finish(asyncio.create_task(asyncio.to_thread(store_write, uid, feature, restricted_state)))
 		if restricted_state:
 			member_restricted.add(key)
 		else:
@@ -130,7 +133,7 @@ async def set_member(uid, feature, restricted_state):
 
 
 async def _apply_member(uid, feature, restricted_state):
-	await asyncio.to_thread(store_write, uid, feature, restricted_state)
+	# R03: الكتابة صارت قبل نشر الحالة في الذاكرة؛ هنا يبقى فرض القيد فقط.
 	if restricted_state:
 		from managers import process_manager
 		process_manager.cancel_feature(feature, only=uid)

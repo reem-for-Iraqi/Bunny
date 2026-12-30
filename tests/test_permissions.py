@@ -118,7 +118,8 @@ class Permissions(Case):
 			# قرار 24: النص لا يتغيّر بالتصفير، ويبقى اسم العضو كما هو.
 			self.assertEqual(row.text, '1 - member')
 		show.reset_mock()
-		press = Record(sender_id=config.OWNER_ID, data=b'member_show_2', answer=AsyncMock())
+		# R03: الزر الملوّن وحده يحمل إجراء التصفير؛ وshow تصفّح فقط.
+		press = Record(sender_id=config.OWNER_ID, data=b'member_reset_2', answer=AsyncMock())
 		row = dict(username='member', is_paused=0, is_approved=1)
 		with patch.object(members.models, 'get_user', AsyncMock(return_value=row)), patch.object(members.models, 'get_all_users', AsyncMock(return_value=users)), patch.object(members, 'send_or_edit', AsyncMock()) as show:
 			await members.member_manage(press, self.bot)
@@ -127,6 +128,45 @@ class Permissions(Case):
 			self.assertIsNone(after.style.to_dict()['bg_danger'])
 		self.assertFalse(policy.member_restricted)
 		self.assertNotIn((2, 'mute'), policy.store_read())
+
+	async def test_back_from_permissions_page_keeps_restrictions(self):
+		# R03: الرجوع من صفحة الصلاحيات لا يمحو القيود الفردية.
+		from handlers.owner import members
+		from managers import permissions as policy
+		self.enterContext(patch.object(policy, 'member_restricted', {(2, 'mute')}))
+		users = [dict(user_id=2, username='member', is_paused=0, is_approved=1)]
+		press = Record(sender_id=config.OWNER_ID, data=b'member_show_2', answer=AsyncMock())
+		row = dict(username='member', is_paused=0, is_approved=1)
+		with patch.object(members.models, 'get_user', AsyncMock(return_value=row)), patch.object(members.models, 'get_all_users', AsyncMock(return_value=users)), patch.object(members, 'send_or_edit', AsyncMock()) as show, patch.object(policy, 'store_clear') as clear:
+			await members.member_manage(press, self.bot)
+		self.assertIn((2, 'mute'), policy.member_restricted)
+		clear.assert_not_called()
+		self.assertEqual(show.await_args.args[2], 'member · 2')
+
+	async def test_stale_reset_keeps_unrestricted_member(self):
+		# R03: إجراء تصفير قديم على عضو بلا قيود لا يغيّر شيئاً.
+		from handlers.owner import members
+		from managers import permissions as policy
+		self.enterContext(patch.object(policy, 'member_restricted', set()))
+		users = [dict(user_id=2, username='member', is_paused=0, is_approved=1)]
+		press = Record(sender_id=config.OWNER_ID, data=b'member_reset_2', answer=AsyncMock())
+		with patch.object(members.models, 'get_user', AsyncMock(return_value=dict(users[0]))), patch.object(members.models, 'get_all_users', AsyncMock(return_value=users)), patch.object(members, 'send_or_edit', AsyncMock()), patch.object(policy, 'clear_member') as clear:
+			await members.member_manage(press, self.bot)
+		clear.assert_not_called()
+
+	async def test_store_failure_keeps_previous_memory(self):
+		# R03: فشل كتابة المخزن لا يغيّر الذاكرة.
+		from managers import permissions as policy
+		self.enterContext(patch.object(policy, 'member_restricted', set()))
+		with patch.object(policy, 'store_write', side_effect=OSError('disk')), patch.object(policy, 'store_clear'):
+			with self.assertRaises(OSError):
+				await policy.set_member(2, 'mute', True)
+		self.assertNotIn((2, 'mute'), policy.member_restricted)
+		self.enterContext(patch.object(policy, 'member_restricted', {(2, 'mute')}))
+		with patch.object(policy, 'store_clear', side_effect=OSError('disk')):
+			with self.assertRaises(OSError):
+				await policy.clear_member(2)
+		self.assertIn((2, 'mute'), policy.member_restricted)
 
 	async def test_central_panel_colored(self):
 		from managers import permissions as policy
