@@ -10,6 +10,7 @@ MARGIN = 4
 MUTE_RECHECK_SECONDS = 24 * 60 * 60
 
 _tasks: typing.Dict[int, asyncio.Task] = {}
+_recheck_tasks: typing.Dict[int, asyncio.Task] = {}
 _last_recheck: typing.Dict[int, float] = {}
 
 async def maybe_recheck_mutes(user_id: int, client, now=None):
@@ -40,10 +41,39 @@ async def _keep_online_loop(user_id: int):
 					logging.warning('Keep-online wait: %s seconds', wait)
 				except Exception as e:
 					logging.warning('Keep-online ping failed: %s', type(e).__name__)
-				await maybe_recheck_mutes(user_id, client)
 			await asyncio.sleep(wait)
 	except asyncio.CancelledError:
 		pass
+
+def start_recheck(user_id: int):
+	# R05: فحص سجلات الكتم مستقل عن تفضيل keep_online، وبمخطّط واحد لكل حساب.
+	task = _recheck_tasks.get(user_id)
+	if task is not None and not task.done():
+		return
+	_recheck_tasks[user_id] = asyncio.create_task(_recheck_loop(user_id))
+
+
+async def _recheck_loop(user_id: int):
+	from managers import session_manager
+	try:
+		while True:
+			client = session_manager.clients.get(user_id)
+			if client is None:
+				return
+			try:
+				await maybe_recheck_mutes(user_id, client)
+			except Exception as e:
+				logging.warning('Mute recheck failed: %s', type(e).__name__)
+			await asyncio.sleep(MUTE_RECHECK_SECONDS)
+	except asyncio.CancelledError:
+		pass
+
+
+def stop_recheck(user_id: int):
+	task = _recheck_tasks.pop(user_id, None)
+	if task and not task.done():
+		task.cancel()
+
 
 def cancel_members():
 	for uid in list(_tasks):

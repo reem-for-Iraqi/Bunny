@@ -1,6 +1,6 @@
 import asyncio
 from types import SimpleNamespace as Record
-from unittest.mock import AsyncMock, patch
+from unittest.mock import AsyncMock, Mock, patch
 from telethon import events
 from database import models, db
 from handlers.owner import members
@@ -150,6 +150,27 @@ class Controls(Case):
 		from telethon import types, utils
 		self.assertEqual(mute.upgraded_chat_id(1002), utils.get_peer_id(types.PeerChannel(1002)))
 		self.assertEqual(mute.upgraded_chat_id(1002), -1000000001002)
+
+	async def test_recheck_runs_without_keep_online_and_only_once(self):
+		# R05: الفحص اليومي يعمل ولو كان تفضيل keep_online مغلقاً، وبمخطّط واحد للحساب.
+		from managers import keep_online, session_manager
+		self.enterContext(patch.object(keep_online, '_recheck_tasks', {}))
+		self.enterContext(patch.object(session_manager, 'clients', {2: object()}))
+		from managers import client_events
+		self.enterContext(patch.object(client_events, 'register_user_client_handlers', Mock()))
+		client = AsyncMock()
+		with patch.object(session_manager.models, 'allowed', AsyncMock(return_value=True)), patch.object(session_manager, 'read_settings', AsyncMock(return_value=dict(is_active=1, keep_online=0))), patch.object(keep_online, 'start') as start_online, patch.object(keep_online, 'start_recheck') as start_recheck:
+			await session_manager.activate(client, 2)
+		start_online.assert_not_called()
+		start_recheck.assert_called_once_with(2)
+		with patch.object(keep_online, 'maybe_recheck_mutes', AsyncMock(return_value=0)), patch.object(keep_online.asyncio, 'sleep', AsyncMock(side_effect=asyncio.CancelledError)):
+			keep_online.start_recheck(2)
+			first = keep_online._recheck_tasks[2]
+			keep_online.start_recheck(2)
+			self.assertIs(keep_online._recheck_tasks[2], first)
+			await asyncio.gather(first, return_exceptions=True)
+		keep_online.stop_recheck(2)
+		self.assertNotIn(2, keep_online._recheck_tasks)
 
 	async def test_monitor_alert_drops_read_button_when_original_is_gone(self):
 		# البند 60: الإشعار يبقى بعد حذف الأصل، وزر القراءة يُسقط إذا انحذفت الرسالة.

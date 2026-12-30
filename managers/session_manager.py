@@ -77,6 +77,7 @@ async def clear_tasks(user_id):
 	from handlers.user.delete.commands import range_starts, forget
 	from managers.client_events import cancel_handlers, forget_account
 	forget_account(user_id)
+	keep_online.stop_recheck(user_id)
 	await asyncio.gather(cancel_handlers(user_id), keep_online.stop(user_id), clear_queues(user_id), process_manager.stop(user_id))
 	for key in list(range_starts):
 		if key[0] == user_id:
@@ -124,6 +125,7 @@ async def activate(client, user_id):
 		return
 	register_user_client_handlers(client, user_id)
 	clients[user_id] = client
+	keep_online.start_recheck(user_id)
 	if settings['keep_online']:
 		keep_online.start(user_id)
 	return True
