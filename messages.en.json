@@ -160,12 +160,13 @@
 	},
 	"block_transfer": {
 		"title": "Reject transfers",
-		"inspect": "Could not check transfer notice {mid}.",
-		"unknown": "Could not confirm the result for transfer notice {mid}. Check Telegram.",
+		"inspect": "Could not check the transfer notice. Check Telegram.",
+		"unknown": "Could not confirm the transfer notice result. Check Telegram.",
 		"contact": "Open chat with previous owner",
 		"previous": "Previous owner · ID {uid}",
 		"unavailable": "Account unavailable",
 		"notice": "Transfer notice {mid}",
+		"rejected": "Ownership was rejected automatically from the channel {name}",
 		"failed": "Could not attach the account button.",
 		"unclassified": "An official transfer notice could not be classified. Count since last start: {count}. Message ID: {id}."
 	},

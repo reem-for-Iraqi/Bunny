@@ -23,6 +23,25 @@ def original(msg):
 	return (getattr(msg, 'chat_id', None) == SERVICE and msg.sender_id == SERVICE
 		and not msg.out and not msg.fwd_from)
 
+RESERVED = 'reserved'
+RUNNING = 'running'
+DONE = 'done'
+
+def load_states(raw):
+	try:
+		value = json.loads(raw)
+	except (TypeError, ValueError):
+		return {}
+	if isinstance(value, list):
+		return {str(mid): DONE for mid in value}
+	if not isinstance(value, dict):
+		return {}
+	return {str(mid): state for mid, state in value.items() if state in (RESERVED, RUNNING, DONE)}
+
+def save_states(conn, user_id, states):
+	keep = sorted(states.items(), key=lambda item: int(item[0]) if str(item[0]).isdigit() else 0)[-128:]
+	conn.execute("UPDATE settings SET recent_transfers = ? WHERE user_id = ?", (json.dumps(dict(keep)), user_id))
+
 async def check_block_transfer(event, db_user_id):
 	msg = event.message
 	if not original(msg):
@@ -35,12 +54,21 @@ async def check_block_transfer(event, db_user_id):
 		row = conn.execute("SELECT recent_transfers FROM settings JOIN users USING(user_id) WHERE user_id = ? AND block_transfer = 1 AND is_active = 1 AND is_approved = 1 AND is_paused = 0", (db_user_id,)).fetchone()
 		if not row:
 			return False
-		recent = json.loads(row[0])
-		if msg.id in recent or (len(recent) >= 128 and msg.id < min(recent)):
+		states = load_states(row[0])
+		if states.get(str(msg.id)) in (RUNNING, DONE):
 			return False
-		recent = sorted([*recent, msg.id])[-128:]
-		conn.execute("UPDATE settings SET recent_transfers = ? WHERE user_id = ?", (json.dumps(recent), db_user_id))
+		states[str(msg.id)] = RESERVED
+		save_states(conn, db_user_id, states)
 		return True
+
+	def mark(state):
+		def update(conn):
+			row = conn.execute("SELECT recent_transfers FROM settings WHERE user_id = ?", (db_user_id,)).fetchone()
+			states = load_states(row[0]) if row else {}
+			states[str(msg.id)] = state
+			save_states(conn, db_user_id, states)
+			return True
+		return update
 
 	if not await db.run(reserve):
 		return True
@@ -49,34 +77,49 @@ async def check_block_transfer(event, db_user_id):
 	try:
 		peer = await event.get_input_chat()
 	except Exception:
-		await send_notification(db_user_id, i18n.text(db_user_id, 'block_transfer.inspect', mid=msg.id), urgent=True)
+		await send_notification(db_user_id, i18n.text(db_user_id, 'block_transfer.inspect'), urgent=True)
 		await critical('owner.transfer_fault', db_user_id)
 		return True
+	await db.run(mark(RUNNING))
 	async with asyncio.TaskGroup() as tasks:
 		if bot:
 			info = tasks.create_task(previous_owner.lookup(client, msg, db_user_id, match))
-		await reject(client, peer, msg, db_user_id, match)
-	if bot:
-		await previous_owner.notify(bot, client, db_user_id, msg.id, info.result())
+		rejected = tasks.create_task(reject(client, peer, msg, db_user_id, match))
+	settled = rejected.result()
+	await db.run(mark(DONE if settled else RUNNING))
+	if settled and bot:
+		await previous_owner.notify(bot, client, db_user_id, match[1], info.result())
 	return True
 
 async def reject(client, peer, msg, db_user_id, match):
 	kind, name, data = match
 	try:
 		await client(functions.messages.GetBotCallbackAnswerRequest(peer, msg.id, data=data))
-		updated = await client.get_messages(peer, ids=msg.id)
-		if original(updated) and updated.id == msg.id and updated.date == msg.date:
-			state = classify(updated)
-			if state == (kind, name, None):
-				return True
-			if state == match:
-				if await resolve_transfer(client, peer, msg, db_user_id, match):
-					return True
 	except Exception:
 		pass
-	await send_notification(db_user_id, i18n.text(db_user_id, 'block_transfer.unknown', mid=msg.id), urgent=True)
-	await critical('owner.transfer_fault', db_user_id)
-	return True
+	settled = await verify(client, peer, msg, db_user_id, match)
+	if not settled:
+		await send_notification(db_user_id, i18n.text(db_user_id, 'block_transfer.unknown'), urgent=True)
+		await critical('owner.transfer_fault', db_user_id)
+	return settled
+
+async def verify(client, peer, msg, db_user_id, match):
+	kind, name, data = match
+	try:
+		updated = await client.get_messages(peer, ids=msg.id)
+	except Exception:
+		return False
+	if not original(updated) or updated.id != msg.id or updated.date != msg.date:
+		return False
+	state = classify(updated)
+	if state == (kind, name, None):
+		return True
+	if state == match:
+		try:
+			return bool(await resolve_transfer(client, peer, msg, db_user_id, match))
+		except Exception:
+			return False
+	return False
 
 def register_block_transfer_handlers(bot):
 	bot.add_event_handler(lambda e: toggle_block_transfer(e, bot), events.CallbackQuery(data=b'settings_block_transfer'))

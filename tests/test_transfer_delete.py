@@ -60,6 +60,12 @@ class Fallback(Case):
 		self.client = Client(msg, group)
 		self.event = Record(client=self.client, message=msg, get_input_chat=AsyncMock(return_value=types.InputPeerSelf()))
 
+	def age(self, seconds):
+		when = datetime.now(timezone.utc) - timedelta(seconds=seconds)
+		self.client.msg.date = when
+		self.client.log.date = when
+		self.client.former.date = when
+
 	async def run_event(self):
 		with patch.object(block_transfer, 'send_notification', AsyncMock()):
 			await block_transfer.check_block_transfer(self.event, 2)
@@ -223,6 +229,53 @@ class Fallback(Case):
 		await self.prepare()
 		self.client.get_participants = AsyncMock(side_effect=[Record(total=2), Record(total=7)])
 		self.assertNotIn(functions.channels.DeleteChannelRequest, await self.run_event())
+
+	async def test_no_second_press_after_timeout(self):
+		await self.prepare()
+		self.client.timeout = True
+		await self.run_event()
+		presses = [call for call in self.client.calls if isinstance(call, functions.messages.GetBotCallbackAnswerRequest)]
+		self.assertEqual(len(presses), 1)
+		self.client.timeout = False
+		self.client.calls.clear()
+		await self.run_event()
+		self.assertEqual([call for call in self.client.calls if isinstance(call, functions.messages.GetBotCallbackAnswerRequest)], [])
+
+	async def test_resume_after_failure_before_send(self):
+		await self.prepare()
+		self.event.get_input_chat = AsyncMock(side_effect=RuntimeError)
+		with patch.object(block_transfer, 'critical', AsyncMock()):
+			self.assertNotIn(functions.messages.GetBotCallbackAnswerRequest, await self.run_event())
+		self.client.calls.clear()
+		self.event.get_input_chat = AsyncMock(return_value=types.InputPeerSelf())
+		self.assertIn(functions.messages.GetBotCallbackAnswerRequest, await self.run_event())
+
+	async def test_failure_message_hides_notice_id(self):
+		await self.prepare()
+		self.event.get_input_chat = AsyncMock(side_effect=RuntimeError)
+		with patch.object(block_transfer, 'send_notification', AsyncMock()) as send, patch.object(block_transfer, 'critical', AsyncMock()):
+			await block_transfer.check_block_transfer(self.event, 2)
+		text = send.await_args.args[1]
+		self.assertNotIn(str(self.client.msg.id), text)
+
+	async def test_notice_inside_extended_window(self):
+		await self.prepare()
+		self.age(120)
+		self.assertIn(functions.channels.DeleteChannelRequest, await self.run_event())
+
+	async def test_notice_outside_window(self):
+		await self.prepare()
+		self.age(200)
+		self.assertNotIn(functions.channels.DeleteChannelRequest, await self.run_event())
+
+	async def test_success_message_names_channel(self):
+		from handlers.user import previous_owner
+		bot, client = AsyncMock(), AsyncMock()
+		with patch.object(previous_owner, 'contact', AsyncMock(return_value=('سابق', None))), patch.object(previous_owner, 'enabled', AsyncMock(return_value=True)):
+			await previous_owner.notify(bot, client, 2, 'تجربة', (9, Record()))
+		text = bot.send_message.await_args.args[1]
+		self.assertIn('تجربة', text)
+		self.assertIn('تم رفض الملكية تلقائياً', text)
 
 	async def test_count_without_evidence(self):
 		await self.prepare()

@@ -15,7 +15,7 @@ def matches(chat, kind, name, handles):
 	return not handles or bool(username and username.casefold() in handles)
 
 def recent(msg):
-	return 0 <= (datetime.now(timezone.utc) - msg.date).total_seconds() <= 60
+	return 0 <= (datetime.now(timezone.utc) - msg.date).total_seconds() <= 180
 
 async def target(client, msg, kind, name):
 	handles = {text.lstrip('@').casefold() for entity, text in msg.get_entities_text() if isinstance(entity, types.MessageEntityMention)}

@@ -37,14 +37,14 @@ async def contact(client, uid, user, owner=None):
 	profile = types.InputInlineButtonTypeUserProfile(types.InputUser(uid, 0))
 	return text, types.KeyboardInlineButton(label, profile)
 
-async def notify(bot, client, owner, mid, result):
+async def notify(bot, client, owner, name, result):
 	if not result:
 		return
 	try:
 		info, button = await contact(client, *result, owner=owner)
 		if not await enabled(owner):
 			return
-		text = i18n.text(owner, 'block_transfer.notice', mid=mid) + '\n' + info
+		text = i18n.text(owner, 'block_transfer.rejected', name=name) + '\n' + info
 		close = [[Button.inline(i18n.text(owner, 'delete.close_btn'), b'close_notif')]]
 		if button:
 			try:
