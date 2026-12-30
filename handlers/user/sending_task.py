@@ -250,19 +250,23 @@ async def start_sending_task(event, reply_to, user_id, settings, items, prefix="
 				random.shuffle(send_list)
 				
 			rejected = set()
+			validated = None
 			while True:
 				sent = False
 				for index, item in enumerate(send_list):
 					if index in rejected or not available(item, client):
 						continue
-					# البنود 99 و102: الرد رابط بصري والمنشن هو المرجع، ويُعاد الرد عند وصول رسالة جديدة من الشخص.
-					if fallback_mention_id and (reply_to or reply_target.retry(user_id, chat_id, fallback_mention_id)):
-						try:
-							reply_to, mention_id = await reply_target.resolve(client, user_id, chat_id,
-								reply_to or reply_target.anchor(user_id, chat_id, fallback_mention_id) or origin, fallback_mention_id)
-						except Exception:
-							reply_to, mention_id = None, fallback_mention_id
-						if asyncio.current_task().cancelling():
+					# البنود 99 و102 مع R12: الرد رابط بصري والمنشن هو المرجع؛ الحل مرة واحدة لكل مرشح
+					# ولا جلب لكل عنصر، ويُعاد فقط عند وصول مرجع جديد من الشخص.
+					if fallback_mention_id:
+						candidate = reply_to or reply_target.anchor(user_id, chat_id, fallback_mention_id) or origin
+						if candidate is not None and candidate != validated:
+							validated = candidate
+							try:
+								reply_to, mention_id = await reply_target.resolve(client, user_id, chat_id, candidate, fallback_mention_id)
+							except Exception:
+								reply_to, mention_id = None, fallback_mention_id
+							if asyncio.current_task().cancelling():
 								return
 					if not await try_item(client, chat_id, item, prefix, suffix, reply_to=reply_to, mention_id=mention_id, entities=entities):
 						rejected.add(index)

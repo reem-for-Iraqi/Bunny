@@ -373,16 +373,37 @@ class InFlight(screens.ScreenCase):
 
 	async def test_reply_returns_when_person_writes_again(self):
 		from handlers.user import reply_target
-		# البند 99: بعد التحول إلى المنشن يعود الرد عند وصول رسالة جديدة من الشخص.
+		# البند 99 مع R12: العودة إلى الرد عند وصول مرجع جديد، بلا جلب لكل عنصر.
 		reply_target.restored.clear()
+		reply_target.fresh.clear()
 		self.event.client.get_entity.return_value = Row(first_name='Sam')
 		self.event.client.get_messages.side_effect = [None, None, Row(sender_id=9, chat_id=7, id=55)]
+
+		async def send(chat, text, **kwargs):
+			reply_target.arrived(2, 7, 9, 55)
+
+		self.event.client.send_message.side_effect = send
 		settings = await models.get_settings(2)
 		await sending_task.start_sending_task(self.event, 10, 2, settings, ['one', 'two'], mention_id=9, fallback_mention_id=9)
 		await jobs.active_processes[2][7]
 		first, second = self.event.client.send_message.await_args_list
 		self.assertIsNone(first.kwargs['reply_to'])
-		self.assertEqual(second.kwargs['reply_to'], 10)
+		self.assertEqual(second.kwargs['reply_to'], 55)
+		self.assertEqual(self.event.client.get_messages.await_count, 3)
+
+	async def test_fallback_does_not_poll_per_item(self):
+		# R12: بعد السقوط إلى المنشن لا يُعاد الحل لكل عنصر؛ محاولة واحدة تكفي حتى يصل مرجع جديد.
+		from handlers.user import reply_target
+		reply_target.restored.clear()
+		reply_target.fresh.clear()
+		self.event.client.get_entity.return_value = Row(first_name='Sam')
+		self.event.client.get_messages.side_effect = [None, None, None, None]
+		settings = await models.get_settings(2)
+		await sending_task.start_sending_task(self.event, 10, 2, settings, ['one', 'two'], mention_id=9, fallback_mention_id=9)
+		await jobs.active_processes[2][7]
+		self.assertEqual(self.event.client.get_messages.await_count, 2)
+		for call in self.event.client.send_message.await_args_list:
+			self.assertIsNone(call.kwargs['reply_to'])
 
 	async def test_foreign_reply_keeps_mention(self):
 		from handlers.user import reply_target
