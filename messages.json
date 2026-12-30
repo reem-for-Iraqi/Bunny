@@ -110,7 +110,10 @@
 		"partial_backup": "فيه ملفات ناقصة أو فاضية. حفظنا البيانات المتاحة وحمينا آخر نسخة سليمة إن وجدت.",
 		"ask_member": "عطني يوزر اللي تبي تضيفه، لو ماعنده يوزر عطني الايدي.",
 		"member_added": "تمام ضفته، يمدي يستخدم البوت الحين.",
-		"add_member_btn": "إضافة عضو جديد", "perms_btn": "تعديل الصلاحيات", "perms_title": "صلاحيات العضو {target}، اضغط الميزة لتغييرها:", "perms_central": "مركزي",
+		"add_member_btn": "إضافة عضو جديد",
+		"perms_btn": "تعديل الصلاحيات",
+		"perms_title": "صلاحيات العضو {target}، اضغط الميزة لتغييرها:",
+		"perms_central": "مركزي",
 		"overlap": "انتبه: رموز البداية والنهاية متداخلة. البحث عن النهاية يبدأ بعد البداية كاملة، فراجع الأمثلة في الدليل.",
 		"member_exists": "ذا موجود من بدري، يمدي يستخدم البوت.",
 		"commands_title": "إدارة الأوامر، اختار اللي تبي تعدله:",
@@ -165,7 +168,10 @@
 		"no_muted": "ما عندك أحد مكتوم.",
 		"btn": "قائمة المكتومين",
 		"deleted": "انفك الكتم.",
-		"private": "خاص", "confirm_group": "أنت راح تكتم المجموعة كاملة — تبي المتابعة؟", "confirm_yes": "نعم", "confirm_no": "لا"
+		"private": "خاص",
+		"confirm_group": "أنت راح تكتم المجموعة كاملة — تبي المتابعة؟",
+		"confirm_yes": "نعم",
+		"confirm_no": "لا"
 	},
 	"block_transfer": {
 		"title": "رفض نقل الملكية",
@@ -183,9 +189,10 @@
 		"no_permission": "ليس لديك صلاحية طرد الأعضاء في هذه المحادثة.",
 		"started": "جاري طرد أعضاء {chat}...",
 		"progress": "جاري طرد أعضاء {chat}...\nتم طرد {kicked} من أصل {total} عضو.",
-		"done": "تم الانتهاء من {chat}!\nتم طرد {kicked} عضو، تم تخطي {skipped} عضو.",
+		"done": "تم الانتهاء من {chat}!\nانطرد {kicked} عضو، وتُخطي {skipped}. الأعضاء قبل {before} وبعد {after}.",
 		"error": "حدث خطأ أثناء عملية الطرد: {error}",
-		"stopped": "تم إيقاف الطرد · {chat} · المطرودون {kicked} · المتجاوزون {skipped}"
+		"stopped": "تم إيقاف الطرد · {chat} · المطرودون {kicked} · المتجاوزون {skipped} · الأعضاء {total}",
+		"stopped_report": "توقف الطرد في {chat} · انطرد {kicked} من أصل {total} · السبب: فقدان صلاحية الطرد."
 	},
 	"errors": {
 		"invalid_input": "إدخال غير صحيح، يرجى المحاولة مرة أخرى.",
@@ -206,7 +213,15 @@
 		"notification": "{user_name}، {chat_name}: {message}",
 		"read_btn": "قراءة",
 		"delete_notif_btn": "حذف",
-		"saved_no_panel": "تم الحفظ، وتعذّر تحديث اللوحة. افتح قائمة المراقبة من جديد.", "too_long": "الرسالة طويلة جداً.", "media_photo": "صورة", "media_video": "فيديو", "media_sticker": "ملصق", "media_voice": "بصمة صوتية", "media_audio": "مقطع صوتي", "media_gif": "صورة متحركة", "media_document": "ملف",
+		"saved_no_panel": "تم الحفظ، وتعذّر تحديث اللوحة. افتح قائمة المراقبة من جديد.",
+		"too_long": "الرسالة طويلة جداً.",
+		"media_photo": "صورة",
+		"media_video": "فيديو",
+		"media_sticker": "ملصق",
+		"media_voice": "بصمة صوتية",
+		"media_audio": "مقطع صوتي",
+		"media_gif": "صورة متحركة",
+		"media_document": "ملف",
 		"paused": "متوقف",
 		"active": "نشط"
 	},

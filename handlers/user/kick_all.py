@@ -16,6 +16,22 @@ async def finish(user_id, status, text):
 			pass
 	await send_notification(user_id, text)
 
+async def permitted(client, chat, me):
+	# البند 145: فحص واحد للصلاحية قبل البدء وقبل المحاولة الثانية.
+	perms = await client.get_permissions(chat, me)
+	return perms.is_creator or getattr(perms, 'ban_users', False)
+
+
+async def member_count(client, chat, fallback):
+	# البند 145: يُقرأ العدد قبل التنفيذ وبعد التقرير بالأرقام.
+	try:
+		entity = await client.get_entity(chat)
+	except Exception:
+		return fallback
+	count = getattr(entity, 'participants_count', None)
+	return count if isinstance(count, int) and count >= 0 else fallback
+
+
 async def handle_kickall(event, db_user_id):
 	client = event.client
 	chat = await event.get_chat()
@@ -28,9 +44,7 @@ async def handle_kickall(event, db_user_id):
 
 	try:
 		me = await client.get_me()
-		perms = await client.get_permissions(chat, me)
-		
-		has_perm = perms.is_creator or getattr(perms, 'ban_users', False)
+		has_perm = await permitted(client, chat, me)
 		if not has_perm:
 			await send_notification(db_user_id, i18n.text(db_user_id, 'kickall.no_permission'))
 			return
@@ -52,7 +66,7 @@ async def handle_kickall(event, db_user_id):
 
 	try:
 		participants = client.iter_participants(chat)
-		total = getattr(chat, 'participants_count', None) or '?'
+		total = await member_count(client, chat, getattr(chat, 'participants_count', None) or '?')
 		me_id = me.id
 
 		async for user in participants:
@@ -71,21 +85,35 @@ async def handle_kickall(event, db_user_id):
 					except Exception: pass
 				await asyncio.sleep(0.5)
 			except ChatAdminRequiredError:
-				await finish(db_user_id, status_msg, i18n.text(db_user_id, "kickall.no_permission"))
+				await finish(db_user_id, status_msg, i18n.text(db_user_id, 'kickall.stopped_report', chat=chat_name, kicked=kicked, total=total))
 				return
 			except UserAdminInvalidError:
 				skipped += 1
 			except FloodWaitError as e:
 				await asyncio.sleep(e.seconds + 1)
+				# البند 145: إعادة فحص الصلاحية قبل المحاولة الثانية، وفقدانها يوقف العملية بسبب واضح.
+				try:
+					allowed = await permitted(client, chat, me)
+				except ChatAdminRequiredError:
+					allowed = False
+				if not allowed:
+					await finish(db_user_id, status_msg, i18n.text(db_user_id, 'kickall.stopped_report', chat=chat_name, kicked=kicked, total=total))
+					return
 				try:
 					await client.kick_participant(chat_id, user.id)
 					kicked += 1
+				except ChatAdminRequiredError:
+					await finish(db_user_id, status_msg, i18n.text(db_user_id, 'kickall.stopped_report', chat=chat_name, kicked=kicked, total=total))
+					return
+				except UserAdminInvalidError:
+					skipped += 1
 				except Exception:
 					skipped += 1
 			except Exception:
 				skipped += 1
 
-		done_text = i18n.text(db_user_id, 'kickall.done', chat=chat_name, kicked=kicked, skipped=skipped)
+		after = await member_count(client, chat, total)
+		done_text = i18n.text(db_user_id, 'kickall.done', chat=chat_name, kicked=kicked, skipped=skipped, before=total, after=after)
 		await finish(db_user_id, status_msg, done_text)
 	except asyncio.CancelledError:
 		from managers.process_manager import silent
@@ -96,7 +124,7 @@ async def handle_kickall(event, db_user_id):
 				except Exception as exc:
 					logging.debug("Cleanup failed: %s", type(exc).__name__)
 			raise
-		await finish(db_user_id, status_msg, i18n.text(db_user_id, 'kickall.stopped', chat=chat_name, kicked=kicked, skipped=skipped))
+		await finish(db_user_id, status_msg, i18n.text(db_user_id, 'kickall.stopped', chat=chat_name, kicked=kicked, skipped=skipped, total=total))
 		raise
 	except Exception as e:
 		logging.error("Removal failed: %s", type(e).__name__)

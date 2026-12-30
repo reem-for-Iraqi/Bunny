@@ -163,4 +163,4 @@ class Protection(Case):
 			await kick_all.handle_kickall(event, 2)
 		client.iter_participants.assert_called_once()
 		client.kick_participant.assert_not_awaited()
-		finish.assert_awaited_once_with(2, None, i18n.text(2, 'kickall.done', chat='7', kicked=0, skipped=2))
+		finish.assert_awaited_once_with(2, None, i18n.text(2, 'kickall.done', chat='7', kicked=0, skipped=2, before='?', after='?'))

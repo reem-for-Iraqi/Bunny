@@ -110,7 +110,10 @@
 		"partial_backup": "Some media is missing or empty. Available data was saved. Any last complete backup is protected.",
 		"ask_member": "Send a username or numeric user ID.",
 		"member_added": "Member added. They can now use the bot.",
-		"add_member_btn": "Add member", "perms_btn": "Edit permissions", "perms_title": "Permissions for member {target}, tap a feature to toggle it:", "perms_central": "central",
+		"add_member_btn": "Add member",
+		"perms_btn": "Edit permissions",
+		"perms_title": "Permissions for member {target}, tap a feature to toggle it:",
+		"perms_central": "central",
 		"overlap": "Note: the prefix and suffix symbols overlap. The suffix is searched after the full prefix, so check the guide examples.",
 		"member_exists": "This member already has access.",
 		"commands_title": "Manage commands. Choose a category.",
@@ -165,7 +168,10 @@
 		"no_muted": "No users are muted.",
 		"btn": "Muted users",
 		"deleted": "Unmuted.",
-		"private": "Private", "confirm_group": "You are about to mute the whole group — continue?", "confirm_yes": "Yes", "confirm_no": "No"
+		"private": "Private",
+		"confirm_group": "You are about to mute the whole group — continue?",
+		"confirm_yes": "Yes",
+		"confirm_no": "No"
 	},
 	"block_transfer": {
 		"title": "Reject transfers",
@@ -183,9 +189,10 @@
 		"no_permission": "You do not have permission to remove members from this chat.",
 		"started": "Removing members from {chat}...",
 		"progress": "Removing members from {chat}...\nRemoved {kicked} of {total}.",
-		"done": "Finished in {chat}. Removed: {kicked}. Skipped: {skipped}.",
+		"done": "Finished in {chat}.\nRemoved: {kicked}. Skipped: {skipped}. Members before {before}, after {after}.",
 		"error": "Could not remove members. {error}",
-		"stopped": "Removal stopped in {chat}. Removed: {kicked}. Skipped: {skipped}."
+		"stopped": "Removal stopped in {chat}. Removed: {kicked}. Skipped: {skipped}. Members: {total}.",
+		"stopped_report": "Removal stopped in {chat}. Removed {kicked} of {total}. Reason: permission lost."
 	},
 	"errors": {
 		"invalid_input": "Invalid input. Try again.",
@@ -206,7 +213,15 @@
 		"notification": "{user_name}, {chat_name}: {message}",
 		"read_btn": "Read",
 		"delete_notif_btn": "Delete",
-		"saved_no_panel": "Saved, but the panel could not be refreshed. Open the monitor list again.", "too_long": "The message is too long.", "media_photo": "Photo", "media_video": "Video", "media_sticker": "Sticker", "media_voice": "Voice note", "media_audio": "Audio", "media_gif": "Animation", "media_document": "File",
+		"saved_no_panel": "Saved, but the panel could not be refreshed. Open the monitor list again.",
+		"too_long": "The message is too long.",
+		"media_photo": "Photo",
+		"media_video": "Video",
+		"media_sticker": "Sticker",
+		"media_voice": "Voice note",
+		"media_audio": "Audio",
+		"media_gif": "Animation",
+		"media_document": "File",
 		"paused": "Paused",
 		"active": "Active"
 	},

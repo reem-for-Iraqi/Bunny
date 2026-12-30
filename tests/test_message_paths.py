@@ -60,7 +60,7 @@ class GroupActions(Case):
 		self.assertEqual(self.status.edit.await_count, 2)
 		self.assertEqual(
 			self.status.edit.await_args.args[0],
-			lang.text(2, 'kickall.done', chat='Team', kicked=10, skipped=3),
+			lang.text(2, 'kickall.done', chat='Team', kicked=10, skipped=3, before='?', after='?'),
 		)
 
 	async def test_delay_and_failed_retry_counted_once(self):
@@ -75,7 +75,7 @@ class GroupActions(Case):
 		self.assertEqual([c.args[1] for c in self.client.kick_participant.await_args_list], [3, 3, 4, 4])
 		self.assertEqual(
 			self.status.edit.await_args.args[0],
-			lang.text(2, 'kickall.done', chat='Team', kicked=1, skipped=3),
+			lang.text(2, 'kickall.done', chat='Team', kicked=1, skipped=3, before='?', after='?'),
 		)
 
 	async def test_lost_permission_and_uneditable_panel(self):
@@ -83,7 +83,23 @@ class GroupActions(Case):
 		self.client.kick_participant.side_effect = errors.ChatAdminRequiredError(None)
 		await kick_all.handle_kickall(self.event, 2)
 		self.client.kick_participant.assert_awaited_once()
-		self.assertEqual(self.notify.await_args.args[1], lang.text(2, 'kickall.no_permission'))
+		self.assertEqual(self.notify.await_args.args[1], lang.text(2, 'kickall.stopped_report', chat='Team', kicked=0, total='?'))
+
+	async def test_retry_permission_loss_stops_with_count(self):
+		# البند 145: فقدان الصلاحية في الإعادة يوقف العملية بسبب واضح ولا يُحتسب تخطياً.
+		self.people(5)
+		self.client.kick_participant.side_effect = [errors.FloodWaitError(None, capture=2), None, errors.ChatAdminRequiredError(None)]
+		calls = []
+		async def perms(*args):
+			calls.append(1)
+			return Row(is_creator=len(calls) < 3)
+		self.client.get_permissions.side_effect = perms
+		await kick_all.handle_kickall(self.event, 2)
+		self.assertEqual(self.clock.sleep.await_args_list, [call(3)])
+		self.assertEqual(
+			self.status.edit.await_args.args[0],
+			lang.text(2, 'kickall.stopped_report', chat='Team', kicked=1, total='?'),
+		)
 
 	async def test_unavailable_permissions_and_private_chat(self):
 		for problem in (errors.ChatAdminRequiredError(None), OSError()):
