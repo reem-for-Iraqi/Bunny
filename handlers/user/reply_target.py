@@ -3,14 +3,9 @@ import asyncio
 from telethon import errors, types
 
 async def lookup(call):
-	for delay in (0, .1, .3):
-		if delay:
-			await asyncio.sleep(delay)
-		try:
-			return await call()
-		except (OSError, EOFError, errors.TimedOutError, errors.ServerError):
-			if delay == .3:
-				raise
+	# البند 150: سياسة الانتظار والإعادة مشتركة في managers.retry بدل نسخة خاصة هنا.
+	from managers import retry
+	return await retry.read(call)
 
 async def sender(event):
 	try:

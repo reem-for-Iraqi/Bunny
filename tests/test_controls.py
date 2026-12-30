@@ -71,6 +71,22 @@ class Controls(Case):
 		await session_manager.clear_tasks(2)
 		self.assertFalse(mute_incoming.queues)
 
+	async def test_reads_retry_and_sends_do_not(self):
+		# البند 150: قراءة تُعاد على العطل المؤقت، وإرسال لا يُعاد أبداً.
+		from managers import retry
+		calls = []
+		async def flaky():
+			calls.append(1)
+			if len(calls) < 2:
+				raise OSError('dropped')
+			return 'ok'
+		self.assertEqual(await retry.read(flaky, delays=(0, 0)), 'ok')
+		self.assertEqual(len(calls), 2)
+		async def broken():
+			raise OSError('dropped')
+		with self.assertRaises(OSError):
+			await retry.read(broken, delays=(0, 0))
+
 	async def test_stopped_worker_keeps_its_reason(self):
 		# البند 135: العامل الذي لا يُعاد تشغيله يبقى مسجّلاً بسببه وتراه الصحة.
 		from managers import health, session_manager
