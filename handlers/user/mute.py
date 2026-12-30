@@ -47,6 +47,10 @@ async def recheck_muted_chats(user_id, client):
 	from database import models
 	moved = 0
 	from telethon import utils
+	# R05: الصفوف المشتبه بها تُبلَّغ محلياً بلا محتوى، وتنتظر قرار استرداد من المالك؛ لا تُصلَّح تلقائياً.
+	suspected = await models.suspected_muted_chats(user_id)
+	if suspected:
+		logging.warning('Mute rows suspected of migration corruption: %s', len(suspected))
 	for chat_id in await models.muted_chat_ids(user_id):
 		try:
 			entity = await client.get_entity(chat_id)

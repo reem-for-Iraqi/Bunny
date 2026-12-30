@@ -106,6 +106,12 @@ async def muted_chat_ids(db_user_id):
 	return [row['chat_id'] for row in rows]
 
 
+async def suspected_muted_chats(db_user_id):
+	# R05: صفوف يُشتبه بإفسادها بالفحص القديم (معرّف موجب لمحادثة جماعية)، بلا محتوى حسّاس.
+	return await db.fetchall("SELECT id, chat_id FROM muted_users WHERE db_user_id = ? AND chat_id > 0 "
+		"AND COALESCE(chat_name, '') NOT IN ('', 'Private') ORDER BY id", (db_user_id,))
+
+
 async def move_muted_chat(db_user_id, old_chat_id, new_chat_id):
 	# البند 87: نقل سجلات الكتم عند ترقية المجموعة، مع منع التكرار عند إعادة وصول الحدث.
 	def move(conn):

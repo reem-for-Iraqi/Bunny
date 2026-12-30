@@ -193,6 +193,21 @@ class Controls(Case):
 		await client_events.migration_handler(update, 2)
 		self.assertEqual([(row['chat_id'], row['target_user_id']) for row in await models.get_muted_users(2)], [(-1000000001002, 5)])
 
+	async def test_suspected_rows_are_reported_not_repaired(self):
+		# R05: الصفوف المشتبه بإفسادها تُبلَّغ محلياً بلا محتوى ولا تُصلَّح تلقائياً.
+		from handlers.user import mute
+		await models.add_muted_user(2, 1002, 'قناة', 5, 'عضو')
+		await models.add_muted_user(2, -1000000001002, 'قناة', 6, 'عضو')
+		suspected = await models.suspected_muted_chats(2)
+		self.assertEqual([row['chat_id'] for row in suspected], [1002])
+		self.assertEqual(list(suspected[0].keys()), ['id', 'chat_id'])
+		client = AsyncMock()
+		client.get_entity.side_effect = [Record(id=1002), Record(id=1002)]
+		with patch.object(mute.logging, 'warning') as warn:
+			await mute.recheck_muted_chats(2, client)
+		self.assertTrue(any('suspected' in str(call.args[0]) for call in warn.call_args_list))
+		self.assertEqual(sorted(row['chat_id'] for row in await models.get_muted_users(2)), [-1000000001002, 1002])
+
 	async def test_monitor_alert_drops_read_button_when_original_is_gone(self):
 		# البند 60: الإشعار يبقى بعد حذف الأصل، وزر القراءة يُسقط إذا انحذفت الرسالة.
 		from handlers.user import monitor
