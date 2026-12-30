@@ -158,6 +158,20 @@ class Report(Case):
 		self.assertEqual(self.client.await_count, 1)
 		self.assertIsNone(ui.get_state(2))
 
+	async def test_local_error_before_send_is_not_counted_as_sent(self):
+		# R08: خطأ محلي قبل الإرسال لا يُعدّ طلباً مُرسلاً، ويبقى غير معروف.
+		self.client.side_effect = [ConnectionError('offline')]
+		with patch.object(flow, 'screen', AsyncMock()) as screen:
+			await self.links('https://t.me/c/123456789/55')
+		text = screen.await_args.args[2]
+		self.assertEqual(text, i18n.text(2, 'report.stopped', msgs=1, done=0, sent=0, unknown=1,
+			total=config.REPORT_MAX_COUNT, error=i18n.text(2, 'report.unknown')))
+		self.client.side_effect = [errors.ChatAdminRequiredError(None)]
+		with patch.object(flow, 'screen', AsyncMock()) as screen:
+			await self.links('https://t.me/c/123456789/55')
+		self.assertEqual(screen.await_args.args[2], i18n.text(2, 'report.stopped', msgs=1, done=0, sent=1,
+			unknown=1, total=config.REPORT_MAX_COUNT, error=i18n.text(2, 'report.rejected')))
+
 	async def test_launch_starts_task(self):
 		bot = AsyncMock()
 		self.client.side_effect = [types.ReportResultReported(), types.ReportResultReported()]

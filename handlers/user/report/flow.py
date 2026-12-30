@@ -45,9 +45,9 @@ def preview(items, limit=10):
 	return '\n'.join(shown)
 
 
-def stopped_text(user_id, ids, reason):
-	# البند 42: التقرير يبيّن المُرسل والمؤكد وغير المعروف.
-	return i18n.text(user_id, 'report.stopped', msgs=len(ids), done=0, sent=1 if reason else 0,
+def stopped_text(user_id, ids, reason, sent=True):
+	# البند 42 مع R08: التقرير يبيّن المُرسل والمؤكد وغير المعروف، والخطأ المحلي قبل الإرسال ليس طلباً مُرسلاً.
+	return i18n.text(user_id, 'report.stopped', msgs=len(ids), done=0, sent=1 if reason and sent else 0,
 		unknown=1 if reason else 0, total=max(1, int(config.REPORT_MAX_COUNT)), error=reason)
 
 
@@ -145,6 +145,7 @@ async def submit_report(event, client, user_client, data, option=b'', text=''):
 	user_id = event.sender_id
 	# R08: ما يُرسل فعلاً يُسجَّل، فالتأكيد دليل على هذا النطاق وحده.
 	data['submitted'] = [data['ids'][0]]
+	sent = True
 	try:
 		return await user_client(ReportRequest(data['peer'], [data['ids'][0]], option, text))
 	except errors.FloodWaitError as e:
@@ -154,10 +155,13 @@ async def submit_report(event, client, user_client, data, option=b'', text=''):
 		logging.warning('Report submit failed: %s', type(e).__name__)
 		reason = i18n.text(user_id, 'report.rejected')
 	except Exception as e:
+		# R08: خطأ محلي قبل الإرسال لا يُسمّى طلباً مُرسلاً؛ النتيجة تبقى غير معروفة.
 		logging.warning('Report submit failed: %s', type(e).__name__)
 		reason = i18n.text(user_id, 'report.unknown')
+		# R08: المهلة بعد الإرسال تبقى غير معروفة ولا تُعاد تلقائياً؛ وغيرها خطأ محلي قبل الإرسال.
+		sent = isinstance(e, TimeoutError)
 	set_state(user_id, None)
-	await screen(event, client, stopped_text(user_id, data['ids'], reason))
+	await screen(event, client, stopped_text(user_id, data['ids'], reason, sent))
 	return None
 
 
