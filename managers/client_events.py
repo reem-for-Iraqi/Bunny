@@ -276,6 +276,10 @@ async def prepare_send(event, user_id, key, cmds, clean, text):
 	settings = await models.get_settings(user_id)
 	if not settings:
 		return
+	# R04: قد يُسحب الإذن أثناء انتظار قراءة الإعدادات، فلا يُرسل عمل قديم بعدها.
+	feature = {'mention_keyword': 'mention', 'repeat_keyword': 'repeat'}.get(key)
+	if feature and not permissions.allowed(user_id, feature):
+		return
 	if key == 'start_keyword':
 		feature = 'send' if settings['reply_status'] == 'continuous' else 'interaction'
 		if not await permissions.require(user_id, feature):

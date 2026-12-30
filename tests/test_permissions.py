@@ -219,6 +219,20 @@ class Permissions(Case):
 		self.assertNotIn((2, 5, 1), client_events.seen)
 		self.assertIn((3, 5, 1), client_events.seen)
 
+	async def test_revocation_during_settings_read_blocks_send(self):
+		# R04: سحب الإذن أثناء انتظار قراءة الإعدادات يمنع الإرسال القديم.
+		from handlers.user import mention_cmd
+		self.enterContext(patch.object(policy, 'member_restricted', set()))
+
+		async def settings_then_revoke(user_id):
+			policy.member_restricted.add((user_id, 'mention'))
+			return dict(active_list_id=1)
+
+		event = Record(chat_id=5, sender_id=2, message=Record(id=7))
+		with patch.object(client_events.models, 'get_settings', settings_then_revoke), patch.object(mention_cmd, 'process_mention_command', AsyncMock()) as mention:
+			await client_events.prepare_send(event, 2, 'mention_keyword', {'mention_keyword': 'x'}, 'x', 'x')
+		mention.assert_not_called()
+
 	async def test_central_panel_colored(self):
 		from managers import permissions as policy
 		policy.restricted.add('send')
