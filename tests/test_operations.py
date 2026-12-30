@@ -63,6 +63,13 @@ class Operations(Case):
 			await tasks.handle_delete_range(Record(client=client,chat_id=10), 2, 20011, 2)
 		self.assertEqual(client.targets(), list(range(20011, 1, -1)))
 
+	async def test_range_person(self):
+		client = History(20012)
+		with patch.object(engine, 'send_notification', AsyncMock()):
+			await tasks.handle_delete_range(Record(client=client, chat_id=10), 2, 20011, 2, target_id=7)
+		self.assertEqual(client.options, {'from_user': 7})
+		self.assertTrue(client.targets())
+
 	async def test_album(self):
 		client = History(110, (60,61,62))
 		await models.toggle_excluded_messages(10, [62], 71)

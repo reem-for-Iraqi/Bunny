@@ -8,16 +8,32 @@ from .exclusions import handle_toggle_exclude
 from .tasks import handle_delete_messages, handle_delete_my_messages, handle_delete_range
 
 range_starts = {}
+range_targets = {}
 
 def forget(key):
+	range_targets.pop(key, None)
 	entry = range_starts.pop(key, None)
 	if entry:
 		entry[1].cancel()
 
-def remember(key, edge):
+def remember(key, edge, target=None):
 	forget(key)
+	if target:
+		range_targets[key] = target
 	loop = asyncio.get_running_loop()
 	range_starts[key] = edge, loop.call_later(900, range_starts.pop, key, None)
+
+async def reply_sender(event):
+	# البند 106: نطاق الحذف يستهدف رسائل الشخص المردود عليه وحده، لا كل رسائل النطاق.
+	fetch = getattr(event, 'get_reply_message', None)
+	if fetch is None:
+		return None
+	try:
+		message = await fetch()
+	except Exception:
+		return None
+	return client_events.identity(message) if message else None
+
 
 def reply_target(event):
 	"""مرجع الردّ على شخص؛ مرجع الموضوع لا يُعدّ ردّاً (البندان 106 و109)."""
@@ -99,7 +115,8 @@ async def run_delete(event, db_user_id, clean_text, commands, feature):
 
 	if range_start_kw and clean_text == range_start_kw:
 		edge_id = reply_target(event) or event.message.id
-		remember((db_user_id, event.chat_id), edge_id)
+		target_id = await reply_sender(event) if reply_target(event) else None
+		remember((db_user_id, event.chat_id), edge_id, target_id)
 		await _delete_cmd_msg(event)
 		return True
 
@@ -112,7 +129,8 @@ async def run_delete(event, db_user_id, clean_text, commands, feature):
 			await send_notification(db_user_id, i18n.text(db_user_id, 'delete.range_no_start'))
 			return True
 		low, high = sorted((entry[0], edge_id))
-		work = handle_delete_range(event, db_user_id, low, high, cmd_msg_id=event.message.id)
+		target_id = range_targets.get(key)
+		work = handle_delete_range(event, db_user_id, low, high, cmd_msg_id=event.message.id, target_id=target_id)
 		if await _start_delete_task(db_user_id, event.chat_id, work, feature):
 			forget(key)
 		return True
@@ -129,10 +147,11 @@ async def run_delete(event, db_user_id, clean_text, commands, feature):
 	if delete_kw and clean_text == delete_kw and reply_target(event):
 		reply_id = reply_target(event)
 		msg_id = event.message.id
+		target_id = await reply_sender(event)
 		await _start_delete_task(
 			db_user_id,
 			event.chat_id,
-			handle_delete_range(event, db_user_id, reply_id, msg_id, cmd_msg_id=msg_id), feature,
+			handle_delete_range(event, db_user_id, reply_id, msg_id, cmd_msg_id=msg_id, target_id=target_id), feature,
 		)
 		return True
 

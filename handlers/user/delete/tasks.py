@@ -38,7 +38,7 @@ async def covers_history(client, chat_id, count):
 		return False
 	return len([m for m in recent if m is not None]) <= count
 
-async def run_delete(event, user_id, count, cmd_id, own=False, edges=None, start=None):
+async def run_delete(event, user_id, count, cmd_id, own=False, edges=None, start=None, target_id=None):
 	chat_id = event.chat_id
 	client = event.client
 	task = asyncio.current_task()
@@ -81,6 +81,8 @@ async def run_delete(event, user_id, count, cmd_id, own=False, edges=None, start
 				return await send_notification(user_id, i18n.text(user_id, 'delete.topic'))
 		elif own and isinstance(chat, (types.Channel, types.Chat)):
 			from_user = 'me'
+		if target_id and not own:
+			from_user = target_id
 		async with aclosing(messages_in_range(client, chat_id, low, high, cmd_id, own, topic, from_user)) as messages:
 			await execute_delete_units(client, chat, chat_id, user_id, progress, messages, count, own)
 	except Exception as e:
@@ -90,8 +92,8 @@ async def run_delete(event, user_id, count, cmd_id, own=False, edges=None, start
 async def handle_delete_messages(event, db_user_id, count=None, cmd_msg_id=None, start=None):
 	await run_delete(event, db_user_id, count, cmd_msg_id, start=start)
 
-async def handle_delete_range(event, db_user_id, start_id, end_id, cmd_msg_id=None):
-	await run_delete(event, db_user_id, None, cmd_msg_id, edges=(start_id, end_id))
+async def handle_delete_range(event, db_user_id, start_id, end_id, cmd_msg_id=None, target_id=None):
+	await run_delete(event, db_user_id, None, cmd_msg_id, edges=(start_id, end_id), target_id=target_id)
 
 async def handle_delete_my_messages(event, db_user_id, count=None, cmd_msg_id=None, start=None):
 	await run_delete(event, db_user_id, count, cmd_msg_id, own=True, start=start)
