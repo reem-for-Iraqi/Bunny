@@ -20,8 +20,9 @@ def progress_text(user_id, progress):
 
 
 def summary(user_id, key, progress, **values):
+	# البند 42: التقرير يفرّق بين المُرسل والمؤكد وغير المعروف.
 	return i18n.text(user_id, key, msgs=progress['msgs'], done=progress['done'],
-		total=progress['total'], **values)
+		total=progress['total'], sent=progress.get('sent', 0), unknown=progress.get('unknown', 0), **values)
 
 
 async def edit(bot_client, user_id, message_id, text, buttons):
@@ -53,7 +54,9 @@ async def rounds(bot_client, user_id, data, message_id, progress):
 		if asyncio.current_task().cancelling():
 			return None
 		answer = await report_once(user_client, data['peer'], ids, path, final, comment)
+		progress['sent'] = progress.get('sent', 0) + 1
 		if not isinstance(answer, types.ReportResultReported):
+			progress['unknown'] = progress.get('unknown', 0) + 1
 			return i18n.text(user_id, 'report.unknown')
 		progress['done'] += 1
 		if progress['done'] % every == 0 or progress['done'] == progress['total']:
@@ -65,7 +68,7 @@ async def rounds(bot_client, user_id, data, message_id, progress):
 
 async def run_report_task(bot_client, user_id, data, message_id):
 	buttons = [get_back_button(i18n.text(user_id, 'report.cancel_btn'), b'main_menu')]
-	progress = {'done': 0, 'total': max(1, int(config.REPORT_MAX_COUNT)), 'msgs': len(data['ids'])}
+	progress = {'done': 0, 'total': max(1, int(config.REPORT_MAX_COUNT)), 'msgs': len(data['ids']), 'sent': 0, 'unknown': 0}
 	try:
 		error = await rounds(bot_client, user_id, data, message_id, progress)
 		if error is None:

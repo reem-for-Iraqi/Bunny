@@ -95,7 +95,7 @@ class Events(Case):
 		self.assertEqual(ui.get_state(2), REPORT_COMMENT)
 		client = AsyncMock(side_effect=[types.ReportResultReported(), TimeoutError,
 			errors.ChatAdminRequiredError(None), errors.FloodWaitError(None, capture=30)])
-		stopped = lambda reason: i18n.text(2, 'report.stopped', msgs=1, done=0,
+		stopped = lambda reason: i18n.text(2, 'report.stopped', msgs=1, done=0, sent=1, unknown=1,
 			total=config.REPORT_MAX_COUNT, error=reason)
 		data = {'peer': types.InputPeerChannel(22, 42), 'ids': [1], 'token': 'a' * 12}
 		with patch.object(sessions, 'get_client', AsyncMock(return_value=client)), \

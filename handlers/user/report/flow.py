@@ -46,8 +46,9 @@ def preview(items, limit=10):
 
 
 def stopped_text(user_id, ids, reason):
-	return i18n.text(user_id, 'report.stopped', msgs=len(ids), done=0,
-		total=max(1, int(config.REPORT_MAX_COUNT)), error=reason)
+	# البند 42: التقرير يبيّن المُرسل والمؤكد وغير المعروف.
+	return i18n.text(user_id, 'report.stopped', msgs=len(ids), done=0, sent=1 if reason else 0,
+		unknown=1 if reason else 0, total=max(1, int(config.REPORT_MAX_COUNT)), error=reason)
 
 
 async def screen(event, client, text, buttons=None):
@@ -183,6 +184,8 @@ async def advance_report(event, client, data, answer):
 		key = 'report.ask_message_optional' if answer.optional else 'report.ask_message'
 		return await screen(event, client, i18n.text(user_id, key), rows)
 	if isinstance(answer, types.ReportResultReported):
+		# البند 42: تأكيد نهائي مبكر لا يُتبعه إرسال آخر؛ يُسجَّل ويُنتقل إلى التنفيذ.
+		data['confirmed'] = True
 		set_state(user_id, None)
 		return await launch(event, client, data)
 	return await screen(event, client, i18n.text(user_id, 'report.unknown'))
@@ -210,6 +213,10 @@ async def choose(event, client):
 		return await screen(event, client, i18n.text(user_id, 'report.no_session'))
 	option = data['options'][index]
 	data.update(path=data.get('path', []) + [option])
+	if data.get('confirmed'):
+		return await launch(event, client, data)
+	if data.get('confirmed'):
+		return await launch(event, client, data)
 	answer = await submit_report(event, client, user_client, data, option)
 	if answer is None:
 		return
