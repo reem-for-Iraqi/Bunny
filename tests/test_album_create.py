@@ -86,6 +86,15 @@ class AlbumCreate(Case):
 		self.assertNotIn((2, 5, 77), list_editor.bot_albums)
 		self.assertEqual(len(data['items']), 1)
 
+	async def test_album_over_ten_parts_is_refused_not_sliced(self):
+		# R11: لا اقتطاع صامت للألبوم فوق عشرة أجزاء.
+		item = {"type": "album", "parts": [media_part(f'p{i}') for i in range(11)]}
+		client = AsyncMock()
+		with patch.object(sending_task.media, 'resolve', lambda path: path):
+			with self.assertRaises(ValueError):
+				await sending_task.send_item(client, 7, item)
+		client.send_file.assert_not_awaited()
+
 	async def test_album_sent_as_one_media_group(self):
 		client = AsyncMock()
 		item = {"type": "album", "parts": [media_part('a', 'one'), media_part('b'), media_part('c', 'three')]}

@@ -169,8 +169,10 @@ async def send_album(client, chat_id, item, mention_text, prefix, suffix, reply_
 		head = f"{mention_text}{prefix}" if index == 0 else ''
 		tail = suffix if index == len(parts) - 1 else ''
 		captions.append(f"{head}{caption}{tail}".strip() or None)
-	# البند 89: الألبوم يُرسل وحدة واحدة بترتيبه؛ تيليجرام يقبل عشرة ملفات في الألبوم الواحد.
-	return await client.send_file(chat_id, files[:10], caption=captions[:10], reply_to=reply_to, parse_mode=parse_mode)
+	# البند 89 مع R11: الألبوم يُرسل وحدة واحدة بترتيبه، ولا يُقتطع صامتاً فوق حدّ تيليجرام.
+	if len(files) > 10:
+		raise ValueError('Album exceeds the ten-part limit')
+	return await client.send_file(chat_id, files, caption=captions, reply_to=reply_to, parse_mode=parse_mode)
 
 
 async def send_media(client, chat_id, item, options, valid):
