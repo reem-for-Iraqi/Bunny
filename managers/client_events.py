@@ -82,6 +82,52 @@ def bot_message(event):
 		or getattr(getattr(event, 'chat', None), 'bot', False) is True)
 
 
+ALBUM_DELAY = 0.4
+albums = {}
+
+
+class AlbumEvent:
+	# البند 89: ألبوم واحد يُعالَج كرسالة واحدة، وحذفه يحذف كل أجزائه.
+	def __init__(self, parts):
+		self.parts = parts
+		self.message = parts[0].message
+
+	async def delete(self):
+		failure = None
+		for part in self.parts:
+			try:
+				await part.delete()
+			except Exception as e:
+				logging.warning("Album part delete failed: %s", type(e).__name__)
+				failure = failure or e
+		if failure is not None:
+			raise failure
+
+	def __getattr__(self, name):
+		return getattr(self.parts[0], name)
+
+
+async def buffer_album(event, db_user_id, grouped_id):
+	key = (db_user_id, event.chat_id, grouped_id)
+	if key not in albums:
+		if len(albums) > 1024:
+			albums.pop(next(iter(albums)))
+		albums[key] = []
+		asyncio.create_task(flush_album(key))
+	albums[key].append(event)
+
+
+async def flush_album(key):
+	await asyncio.sleep(ALBUM_DELAY)
+	parts = albums.pop(key, None)
+	if not parts:
+		return
+	if not owner_hooks:
+		refresh_hooks()
+	with process_manager.track_handler(key[0]):
+		await route_message(AlbumEvent(sorted(parts, key=lambda part: part.id or 0)), key[0], owner_hooks if key[0] == config.OWNER_ID else member_hooks)
+
+
 async def _handle_message(event, db_user_id):
 	chat_id = event.chat_id
 	if bot_message(event):
@@ -89,6 +135,15 @@ async def _handle_message(event, db_user_id):
 	if not owner_hooks:
 		refresh_hooks()
 	hooks = owner_hooks if db_user_id == config.OWNER_ID else member_hooks
+	# البند 89: أجزاء الألبوم تُجمَّع قبل قرار الرد والاستهلاك؛ الوسائط المستقلة لا تُجمَّع.
+	if getattr(event.message, 'grouped_id', None) is not None:
+		await buffer_album(event, db_user_id, event.message.grouped_id)
+		return
+	await route_message(event, db_user_id, hooks)
+
+
+async def route_message(event, db_user_id, hooks):
+	chat_id = event.chat_id
 	if getattr(event.message, 'fwd_from', None):
 		if not getattr(event, 'out', False) and 'mute' in hooks:
 			await dispatch(db_user_id, 'mute', hooks['mute'], event, db_user_id)
