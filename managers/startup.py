@@ -126,7 +126,11 @@ async def restore_report():
 	value = restore.read_marker()
 	if value is None:
 		return
-	restore.clear_marker()
+	if restore.reconcile() == 'blocked':
+		# R09: دليل غير كافٍ: تُحفظ العلامة والملفات ويُمنع الإقلاع بتنبيه واضح بدل مضيّ هادئ.
+		logging.error('Restore reconciliation blocked at phase %s', value.get('phase', '?'))
+		await notify('Bunny · ' + i18n.text(config.OWNER_ID, 'owner.restore_interrupted'))
+		raise ValueError('Restore reconciliation blocked')
 	logging.error('Restore interrupted at phase %s', value.get('phase', '?'))
 	await notify('Bunny · ' + i18n.text(config.OWNER_ID, 'owner.restore_interrupted'))
 

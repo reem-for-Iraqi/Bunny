@@ -15,10 +15,16 @@ def marker_path():
 	return Path(config.DB_PATH).resolve().parent / 'restore.intent'
 
 
-def write_marker(phase):
+def write_marker(phase, digest=None, mode=None):
+	# R09: العلامة تحمل هوية العملية (بصمة الأرشيف والوضع) لا المرحلة وحدها.
 	path = marker_path()
 	path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
-	snapshots.atomic(path, json.dumps({'phase': phase, 'stamp': time.time()}).encode())
+	payload = {'phase': phase, 'stamp': time.time()}
+	if digest is not None:
+		payload['digest'] = digest
+	if mode is not None:
+		payload['mode'] = mode
+	snapshots.atomic(path, json.dumps(payload).encode())
 
 
 def clear_marker():
@@ -26,6 +32,24 @@ def clear_marker():
 		marker_path().unlink(missing_ok=True)
 	except OSError:
 		pass
+
+
+def reconcile():
+	"""R09: تُسوّى العلامة بالحالة الفعلية لا بالمرحلة: تكتمل إذا كانت القاعدة سليمة، وإلا تُحفظ وتُمنع الإقلاعة."""
+	value = read_marker()
+	if value is None:
+		return 'none'
+	dest = Path(config.DB_PATH).resolve()
+	if not dest.is_file():
+		return 'blocked'
+	try:
+		with closing(sqlite3.connect(dest)) as conn:
+			migration.check(conn)
+	except Exception as exc:
+		logging.error('Restore reconciliation blocked: %s', type(exc).__name__)
+		return 'blocked'
+	clear_marker()
+	return 'finished'
 
 
 def read_marker():
@@ -105,7 +129,7 @@ def apply(path, digest, recovery=False):
 		if recovery:
 			if any(os.path.lexists(str(dest)+suffix) for suffix in ('','-wal','-shm','-journal')):
 				raise ValueError('Recovery needs a clean destination')
-			write_marker('files')
+			write_marker('files', digest, 'recovery')
 			try:
 				install_files(stage, files, rollback)
 				try:
@@ -126,7 +150,7 @@ def apply(path, digest, recovery=False):
 			source.commit()
 			current_files = archive.validate(source)
 			files = {n:p for n,p in files.items() if n in current_files}
-			write_marker('files')
+			write_marker('files', digest, 'merge')
 			try:
 				install_files(stage, files, rollback)
 				source.backup(current)

@@ -1,6 +1,7 @@
 import asyncio
 import os
 import sqlite3
+import tempfile
 from contextlib import chdir, closing
 from pathlib import Path
 from types import SimpleNamespace as Record
@@ -42,6 +43,21 @@ class Recovery(Case):
 		self.assertFalse(restore.marker_path().is_file())
 		await startup.restore_report()
 		self.assertFalse(restore.marker_path().is_file())
+
+	async def test_marker_without_database_blocks_startup(self):
+		# R09: علامة استعادة بلا قاعدة سليمة = دليل غير كافٍ: تُحفظ وتُمنع الإقلاعة.
+		from database import restore
+		from managers import startup
+		with tempfile.TemporaryDirectory() as folder:
+			with patch.object(config, 'DB_PATH', str(Path(folder) / 'missing.db')):
+				restore.write_marker('files', 'a' * 64, 'merge')
+				with patch.object(startup, 'notify', AsyncMock()) as notify:
+					with self.assertRaises(ValueError):
+						await startup.restore_report()
+				notify.assert_awaited_once()
+				self.assertTrue(restore.marker_path().is_file())
+				self.assertEqual(restore.read_marker()['mode'], 'merge')
+				self.assertEqual(restore.read_marker()['digest'], 'a' * 64)
 
 	async def test_snapshot(self):
 		digest = await self.create()
