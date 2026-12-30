@@ -18,9 +18,11 @@ bot_id = None
 seen = OrderedDict()
 
 def duplicate(event, uid):
-	if not getattr(event, 'out', False) or not getattr(event.message, 'id', None):
+	# البند 139: حارس بالمعرّف للوارد والصادر معاً، فلا يُعاد معالجة الحدث نفسه بعد إعادة الاتصال.
+	mid = getattr(getattr(event, 'message', None), 'id', None)
+	if not mid:
 		return False
-	key = uid, event.chat_id, event.message.id
+	key = uid, event.chat_id, mid
 	now = time.monotonic()
 	if seen.get(key, 0) > now:
 		return True
@@ -70,8 +72,8 @@ def refresh_hooks():
 
 
 def bot_message(event):
+	# البند 50: رسائل البوت المضمّن تُعامل كعضو عادي، فلا تُسقط هنا؛ يُستثنى فقط الخاص بالبوت نفسه.
 	return ((bot_id is not None and event.chat_id == bot_id)
-		or getattr(event.message, 'via_bot_id', None)
 		or getattr(getattr(event, 'chat', None), 'bot', False) is True)
 
 

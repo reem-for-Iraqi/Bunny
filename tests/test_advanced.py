@@ -30,6 +30,13 @@ class Advanced(Case):
 			self.assertTrue(client_events.duplicate(event,2))
 			self.assertFalse(client_events.duplicate(event,3))
 
+	async def test_duplicate_inbound(self):
+		event = Record(out=False,message=Record(id=4),chat_id=11)
+		with patch.dict(client_events.seen,clear=True):
+			self.assertFalse(client_events.duplicate(event,2))
+			self.assertTrue(client_events.duplicate(event,2))
+			self.assertFalse(client_events.duplicate(Record(out=False,message=None,chat_id=11),2))
+
 	async def test_report(self):
 		self.assertIn('MiB',health.report(1))
 

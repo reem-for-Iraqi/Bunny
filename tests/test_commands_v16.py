@@ -128,17 +128,23 @@ class Commands(Case):
 	async def test_bot_and_forwarded_messages_never_dispatch(self):
 		with patch.object(client_events, 'bot_id', 99), patch.object(models,'get_commands',AsyncMock()) as commands_read:
 			for word in ('stop', 'start', 'delme', 'repeat a', 'kickall', 'mute'):
-				for chat in (99, 6, 7, 8):
+				for chat in (99, 6, 8):
 					e = event(word, chat)
 					if chat == 6:
 						e.message.fwd_from = Record()
-					if chat == 7:
-						e.message.via_bot_id = 123
 					if chat == 8:
 						e.chat = Record(bot=True)
 					await client_events._handle_message(e, 2)
 					e.delete.assert_not_awaited()
 			commands_read.assert_not_awaited()
+
+	async def test_inline_bot_message_dispatches_like_member(self):
+		from managers import client_events
+		with patch.object(client_events, 'bot_id', 99), patch.object(models, 'get_commands', AsyncMock(return_value={})) as commands_read:
+			e = event('start', 7)
+			e.message.via_bot_id = 123
+			await client_events._handle_message(e, 2)
+		commands_read.assert_awaited()
 
 	async def test_exact_field_count_and_forwarded_configuration(self):
 		self.addCleanup(ui.set_state, 1, None)

@@ -10,7 +10,7 @@ from database import models
 from handlers.common import guide
 from handlers.owner import advanced, members
 from handlers.user import monitor
-from managers import access, client_events, session_manager as sessions, recovery, keep_online
+from managers import client_events, access, session_manager as sessions, recovery, keep_online
 from tests import test_functional_ui as screens
 from utils import ui, localization as lang
 
@@ -86,6 +86,7 @@ class Routes(screens.ScreenCase):
 			get_chat=AsyncMock(return_value=chat),
 		)
 		for name, path in [('team_public', 'team_public'), (None, 'c/1234567890')]:
+			client_events.seen.clear()
 			chat.username = name
 			await client_events.user_message_handler(e, 2)
 			call = self.bot.send_message.await_args
