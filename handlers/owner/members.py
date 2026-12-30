@@ -44,6 +44,19 @@ async def add_member_start(event, client):
 		buttons=[get_back_button(i18n.text(user_id, 'lists.cancel'), b'owner_members')]
 	)
 
+async def lookup_target(client, target_user):
+	# البند 51: البحث يبدأ بحساب البوت، وإن فشل ينتقل تلقائياً إلى جلسة المالك، وإن فشل الاثنان تُعرض رسالة تعذّرت الإضافة.
+	from managers import session_manager
+	for candidate in (session_manager.bot_client, client):
+		if candidate is None:
+			continue
+		try:
+			return await candidate.get_entity(target_user)
+		except Exception:
+			continue
+	return None
+
+
 async def add_member_process(event, client):
 	user_id = event.sender_id
 	if user_id != config.OWNER_ID or get_state(user_id) != 'member_add':
@@ -58,7 +71,16 @@ async def add_member_process(event, client):
 		else:
 			target_user = text
 			
-		entity = await client.get_entity(target_user)
+		entity = await lookup_target(client, target_user)
+
+		if entity is None:
+			set_state(user_id, None)
+			await send_or_edit(
+				event, client,
+				i18n.text(user_id, 'owner.lookup_error'),
+				buttons=[get_back_button(i18n.text(user_id, 'settings.back'), b'member_add')]
+			)
+			return
 
 		if not isinstance(entity, types.User) or entity.bot or entity.deleted:
 			return await members_dashboard(event, client)

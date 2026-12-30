@@ -71,6 +71,25 @@ class Controls(Case):
 		await session_manager.clear_tasks(2)
 		self.assertFalse(mute_incoming.queues)
 
+	async def test_member_lookup_falls_back_to_owner_session(self):
+		# البند 51: البوت أولاً، ثم جلسة المالك، ثم لا نتيجة.
+		from managers import session_manager
+		bot, owner = AsyncMock(), AsyncMock()
+		bot.get_entity.side_effect = ValueError('bot cannot resolve')
+		owner.get_entity.return_value = Record(id=9, first_name='عضو')
+		with patch.object(session_manager, 'bot_client', bot):
+			self.assertEqual((await members.lookup_target(owner, 9)).id, 9)
+			self.assertEqual(bot.get_entity.await_count, 1)
+			self.assertEqual(owner.get_entity.await_count, 1)
+		bot.get_entity.side_effect = ValueError('bot cannot resolve')
+		owner.get_entity.side_effect = ValueError('no session')
+		with patch.object(session_manager, 'bot_client', bot):
+			self.assertIsNone(await members.lookup_target(owner, 9))
+		with patch.object(session_manager, 'bot_client', None):
+			owner.get_entity.side_effect = None
+			owner.get_entity.return_value = Record(id=9)
+			self.assertEqual((await members.lookup_target(owner, 9)).id, 9)
+
 	async def test_resolve_name_caches_per_run(self):
 		# البند 100: الاسم يُجلب مرة واحدة داخل العملية، والخطأ في الكيان يُسقط الذاكرة مرة واحدة.
 		client = AsyncMock()
