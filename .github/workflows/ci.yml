@@ -47,7 +47,7 @@ jobs:
           .venv/bin/python -X utf8 -W error -m unittest discover -s tests
   verify:
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 25
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
         with:
@@ -58,15 +58,20 @@ jobs:
       - run: python -m pip install -r requirements-dev.txt
       - run: python -m pip check
       - run: ruff check --select F,E722 .
-      - run: python tests/check_quality.py
       - name: Check for secrets
         run: |
           detect-secrets scan > "$RUNNER_TEMP/scan.json"
           python -c 'import json,os,sys; hits=json.load(open(os.environ["RUNNER_TEMP"]+"/scan.json"))["results"]; print(list(hits)); sys.exit(bool(hits))'
-      - run: python -W error -m unittest discover -s tests
+      - name: Measure coverage in the fixed scope
+        run: |
+          python -W error -m coverage run --branch --source=. --omit='tests/*,docs/*' \
+            -m unittest discover -s tests
+          python -m coverage json
+      - run: python tests/check_quality.py
+      - run: python -m tests.functional --check-baseline
       - run: pip-audit --no-deps --disable-pip -r requirements.lock
       - run: python -m tests.stress_delete
-      - run: python -W error -m tests.soak --seconds 120
+      - run: python -W error -m tests.soak --seconds 300
   image:
     runs-on: ubuntu-latest
     timeout-minutes: 20
@@ -112,19 +117,27 @@ jobs:
           docker push "$image:main"
   release:
     needs: publish
-    if: github.event_name == 'push' && github.ref == 'refs/heads/main' && github.event.head_commit.message == 'Release Bunny v1.0'
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main' && startsWith(github.event.head_commit.message, 'Release Bunny v')
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
       contents: write
       packages: write
     steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
       - name: Publish versioned image and release
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          COMMIT_MESSAGE: ${{ github.event.head_commit.message }}
         run: |
           set -euo pipefail
-          tag=v1.0
+          tag="v$(cat VERSION)"
+          if [ "$COMMIT_MESSAGE" != "Release Bunny $tag" ]; then
+            echo "Commit message does not match VERSION ($tag)"
+            exit 1
+          fi
           image="ghcr.io/${GITHUB_REPOSITORY_OWNER,,}/bunny"
           archive="Bunny-$tag-linux-amd64.tar.gz"
           if gh release view "$tag" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
@@ -139,14 +152,15 @@ jobs:
           gzip -t "$archive"
           sha256sum "$archive" | tee SHA256SUMS
           cat > notes.md <<'NOTES'
-          ## Bunny 1.0
+          ## Bunny @@TAG@@
           يتضمن هذا الإصدار نسخًا احتياطيًا مشفّرًا ومراقبة النظام وإدارة عمليات الأعضاء. يتضمن كود المصدر وصورة Docker لنظام Linux amd64. احتفظ بمفتاح الجلسات وقاعدة البيانات قبل التحديث. راجع إعداد رفض نقل الملكية قبل التشغيل، فقد يحذف محادثة للجميع بعد التأكد من أن العدد لا يتجاوز خمسة.
 
           Includes encrypted backups, system health and member task controls. Back up the database and session key before upgrading. Review transfer protection before starting. It can permanently delete chats for everyone only after verifying a count of at most five.
 
-          [العربية](${{ github.server_url }}/${{ github.repository }}/blob/v1.0/docs/operations-ar.md) · [English](${{ github.server_url }}/${{ github.repository }}/blob/v1.0/docs/operations-en.md)
+          [العربية](${{ github.server_url }}/${{ github.repository }}/blob/@@TAG@@/docs/operations-ar.md) · [English](${{ github.server_url }}/${{ github.repository }}/blob/@@TAG@@/docs/operations-en.md)
 
-          `ghcr.io/reem-for-iraqi/bunny:v1.0`
+          `ghcr.io/reem-for-iraqi/bunny:@@TAG@@`
           NOTES
+          sed -i "s|@@TAG@@|$tag|g" notes.md
           gh release create "$tag" "$archive" SHA256SUMS --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --title "Bunny $tag" --notes-file notes.md --latest
           gh release view "$tag" --repo "$GITHUB_REPOSITORY" --json url,tagName,isDraft,isPrerelease,assets
