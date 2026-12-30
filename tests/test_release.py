@@ -33,6 +33,14 @@ class Release(unittest.TestCase):
 			self.assertIn(placeholder, workflow)
 
 
+class Complexity(unittest.TestCase):
+	def test_legacy_entries_still_exist(self):
+		# Item 132: an exception that names a function the code no longer has is dead weight.
+		for path, name in check_quality.LEGACY:
+			source = (ROOT / path).read_text(encoding='utf-8')
+			self.assertIn(f'def {name}(', source, path)
+
+
 class Duplicates(unittest.TestCase):
 	def function(self, source):
 		return ast.parse(source).body[0]
