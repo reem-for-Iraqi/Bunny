@@ -79,6 +79,25 @@ class Login(Case):
 		self.assertFalse(linking.attempts)
 		self.assertIsNone(ui.get_state(2))
 
+	async def test_linked_but_not_ready(self):
+		# البند 39: نجاح الربط لا يعني جاهزية الاتصال.
+		client = fake_client()
+		self.begin.return_value = False
+		await self.run_flow(client, phone, code)
+		self.shown('auth.linked_not_ready')
+		self.assertEqual(await models.get_session(2), 'simulated-session')
+
+	async def test_input_deleted_before_use_and_not_logged(self):
+		# البند 40: الحذف فور القراءة (يتحقق منه send) ولا تظهر القيمة في السجلات.
+		client = fake_client()
+		client.sign_in.side_effect = OSError()
+		with patch.object(linking, 'make_client', return_value=client), self.assertLogs(level='WARNING') as logs:
+			await self.press()
+			await self.send('+964 770 000 0000')
+			await self.send('1 2 3 4 5')
+		self.assertNotIn('12345', '\n'.join(logs.output))
+		self.assertNotIn('9647700000000', '\n'.join(logs.output))
+
 	async def test_two_step(self):
 		client = fake_client()
 		client.sign_in.side_effect = [errors.SessionPasswordNeededError(None), errors.PasswordHashInvalidError(None), None]

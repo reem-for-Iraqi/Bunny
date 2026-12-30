@@ -133,8 +133,14 @@ async def complete(event, client, attempt):
 	set_state(user_id, None)
 	await linking.cancel(user_id)
 	await models.update_settings(user_id, is_active=1)
-	await session_manager.start_session(user_id)
-	await screen(event, client, i18n.text(user_id, 'auth.success'), 'settings.return')
+	# البند 39: الربط ليس اتصالاً جاهزاً؛ نتحقق من نتيجة بدء العامل قبل رسالة النجاح.
+	ready = False
+	try:
+		ready = await session_manager.start_session(user_id)
+	except Exception as exc:
+		logging.warning('Session start failed: %s', type(exc).__name__)
+	key = 'auth.success' if ready else 'auth.linked_not_ready'
+	await screen(event, client, i18n.text(user_id, key), 'settings.return')
 
 async def logout_handler(event, client):
 	from handlers.common.start import start_handler

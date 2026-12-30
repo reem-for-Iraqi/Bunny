@@ -49,7 +49,8 @@
 		"mismatch": "That number is not the account you are chatting from. Nothing was linked.",
 		"code_expired": "The code expired. Tap Add session again and type the code with spaces.",
 		"timed_out": "This attempt timed out. Tap Add session again.",
-		"wait": "Too many attempts. Try again in {seconds} seconds."
+		"wait": "Too many attempts. Try again in {seconds} seconds.",
+		"linked_not_ready": "Linked, but the connection is not ready yet. We will keep trying; check the status from the menu if it persists."
 	},
 	"settings": {
 		"title": "Settings",
