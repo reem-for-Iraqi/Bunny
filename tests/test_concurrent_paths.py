@@ -79,13 +79,23 @@ class InFlight(screens.ScreenCase):
 		self.assertTrue(await mute.process_mute_incoming(self.event, 2))
 		self.event.client.send_message.assert_not_awaited()
 		permissions.restricted.clear()
+		# البند 45: فشل حذف الوارد يمنع الرد ويمنع استهلاك عنصر من القائمة.
 		self.event.delete.side_effect = OSError
-		self.event.client.send_message.side_effect = OSError
 		with self.assertLogs(level='WARNING'):
 			self.assertTrue(await mute.process_mute_incoming(self.event, 2))
-		self.event.client.send_message.assert_awaited_once()
+		self.event.client.send_message.assert_not_awaited()
 		self.assertFalse(mute.pending)
 		self.assertFalse(mute.queues)
+
+	async def test_revoke_reply_keeps_mute_check(self):
+		ticket = object()
+		mute.checking[ticket] = (2, 7, 5)
+		mute.queues[(2, 7, 1)] = object()
+		mute.revoke('mute_reply')
+		self.assertIn(ticket, mute.checking)
+		self.assertNotIn((2, 7, 1), mute.queues)
+		mute.revoke('mute')
+		self.assertNotIn(ticket, mute.checking)
 
 	async def test_deleting_active_list_cancels_only_that_list(self):
 		for key in (1, 2):

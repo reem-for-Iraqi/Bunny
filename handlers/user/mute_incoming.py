@@ -20,7 +20,8 @@ class ReplyQueue(deque):
 
 def revoke(feature):
 	# A reply may be waiting on the database and not yet have a pending task.
-	if feature in ('mute', 'mute_reply'):
+	# البند 48: سحب الكتم نفسه يلغي فحص الكتم؛ وسحب الرد وحده يترك الفحص والحذف يكتملان.
+	if feature == 'mute':
 		for ticket, peer in list(checking.items()):
 			if peer[0] != config.OWNER_ID:
 				checking.pop(ticket)
@@ -115,7 +116,10 @@ async def handle_muted(event, db_user_id, ticket, reply_enabled):
 	try:
 		await event.delete()
 	except Exception as e:
+		# البند 45: عند فشل الحذف أو فقدان الصلاحية أو الانقطاع لا رد ولا استهلاك لعنصر،
+		# وسجل الكتم لا يتغيّر؛ تُحاول الرسالة التالية الحذف من جديد بلا فحص مسبق.
 		logging.warning("Mute delete failed: %s", type(e).__name__)
+		return True
 	if not reply_enabled:
 		return True
 	settings = await models.get_settings(db_user_id)
