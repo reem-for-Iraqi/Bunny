@@ -134,7 +134,7 @@ async def download(event, data):
 		path.unlink(missing_ok=True)
 		raise
 
-async def download_album(event, data):
+async def download_album(event, data: dict) -> list:
 	# البند 89: ألبوم واحد يُحفظ عنصراً واحداً يحمل أجزاءه بترتيب وصولها.
 	items = []
 	try:

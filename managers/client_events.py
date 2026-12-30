@@ -109,7 +109,7 @@ class AlbumEvent:
 		return getattr(self.parts[0], name)
 
 
-async def buffer_album(event, db_user_id, grouped_id):
+async def buffer_album(event, db_user_id: int, grouped_id: int):
 	key = (db_user_id, event.chat_id, grouped_id)
 	if key not in albums:
 		if len(albums) > 1024:
@@ -119,7 +119,7 @@ async def buffer_album(event, db_user_id, grouped_id):
 	albums[key].append(event)
 
 
-async def flush_album(key):
+async def flush_album(key: tuple):
 	await asyncio.sleep(ALBUM_DELAY)
 	parts = albums.pop(key, None)
 	if not parts:
@@ -130,7 +130,7 @@ async def flush_album(key):
 		await route_message(AlbumEvent(sorted(parts, key=lambda part: part.id or 0)), key[0], owner_hooks if key[0] == config.OWNER_ID else member_hooks)
 
 
-async def _handle_message(event, db_user_id):
+async def _handle_message(event, db_user_id: int):
 	chat_id = event.chat_id
 	if bot_message(event):
 		return
@@ -144,7 +144,7 @@ async def _handle_message(event, db_user_id):
 	await route_message(event, db_user_id, hooks)
 
 
-async def route_message(event, db_user_id, hooks):
+async def route_message(event, db_user_id: int, hooks: dict):
 	chat_id = event.chat_id
 	if getattr(event.message, 'fwd_from', None):
 		if not getattr(event, 'out', False) and 'mute' in hooks:

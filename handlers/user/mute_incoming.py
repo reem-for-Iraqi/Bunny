@@ -189,7 +189,7 @@ async def confirm_group(record):
 		pending.pop(task, None)
 
 
-async def process_mute_incoming(event, db_user_id, *, reply_enabled=True):
+async def process_mute_incoming(event, db_user_id: int, *, reply_enabled: bool = True) -> bool:
 	ticket = object()
 	target_id = client_events.identity(event)
 	checking[ticket] = (db_user_id, event.chat_id, target_id)
@@ -198,7 +198,7 @@ async def process_mute_incoming(event, db_user_id, *, reply_enabled=True):
 	finally:
 		checking.pop(ticket, None)
 
-async def handle_muted(event, db_user_id, ticket, reply_enabled, target_id):
+async def handle_muted(event, db_user_id: int, ticket, reply_enabled: bool, target_id) -> bool:
 	chat_id = event.chat_id
 	if not target_id or not await models.is_user_muted(db_user_id, chat_id, target_id):
 		return False
