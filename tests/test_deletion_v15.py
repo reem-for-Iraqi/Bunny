@@ -30,6 +30,30 @@ class Deletion(Case):
 		self.client.data[105].reply_to = root
 		return chat
 
+	async def test_cancelled_settle_still_detaches_listener(self):
+		# R02: إلغاء الانتظار أثناء التسوية لا يترك مستمعاً معلّقاً.
+		from handlers.user.delete import engine as delete_engine
+		client = Mock()
+		client.add_event_handler = Mock()
+		client.remove_event_handler = Mock()
+		client.get_me = AsyncMock(return_value=Record(id=1))
+		client.get_messages = AsyncMock(return_value=[])
+		client.delete_messages = AsyncMock()
+		progress = Progress('room', 10)
+		progress.begin([1])
+		async def slow(messages, count):
+			yield [(None, [1])]
+		async def hanging(*args, **kwargs):
+			await asyncio.sleep(30)
+		with patch.object(progress, 'settle', hanging), patch.object(delete_engine, 'send_batch', AsyncMock(return_value=True)):
+			task = asyncio.create_task(delete_engine.execute_delete_units(client, object(), 10, 1, progress, slow([], None), None, False))
+			await asyncio.sleep(0.05)
+			task.cancel()
+			with self.assertRaises(asyncio.CancelledError):
+				await task
+		client.remove_event_handler.assert_called_once()
+		self.assertEqual(client.add_event_handler.call_count, 1)
+
 	async def test_unknown_history_needs_delete_all(self):
 		# R01: قراءة سجل فاشلة مع رقم كبير وصلاحية عدد فقط لا تحذف شيئاً.
 		from handlers.user.delete import tasks as delete_tasks
@@ -124,9 +148,18 @@ class Deletion(Case):
 		self.assertEqual(self.client.sent, [])
 
 	async def test_count_starts_from_reply(self):
+		# قرار المالك 31 ديسمبر 2026: الرسالة المردود عليها تُحذف أيضاً، فيبدأ العدّ منها.
 		self.event.message = self.client.data[105]
 		await tasks.run_delete(self.event, 1, 2, 105, start=104)
-		self.assertEqual(self.client.targets(), [103, 102])
+		self.assertEqual(self.client.targets(), [104, 103])
+
+	async def test_replied_message_is_deleted_too(self):
+		# قرار المالك 31 ديسمبر 2026: الرد على 104 بأمر delete يحذف 104 وما قبلها.
+		self.event.message = self.client.data[105]
+		await tasks.run_delete(self.event, 1, None, 105, edges=(104, 105))
+		targets = self.client.targets()
+		self.assertIn(104, targets)
+		self.assertNotIn(105, targets)
 
 	async def test_own_with_reply_is_bounded(self):
 		self.event.message = self.client.data[105]

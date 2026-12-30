@@ -82,9 +82,11 @@ async def execute_delete_units(client, chat, chat_id, user_id, progress, message
 		logging.warning("Deletion stopped: %s", type(exc).__name__)
 		progress.reason = 'delete.incomplete'
 	finally:
-		# البند 116: مهلة قصيرة قابلة للإلغاء للتأكيدات المتأخرة قبل فصل المستمع.
-		await progress.settle()
-		progress.detach(client)
+		# البند 116 وR02: مهلة قصيرة قابلة للإلغاء للتأكيدات المتأخرة، وفصل المستمع مضمون حتى لو أُلغي الانتظار.
+		try:
+			await progress.settle()
+		finally:
+			progress.detach(client)
 	progress.sent = True
 	notice = asyncio.create_task(send_notification(user_id, progress.summary(user_id=user_id)))
 	try:

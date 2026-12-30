@@ -66,7 +66,8 @@ async def run_delete(event, user_id, count, cmd_id, own=False, edges=None, start
 				logging.warning("Command message delete failed: %s", type(e).__name__)
 		low, high = 0, cmd_id or 0
 		if start:
-			high = start
+			# قرار المالك 31 ديسمبر 2026: الرسالة المردود عليها تُحذف أيضاً، فالحدّ شامل لها.
+			high = start + 1
 		if count is not None and not own and await history_state(client, chat_id, count) != 'smaller':
 			# R01: نتيجة مجهولة لا تمنح سلطة العدد حذفاً قد يغطي السجل كله؛ تُشترط صلاحية حذف الكل.
 			from managers import permissions
