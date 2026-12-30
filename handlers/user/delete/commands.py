@@ -122,7 +122,7 @@ async def run_delete(event, db_user_id, clean_text, commands, feature):
 		await _start_delete_task(
 			db_user_id,
 			event.chat_id,
-			handle_delete_my_messages(event, db_user_id, count=delme_count, cmd_msg_id=event.message.id), feature,
+			handle_delete_my_messages(event, db_user_id, count=delme_count, cmd_msg_id=event.message.id, start=reply_target(event)), feature,
 		)
 		return True
 
@@ -141,7 +141,7 @@ async def run_delete(event, db_user_id, clean_text, commands, feature):
 		await _start_delete_task(
 			db_user_id,
 			event.chat_id,
-			handle_delete_messages(event, db_user_id, count=del_count, cmd_msg_id=event.message.id), feature,
+			handle_delete_messages(event, db_user_id, count=del_count, cmd_msg_id=event.message.id, start=reply_target(event)), feature,
 		)
 		return True
 

@@ -30,7 +30,15 @@ async def messages_in_range(client, chat_id, low, high, cmd_id, own, topic=None,
 				continue
 			yield msg
 
-async def run_delete(event, user_id, count, cmd_id, own=False, edges=None):
+async def covers_history(client, chat_id, count):
+	"""البند 107: هل الرقم يغطي السجل كله؟ نعم إذا كان السجل أصغر من الرقم أو مساوياً له."""
+	try:
+		recent = await client.get_messages(chat_id, limit=count + 1)
+	except Exception:
+		return False
+	return len([m for m in recent if m is not None]) <= count
+
+async def run_delete(event, user_id, count, cmd_id, own=False, edges=None, start=None):
 	chat_id = event.chat_id
 	client = event.client
 	task = asyncio.current_task()
@@ -50,6 +58,12 @@ async def run_delete(event, user_id, count, cmd_id, own=False, edges=None):
 			except Exception:
 				pass
 		low, high = 0, cmd_id or 0
+		if start:
+			high = start
+		if count is not None and not own and await covers_history(client, chat_id, count):
+			from managers import permissions
+			if not await permissions.require(user_id, 'delete_all'):
+				return
 		if edges:
 			start, end = sorted(edges)
 			low, high = start, end + 1
@@ -73,11 +87,11 @@ async def run_delete(event, user_id, count, cmd_id, own=False, edges=None):
 		logging.warning("History unavailable: %s", type(e).__name__)
 		await send_notification(user_id, i18n.text(user_id, 'delete.album') if edges else i18n.text(user_id, 'delete.failed'))
 
-async def handle_delete_messages(event, db_user_id, count=None, cmd_msg_id=None):
-	await run_delete(event, db_user_id, count, cmd_msg_id)
+async def handle_delete_messages(event, db_user_id, count=None, cmd_msg_id=None, start=None):
+	await run_delete(event, db_user_id, count, cmd_msg_id, start=start)
 
 async def handle_delete_range(event, db_user_id, start_id, end_id, cmd_msg_id=None):
 	await run_delete(event, db_user_id, None, cmd_msg_id, edges=(start_id, end_id))
 
-async def handle_delete_my_messages(event, db_user_id, count=None, cmd_msg_id=None):
-	await run_delete(event, db_user_id, count, cmd_msg_id, own=True)
+async def handle_delete_my_messages(event, db_user_id, count=None, cmd_msg_id=None, start=None):
+	await run_delete(event, db_user_id, count, cmd_msg_id, own=True, start=start)

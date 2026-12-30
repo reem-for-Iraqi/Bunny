@@ -55,6 +55,35 @@ class Deletion(Case):
 		self.assertEqual(self.client.sent, [])
 		self.assertEqual(self.notice.await_args.args[1], 'تعذّر تحديد موضوع المحادثة، فأُوقف الحذف دون تغيير شيء.')
 
+	def group(self):
+		return types.Channel(10, 'group', types.ChatPhotoEmpty(), None, megagroup=True, access_hash=1)
+
+	async def test_count_covering_history_needs_full_permission(self):
+		chat = self.group()
+		self.event.message = self.client.data[105]
+		with patch.object(tasks, 'get_chat_info', AsyncMock(return_value=(chat, 'group'))), patch.object(tasks, 'has_delete_permission', AsyncMock(return_value=True)), patch.object(engine, 'has_delete_permission', AsyncMock(return_value=True)), patch('managers.permissions.require', AsyncMock(return_value=False)) as require:
+			await tasks.run_delete(self.event, 1, 999, 105)
+		require.assert_awaited_once_with(1, 'delete_all')
+		self.assertEqual(self.client.sent, [])
+
+	async def test_count_starts_from_reply(self):
+		self.event.message = self.client.data[105]
+		await tasks.run_delete(self.event, 1, 2, 105, start=104)
+		self.assertEqual(self.client.targets(), [103, 102])
+
+	async def test_own_with_reply_is_bounded(self):
+		self.event.message = self.client.data[105]
+		await tasks.run_delete(self.event, 1, None, 105, own=True, start=104)
+		targets = self.client.targets()
+		self.assertTrue(targets)
+		self.assertLess(max(targets), 104)
+		self.assertTrue(all(i % 2 for i in targets))
+
+	async def test_own_without_reply_unchanged(self):
+		self.event.message = self.client.data[105]
+		await tasks.run_delete(self.event, 1, None, 105, own=True)
+		self.assertEqual(max(self.client.targets()), 103)
+
 	async def test_own_uses_server_filter(self):
 		chat = types.Channel(10, 'group', types.ChatPhotoEmpty(), None, megagroup=True, access_hash=1)
 		self.event.message = self.client.data[105]

@@ -20,7 +20,9 @@ class History:
 	async def get_me(self):
 		return Record(id=1)
 
-	async def get_messages(self, chat, ids):
+	async def get_messages(self, chat, ids=None, limit=None):
+		if ids is None:
+			return [self.data[i] for i in sorted(self.data, reverse=True)[:limit]]
 		if isinstance(ids, list):
 			return [self.data.get(i) for i in ids]
 		return self.data.get(ids)
