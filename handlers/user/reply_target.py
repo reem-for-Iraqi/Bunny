@@ -20,6 +20,22 @@ async def sender(event):
 		return None
 
 restored = {}
+# البند 98: رسالة الرد تُبنى من بيانات الحدث، فلا جلب لكل إرسال؛ وحدث الحذف يُبطل المرجع.
+known = {}
+
+
+def remember(chat, message_id, uid):
+	if chat and message_id and uid:
+		known[(chat, message_id, uid)] = True
+		if len(known) > 4096:
+			known.pop(next(iter(known)))
+
+
+def forget(chat, message_ids):
+	for message_id in message_ids or ():
+		known.pop((chat, message_id), None)
+		for key in [k for k in known if k[0] == chat and k[1] == message_id]:
+			known.pop(key, None)
 
 
 def arrived(chat, uid):
@@ -33,6 +49,9 @@ def retry(chat, uid):
 
 
 async def resolve(client, chat, message_id, uid):
+	# البند 98: مرجع معروف من الحدث يكفي بلا جلب؛ الجلب يبقى فقط للتأكد من بقاء الرسالة.
+	if (chat, message_id, uid) in known:
+		return message_id, None
 	message = await lookup(lambda: client.get_messages(chat, ids=message_id))
 	if message and not isinstance(message, types.MessageEmpty):
 		if message.sender_id != uid:

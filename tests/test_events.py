@@ -106,8 +106,8 @@ class Events(Case):
 		with patch.object(sessions, 'make_client', side_effect=[first, second]), patch.object(asyncio, 'sleep', pause):
 			await sessions.watch(2)
 		client_events.register_user_client_handlers(second, 2)
-		# البند 87: تسجيلان — رسائل جديدة، وحدث ترقية المجموعة الذي ينقل سجلات الكتم.
-		self.assertEqual(second.add_event_handler.call_count, 2)
+		# البند 87: حدث الترقية ينقل سجلات الكتم. البند 98: حدث الحذف يُبطل مرجع الرد.
+		self.assertEqual(second.add_event_handler.call_count, 3)
 		self.assertFalse(sessions.clients)
 		self.assertEqual(await models.get_session(2), 'demo')
 
