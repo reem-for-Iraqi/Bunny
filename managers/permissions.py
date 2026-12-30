@@ -1,6 +1,10 @@
 """One shared member policy. Only restrictions are stored; the owner is exempt."""
 import asyncio
+import logging
 import re
+import sqlite3
+from contextlib import closing
+from pathlib import Path
 import config
 from database import db
 from utils import localization as i18n, ui
@@ -11,11 +15,47 @@ FEATURES = (
 	'transfer', 'online', 'create_list', 'ready', 'report', 'monitor',
 )
 restricted = set()
+member_restricted = set()
 changes = asyncio.Lock()
 
 
+def store_path():
+	"""البند 18: مخزن مستقل للقيود الفردية خارج قاعدة التشغيل، فلا يدخل الأرشيف ولا الاستعادة."""
+	return Path(config.MEMBER_PERMISSIONS).resolve()
+
+
+def store_connect():
+	path = store_path()
+	path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+	conn = sqlite3.connect(path)
+	conn.execute('CREATE TABLE IF NOT EXISTS meta (key TEXT PRIMARY KEY, value TEXT)')
+	conn.execute("INSERT OR IGNORE INTO meta (key, value) VALUES ('initialized', '1')")
+	conn.execute('''CREATE TABLE IF NOT EXISTS member_restrictions (
+		db_user_id INTEGER NOT NULL, feature TEXT NOT NULL,
+		PRIMARY KEY (db_user_id, feature))''')
+	conn.commit()
+	return conn
+
+
+def store_read():
+	with closing(store_connect()) as conn:
+		return {(row[0], row[1]) for row in conn.execute('SELECT db_user_id, feature FROM member_restrictions')}
+
+
+def store_write(uid, feature, restricted_state):
+	with closing(store_connect()) as conn, conn:
+		if restricted_state:
+			conn.execute('INSERT OR IGNORE INTO member_restrictions (db_user_id, feature) VALUES (?, ?)', (uid, feature))
+		else:
+			conn.execute('DELETE FROM member_restrictions WHERE db_user_id = ? AND feature = ?', (uid, feature))
+
+
 def allowed(uid, feature):
-	return uid == config.OWNER_ID or (feature in FEATURES and feature not in restricted)
+	if uid == config.OWNER_ID:
+		return True
+	if feature not in FEATURES or feature in restricted:
+		return False
+	return (uid, feature) not in member_restricted
 
 
 async def require(uid, feature):
@@ -43,6 +83,12 @@ async def load():
 	rows = await db.fetchall('SELECT feature FROM restricted_features')
 	restricted.clear()
 	restricted.update(row[0] for row in rows)
+	member_restricted.clear()
+	try:
+		member_restricted.update(store_read())
+	except (OSError, sqlite3.Error):
+		# البند 20 مؤجل: تعذّر قراءة الملف لا يفتح ميزات ولا يمنعها؛ تبقى الذاكرة فارغة ويُسجَّل الخطأ.
+		logging.error('تعذّرت قراءة مخزن القيود الفردية')
 	client_events.refresh_hooks()
 
 

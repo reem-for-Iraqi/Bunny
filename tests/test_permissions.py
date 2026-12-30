@@ -3,6 +3,7 @@ from types import SimpleNamespace as Record
 from unittest.mock import AsyncMock, Mock, patch
 from telethon import events
 from database import db, models
+import config
 from handlers.owner import advanced
 from handlers.user import lists, mute_incoming
 from handlers.user.delete import commands
@@ -270,6 +271,36 @@ class Permissions(Case):
 					await task
 			self.assertEqual('send' in policy.restricted, expected)
 			self.assertEqual(bool(await db.fetchone('SELECT 1 FROM restricted_features')), expected)
+
+	async def test_member_store_first_creation(self):
+		import sqlite3
+		from contextlib import closing
+		from managers import permissions as policy
+		path = policy.store_path()
+		self.assertTrue(path.exists())
+		with closing(sqlite3.connect(path)) as conn:
+			self.assertEqual(conn.execute("SELECT value FROM meta WHERE key='initialized'").fetchone()[0], '1')
+			self.assertEqual(conn.execute("SELECT COUNT(*) FROM member_restrictions").fetchone()[0], 0)
+		self.assertTrue(policy.allowed(3, 'send'))
+
+	async def test_member_store_survives_reload(self):
+		from managers import permissions as policy
+		policy.store_write(3, 'send', True)
+		await policy.load()
+		self.assertFalse(policy.allowed(3, 'send'))
+		self.assertTrue(policy.allowed(2, 'send'))
+		self.assertTrue(policy.allowed(config.OWNER_ID, 'send'))
+		policy.store_write(3, 'send', False)
+		await policy.load()
+		self.assertTrue(policy.allowed(3, 'send'))
+
+	async def test_missing_store_keeps_features(self):
+		from managers import permissions as policy
+		path = policy.store_path()
+		path.unlink(missing_ok=True)
+		await policy.load()
+		self.assertTrue(policy.allowed(3, 'send'))
+		self.assertFalse(policy.allowed(3, 'unknown_feature'))
 
 	async def test_slot_reserved_until_cleanup(self):
 		with patch.object(pm, 'send_notification', AsyncMock()):
