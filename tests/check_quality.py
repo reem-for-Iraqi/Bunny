@@ -5,6 +5,10 @@ import json
 from pathlib import Path
 import subprocess
 
+# Aggregate coverage locked at the value measured on 30 December 2026 (item 94).
+# The scope is fixed in .github/workflows/ci.yml; the lock is exact counts, never rounded.
+COVERAGE = {'lines': 6374, 'statements': 6672, 'branches': 1991, 'branch_total': 2260}
+
 # Existing functions outside the approved refactor. Do not increase their scores.
 LEGACY = {
     ('handlers/user/kick_all.py', 'handle_kickall'): 19,
@@ -53,6 +57,27 @@ def report_duplicates():
                 seen[body] = (path, node.name)
 
 
+def check_coverage(path=Path('coverage.json')):
+    if not path.exists():
+        print('Coverage report missing:', path)
+        return True
+    totals = json.loads(path.read_text(encoding='utf-8'))['totals']
+    failed = False
+    parts = (
+        ('lines', totals['covered_lines'], totals['num_statements'], COVERAGE['lines'], COVERAGE['statements']),
+        ('branches', totals['covered_branches'], totals['num_branches'], COVERAGE['branches'], COVERAGE['branch_total']),
+        ('aggregate', totals['covered_lines'] + totals['covered_branches'],
+         totals['num_statements'] + totals['num_branches'],
+         COVERAGE['lines'] + COVERAGE['branches'], COVERAGE['statements'] + COVERAGE['branch_total']),
+    )
+    for name, covered, total, lock, lock_total in parts:
+        print(f'{name}: {covered}/{total} = {covered * 100 / total:.2f}% (locked {lock}/{lock_total})')
+        if covered < lock or total < lock_total:
+            print(f'Coverage dropped in {name}')
+            failed = True
+    return failed
+
+
 if __name__ == '__main__':
     report_duplicates()
-    raise SystemExit(int(check_complexity()))
+    raise SystemExit(int(check_complexity() or check_coverage()))

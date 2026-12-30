@@ -1,7 +1,9 @@
 """Run all tests and report functional evidence. Usage: python -m tests.functional"""
 import argparse
+import json
 import sys
 import unittest
+from pathlib import Path
 
 # Pin required checks independently of discovery so removing a test cannot increase coverage.
 EVIDENCE = {
@@ -165,9 +167,22 @@ class Result(unittest.TextTestResult):
 		self.passed.add(test.id())
 
 
+BASELINE = Path(__file__).with_name('functional_baseline.json')
+
+
+def check_baseline(statuses):
+	baseline = json.loads(BASELINE.read_text(encoding='utf-8'))['complete']
+	regressed = [number for number in baseline if statuses[number] != 'PASS (offline)']
+	for number in regressed:
+		print(f'F{number:02}  REGRESSED: {statuses[number]}')
+	print(f'Functional baseline: {len(baseline) - len(regressed)}/{len(baseline)} completed scenarios still pass')
+	return bool(regressed)
+
+
 def main():
 	parser = argparse.ArgumentParser(description=__doc__)
 	parser.add_argument('--details', action='store_true', help='List checks for each plan item')
+	parser.add_argument('--check-baseline', action='store_true', help='Fail if a completed scenario regressed')
 	args = parser.parse_args()
 	suite = unittest.defaultTestLoader.discover('tests', top_level_dir='.')
 	if unittest.defaultTestLoader.errors:
@@ -177,8 +192,9 @@ def main():
 	cases = range(1, 97)
 	complete = 0
 	incomplete_run = False
+	statuses = {}
 	for number in cases:
-		status = assess(number, tests, result.passed)
+		status = statuses[number] = assess(number, tests, result.passed)
 		if status == 'PASS (offline)':
 			complete += 1
 		elif status.startswith(('NOT PASSED', 'MISSING TEST')):
@@ -189,7 +205,8 @@ def main():
 				print('    ' + tests.get(check, check))
 	print(f'Offline functional checks: {complete}/{len(cases)} ({complete / len(cases):.1%})')
 	print(f'Unit tests passed: {len(result.passed)}/{result.testsRun}. No live Telegram verification.')
-	return int(not result.wasSuccessful() or incomplete_run or complete != len(cases) - len(GAPS))
+	regressed = args.check_baseline and check_baseline(statuses)
+	return int(not result.wasSuccessful() or incomplete_run or regressed or complete != len(cases) - len(GAPS))
 
 
 if __name__ == '__main__':

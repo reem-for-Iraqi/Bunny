@@ -1,0 +1,61 @@
+"""Dry-run the release names from the single version source (item 97) and the coverage lock (items 93, 94)."""
+import json
+import tempfile
+import unittest
+from pathlib import Path
+
+from tests import check_quality
+
+ROOT = Path(__file__).resolve().parent.parent
+
+
+def totals(lines, statements, branches, branch_total):
+	return {'totals': {'covered_lines': lines, 'num_statements': statements,
+		'covered_branches': branches, 'num_branches': branch_total}}
+
+
+class Release(unittest.TestCase):
+	def test_names_derive_from_one_version_source(self):
+		version = (ROOT / 'VERSION').read_text(encoding='utf-8').strip()
+		self.assertRegex(version, r'^\d+\.\d+$')
+		tag = 'v' + version
+		archive = f'Bunny-{tag}-linux-amd64.tar.gz'
+		readme = (ROOT / 'README.md').read_text(encoding='utf-8')
+		self.assertIn(archive, readme)
+		self.assertIn(f'releases/tag/{tag}', readme)
+		workflow = (ROOT / '.github/workflows/ci.yml').read_text(encoding='utf-8')
+		self.assertIn('tag="v$(cat VERSION)"', workflow)
+		self.assertNotIn(f'tag={tag}', workflow)
+		self.assertIn('Release Bunny $tag', workflow)
+		self.assertNotIn(f'Bunny {tag}', workflow)
+		for placeholder in ('blob/@@TAG@@/docs/operations-ar.md', 'blob/@@TAG@@/docs/operations-en.md', 'bunny:@@TAG@@'):
+			self.assertIn(placeholder, workflow)
+
+
+class Coverage(unittest.TestCase):
+	def report(self, data):
+		folder = tempfile.TemporaryDirectory()
+		self.addCleanup(folder.cleanup)
+		path = Path(folder.name) / 'coverage.json'
+		path.write_text(json.dumps(data), encoding='utf-8')
+		return check_quality.check_coverage(path)
+
+	def test_lock_is_exact_and_never_rounded(self):
+		lock = check_quality.COVERAGE
+		self.assertFalse(self.report(totals(lock['lines'], lock['statements'], lock['branches'], lock['branch_total'])))
+		self.assertTrue(self.report(totals(lock['lines'] - 1, lock['statements'], lock['branches'], lock['branch_total'])))
+		self.assertTrue(self.report(totals(lock['lines'], lock['statements'], lock['branches'] - 1, lock['branch_total'])))
+		self.assertTrue(self.report(totals(lock['lines'], lock['statements'] - 1, lock['branches'], lock['branch_total'])))
+
+	def test_displayed_percentage_cannot_mask_a_drop(self):
+		lock = check_quality.COVERAGE
+		covered = lock['lines'] - 1
+		self.assertEqual(f'{covered * 100 / lock["statements"]:.0f}%', f'{lock["lines"] * 100 / lock["statements"]:.0f}%')
+		self.assertTrue(self.report(totals(covered, lock['statements'], lock['branches'], lock['branch_total'])))
+
+	def test_missing_report_fails(self):
+		self.assertTrue(check_quality.check_coverage(Path(tempfile.gettempdir()) / 'missing-coverage.json'))
+
+
+if __name__ == '__main__':
+	unittest.main()
