@@ -313,7 +313,7 @@
 		"cleanup_warning": "Some older snapshots could not be cleaned up.",
 		"restored": "■■■ Restored. Open /start after reconnecting.",
 		"rescue": "Bunny recovery mode. Database missing.",
-		"report": "Uptime (minutes) · {uptime}\nConnected · {users}\nActive tasks · {tasks}\nSystem tasks · {total}\nCPU · {cpu}%\nMemory · {memory} MiB\nPeak · {peak} MiB\nDatabase · {status}\nData and logs · {disk} MiB\nMinutes since backup · {age}\nLast disconnect · {disconnect}",
+		"report": "Uptime (minutes) · {uptime}\nConnected · {users}\nActive tasks · {tasks}\nSystem tasks · {total}\nCPU · {cpu}%\nMemory · {memory} MiB\n{peak}\n{peak_age}\nDatabase · {status}\nData and logs · {disk} MiB\nMinutes since backup · {age}\nLast disconnect · {disconnect}",
 		"change": "Change backup channel",
 		"bind_failed": "Could not set the channel. Check private ownership and bot permissions to post and delete.",
 		"setup_required": "Set BACKUP_PASSWORD in the service settings. Never send it here.",
@@ -322,7 +322,9 @@
 		"checking": "■□□ Checking the backup",
 		"restoring": "■■□ Restoring data",
 		"retention_warning": "Could not clean up older backups. Cleanup will retry automatically.",
-		"saved_partial": "■■■ Partial backup saved. Some files are missing or empty."
+		"saved_partial": "■■■ Partial backup saved. Some files are missing or empty.",
+		"peak": "Peak seen when the report opens · {peak} MiB",
+		"peak_age": "Measurement age · {peak_age} minutes"
 	},
 	"permissions": {
 		"send": "Continuous sending",

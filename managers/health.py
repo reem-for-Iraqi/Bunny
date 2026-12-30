@@ -50,15 +50,19 @@ def report(uid):
 	samples.append(sample)
 	elapsed, cpu, memory, users, tasks, total = sample
 	missing = i18n.text(uid, 'advanced.unavailable')
-	peak = max((s[2] for s in samples if s[2] is not None), default=missing)
+	# البند 157: أعلى استهلاك مسجّل عند فتح التقرير، مع عمر أقدم/أحدث قياس.
+	peak_sample = max((s for s in samples if s[2] is not None), key=lambda s: s[2], default=None)
+	peak = peak_sample[2] if peak_sample else missing
+	uptime = int((time.monotonic()-started)/60)
+	peak_age = str(max(0, uptime - peak_sample[0])) if peak_sample else missing
 	try:
 		entries = backups.state().get('entries', [])
 		age = int((time.time()-entries[-1]['stamp'])/60) if entries else '-'
 	except (OSError, ValueError, KeyError):
 		age = '?'
-	return i18n.text(uid, 'advanced.report', uptime=int((time.monotonic()-started)/60), cpu=cpu,
+	return i18n.text(uid, 'advanced.report', uptime=uptime, cpu=cpu,
 		memory=missing if memory is None else memory, peak=peak, users=len(sessions.clients),
-		tasks=len(process_manager.kinds), total=total, disk=disk, age=age, disconnect=last_fault(uid),
+		tasks=len(process_manager.kinds), total=total, disk=disk, age=age, disconnect=last_fault(uid), peak_age=peak_age,
 		status={None:'-',True:'OK',False:'ERROR'}[integrity])
 
 def sizes():

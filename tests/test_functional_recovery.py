@@ -161,7 +161,7 @@ class Diagnostics(Case):
 					event.data = button.type.data
 					await advanced.handle(event, None)
 					self.assertEqual(screen.await_args.args[2], i18n.text(1, 'advanced.report', uptime=2, cpu=0.3,
-						memory=64.5, peak=64.5, users=0, tasks=0, total=13, disk=0.5, age=10, status='OK', disconnect='-'))
+						memory=64.5, peak=64.5, users=0, tasks=0, total=13, disk=0.5, age=10, status='OK', disconnect='-', peak_age='0'))
 
 	async def test_f154_alerts_count_affected(self):
 		from managers import alerts
