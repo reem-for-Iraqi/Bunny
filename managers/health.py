@@ -38,6 +38,12 @@ def note_disconnect(uid, kind):
 	faults[uid] = (time.time(), kind)
 
 
+def stopped_reason(uid):
+	# البند 135: سبب توقّف العامل يظهر للمالك بدل الاختفاء الصامت.
+	from managers import session_manager
+	return session_manager.stopped.get(uid, '-')
+
+
 def last_fault(uid):
 	stamp, kind = faults.get(uid, (None, None))
 	if stamp is None:

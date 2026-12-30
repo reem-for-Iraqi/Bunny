@@ -71,6 +71,20 @@ class Controls(Case):
 		await session_manager.clear_tasks(2)
 		self.assertFalse(mute_incoming.queues)
 
+	async def test_stopped_worker_keeps_its_reason(self):
+		# البند 135: العامل الذي لا يُعاد تشغيله يبقى مسجّلاً بسببه وتراه الصحة.
+		from managers import health, session_manager
+		session_manager.stopped.clear()
+		async def fail():
+			raise RuntimeError('boom')
+		task = asyncio.create_task(fail())
+		session_manager.workers[2] = task
+		await asyncio.sleep(0)
+		session_manager.cleanup(2, task)
+		self.assertEqual(session_manager.stopped.get(2), 'RuntimeError')
+		self.assertEqual(health.stopped_reason(2), 'RuntimeError')
+		session_manager.stopped.clear()
+
 	async def test_known_reply_needs_no_fetch_and_delete_invalidates_it(self):
 		# البند 98: مرجع من الحدث يُستخدم بلا جلب، وحدث الحذف يُبطله فيرجع الجلب ثم المنشن.
 		from handlers.user import reply_target

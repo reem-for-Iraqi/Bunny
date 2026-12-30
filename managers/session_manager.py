@@ -16,6 +16,8 @@ clients = {}
 workers = {}
 offline = {}
 stalled = set()
+# البند 135: حالة العمال المتوقفين مع السبب، تقرأها الصحة.
+stopped = {}
 
 def tracked_users():
 	return set(workers) | stalled
@@ -57,14 +59,18 @@ def spawn_worker(user_id):
 	stalled.discard(user_id)
 	task = asyncio.create_task(watch(user_id))
 	workers[user_id] = task
+	stopped.pop(user_id, None)
 	task.add_done_callback(lambda done: cleanup(user_id, done))
 
 def cleanup(user_id, task):
 	if workers.get(user_id) is task:
 		workers.pop(user_id)
 		offline.pop(user_id, None)
+	# البند 135: العامل الذي لا يُعاد تشغيله يبقى مسجّلاً بسببه وتراه الصحة، ولا يختفي بصمت.
 	if not task.cancelled() and task.exception():
-		logging.error("Session stopped: %s", type(task.exception()).__name__)
+		reason = type(task.exception()).__name__
+		stopped[user_id] = reason
+		logging.error("Session stopped: %s", reason)
 
 async def clear_tasks(user_id):
 	from handlers.user.mute_incoming import clear_queues
@@ -180,6 +186,8 @@ async def watch(user_id):
 				offline.pop(user_id, None)
 			await asyncio.shield(disconnected)
 		except invalid:
+			# البند 135: انتهاء التفويض لا إعادة تشغيل له، ويبقى العامل ظاهراً كمتوقف بسبب.
+			stopped[user_id] = 'expired'
 			await db.execute("DELETE FROM sessions WHERE user_id = ? AND logout_pending = 0", (user_id,))
 			await send_notification(user_id, i18n.text(user_id, 'start.expired'), urgent=True)
 			return
@@ -190,6 +198,8 @@ async def watch(user_id):
 			health.note_disconnect(user_id, type(e).__name__)
 			wait = getattr(e, 'seconds', 0)
 		except Exception as e:
+			# البند 135: الخطأ المجهول لا إعادة تشغيل عمياء، ويبقى مسجّلاً بسببه.
+			stopped[user_id] = type(e).__name__
 			logging.warning("Connection paused: %s", type(e).__name__)
 			await send_notification(user_id, i18n.text(user_id, 'start.connection'), urgent=True)
 			await critical('owner.session_fault', user_id)
