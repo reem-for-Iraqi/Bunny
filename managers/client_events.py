@@ -15,6 +15,8 @@ in_flight = process_manager.in_flight
 dispatch = process_manager.dispatch
 cancel_handlers = process_manager.cancel_handlers
 bot_id = None
+# البند 128: هذا الملف يملك ذاكرة الأحداث (seen) وألبومات الوارد الجارية (albums)،
+# ويُنظّفها بنفسه عند التجاوز؛ ولا يملك طوابير الكتم ولا مهام الحساب.
 seen = OrderedDict()
 
 def duplicate(event, uid):

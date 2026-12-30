@@ -6,6 +6,9 @@ from contextlib import contextmanager
 import logging
 from utils.ui import send_notification
 
+# البند 128: ملكية التنظيف — هذا الملف يملك مهام الحساب (active_processes وكيانه)،
+# وmute_incoming يملك طوابير الكتم، وclient_events يملك ذاكرته (seen وألبومات الوارد)،
+# وmedia_cache يملك مراجع الوسائط، وsession_manager ينسّق بينها عند الإيقاف وإزالة العضو.
 active_processes = {}
 kinds = {}
 blocked = set()

@@ -9,6 +9,8 @@ from managers import client_events, process_manager, permissions
 import config
 from handlers.user.sending_task import available, drop_unavailable, send_item
 
+# البند 128: هذا الملف يملك كل حالة الكتم (الطوابير والمعلّق والفحص وبدايات النطاق والتأكيد)،
+# ويُنظّفها عند الإيقاف وسحب الصلاحية وإزالة العضو؛ ولا يمسّ مهام الحساب لأنها ملك process_manager.
 queues = {}
 pending = {}
 checking = {}
