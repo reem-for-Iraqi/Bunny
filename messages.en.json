@@ -366,5 +366,8 @@
 	},
 	"mention": {
 		"private": "This member's account has its privacy restricted, so a mention cannot be created. Sending stopped."
+	},
+	"alerts": {
+		"count": "Affected accounts · {count}"
 	}
 }

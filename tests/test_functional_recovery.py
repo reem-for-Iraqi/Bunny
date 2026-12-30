@@ -163,6 +163,22 @@ class Diagnostics(Case):
 					self.assertEqual(screen.await_args.args[2], i18n.text(1, 'advanced.report', uptime=2, cpu=0.3,
 						memory=64.5, peak=64.5, users=0, tasks=0, total=13, disk=0.5, age=10, status='OK', disconnect='-'))
 
+	async def test_f154_alerts_count_affected(self):
+		from managers import alerts
+		# البند 154: تجميع 900 ثانية وعدّاد المتأثرين في الرسالة نفسها.
+		sent = AsyncMock()
+		self.enterContext(patch.object(alerts, 'next_alert', {}))
+		self.enterContext(patch.object(alerts, 'affected_accounts', {}))
+		self.enterContext(patch.object(alerts, 'messages', {}))
+		with patch.object(alerts, 'send_notification', AsyncMock(return_value=sent)) as send:
+			await alerts.critical('owner.session_fault', 2)
+			await alerts.critical('owner.session_fault', 3)
+			await alerts.critical('owner.session_fault', 4)
+		send.assert_awaited_once()
+		self.assertEqual(alerts.affected_accounts['owner.session_fault'], {2, 3, 4})
+		sent.edit.assert_awaited()
+		self.assertIn(i18n.text(1, 'alerts.count', count=3), sent.edit.await_args.args[0])
+
 	async def test_f92_failed_alert_retries_then_cools_down(self):
 		self.enterContext(patch.object(alerts, 'next_alert', {}))
 		with patch.object(alerts, 'time') as clock, patch.object(alerts, 'send_notification',
