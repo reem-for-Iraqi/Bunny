@@ -124,7 +124,7 @@ async def confirm_transfer(client, peer, msg, user_id, match, chat, channel):
 		return True
 	if state != match:
 		return False
-	final = await verified_count(client, chat)
+	final = await member_count(client, chat)
 	if final is not None and final >= 7:
 		return False
 	if not await enabled(user_id) or not recent(msg):

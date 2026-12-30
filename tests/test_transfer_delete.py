@@ -203,8 +203,8 @@ class Fallback(Case):
 		with patch('handlers.user.transfer_delete.asyncio.sleep', new_callable=AsyncMock) as sleep:
 			calls = await self.run_event()
 		self.assertEqual(calls.count(functions.channels.DeleteChannelRequest), 1)
-		self.assertEqual(self.client.get_participants.await_count, 6)
-		self.assertEqual([args.args[0] for args in sleep.await_args_list], [1, 2, 1, 2])
+		self.assertEqual(self.client.get_participants.await_count, 4)
+		self.assertEqual([args.args[0] for args in sleep.await_args_list], [1, 2])
 
 	async def test_final_unknown_authorizes_delete(self):
 		await self.prepare()
@@ -217,7 +217,12 @@ class Fallback(Case):
 		count = AsyncMock(side_effect=[Record(total=2), TimeoutError, Record(total=6)])
 		self.client.get_participants = count
 		self.assertIn(functions.channels.DeleteChannelRequest, await self.run_event())
-		self.assertEqual(count.await_count, 3)
+		self.assertEqual(count.await_count, 2)
+
+	async def test_final_seven_refused(self):
+		await self.prepare()
+		self.client.get_participants = AsyncMock(side_effect=[Record(total=2), Record(total=7)])
+		self.assertNotIn(functions.channels.DeleteChannelRequest, await self.run_event())
 
 	async def test_count_without_evidence(self):
 		await self.prepare()
