@@ -30,6 +30,63 @@ class Deletion(Case):
 		self.client.data[105].reply_to = root
 		return chat
 
+	async def test_unknown_history_needs_delete_all(self):
+		# R01: قراءة سجل فاشلة مع رقم كبير وصلاحية عدد فقط لا تحذف شيئاً.
+		from handlers.user.delete import tasks as delete_tasks
+		self.assertEqual(await delete_tasks.history_state(self.client, 10, 5), 'smaller')
+		self.assertEqual(await delete_tasks.history_state(self.client, 10, 999), 'covers')
+		client = Mock()
+		client.get_messages = AsyncMock(side_effect=OSError('history'))
+		self.assertEqual(await delete_tasks.history_state(client, 10, 999), 'unknown')
+
+	async def test_cross_topic_pair_is_refused(self):
+		# R01: علامة بداية في موضوع وعلامة نهاية في موضوع آخر لا تُنفَّذ.
+		from handlers.user.delete import commands as delete_commands
+		key = (1, 10)
+		root = Record(reply_to_msg_id=100, reply_to_top_id=100, forum_topic=True)
+		other = Record(reply_to_msg_id=200, reply_to_top_id=200, forum_topic=True)
+		start = Record(chat_id=10, delete=AsyncMock(),
+			message=Record(id=101, message='delstart', reply_to=root, reply_to_msg_id=100),
+			get_reply_message=AsyncMock())
+		self.assertTrue(await delete_commands.process_delete_command(start, 1, {}, True))
+		self.assertIn(key, delete_commands.range_starts)
+		end = Record(chat_id=10, delete=AsyncMock(),
+			message=Record(id=201, message='delend', reply_to=other, reply_to_msg_id=200),
+			get_reply_message=AsyncMock())
+		with patch.object(manager, 'start', AsyncMock(return_value=True)) as schedule:
+			self.assertTrue(await delete_commands.process_delete_command(end, 1, {}, True))
+		schedule.assert_not_awaited()
+		self.assertNotIn(key, delete_commands.range_starts)
+
+	async def test_failed_start_clears_previous_start(self):
+		# R01: علامة بداية جديدة فاشلة تُلغي القديمة، فلا يبقى نطاق قديم متاحاً بالخطأ.
+		from handlers.user.delete import commands as delete_commands
+		key = (1, 10)
+		start = Record(chat_id=10, delete=AsyncMock(),
+			message=Record(id=20, message='delstart', reply_to=None, reply_to_msg_id=None),
+			get_reply_message=AsyncMock(return_value=Record(sender_id=5)))
+		self.assertTrue(await delete_commands.process_delete_command(start, 1, {}, True))
+		self.assertIn(key, delete_commands.range_starts)
+		failing = Record(chat_id=10, delete=AsyncMock(),
+			message=Record(id=22, message='delstart', reply_to=Record(reply_to_msg_id=21), reply_to_msg_id=21),
+			get_reply_message=AsyncMock(side_effect=asyncio.TimeoutError()))
+		self.assertTrue(await delete_commands.process_delete_command(failing, 1, {}, True))
+		self.assertNotIn(key, delete_commands.range_starts)
+
+	async def test_reply_lookup_timeout_blocks_any_deletion(self):
+		# R01: ردّ لم يُحلّ صاحبه (مهلة) لا يتحول إلى حذف نطاق لكل المرسلين.
+		from handlers.user.delete import commands as delete_commands
+		client = self.client
+		client.get_reply_message = AsyncMock(side_effect=asyncio.TimeoutError())
+		event = Record(chat_id=10, client=client, delete=AsyncMock(),
+			message=Record(id=15, message='delete', reply_to=Record(reply_to_msg_id=12), reply_to_msg_id=12),
+			get_reply_message=AsyncMock(side_effect=asyncio.TimeoutError()))
+		with patch.object(manager, 'start', AsyncMock(return_value=True)) as start:
+			self.assertTrue(await delete_commands.process_delete_command(event, 1, {}, True))
+		start.assert_not_awaited()
+		self.assertEqual(client.targets(), [])
+		self.assertEqual(client.sent, [])
+
 	async def test_topic_reference_is_not_a_reply(self):
 		from handlers.user.delete import commands as delete_commands
 		header = Record(reply_to_msg_id=100, reply_to_top_id=100, forum_topic=True)

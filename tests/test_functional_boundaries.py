@@ -114,8 +114,10 @@ class Protection(Case):
 		for text, reply, expected in [('delete 3', None, [9, 7]), ('delete', 6, [9, 7, 6])]:
 			with self.subTest(text=text):
 				client = History(12)
+				# R01: شكل حدث حقيقي — الردّ يُحلّ صاحبه، فلا يسقط المسار إلى حذف بلا تقييد.
 				event = Record(client=client, chat_id=10, delete=AsyncMock(),
-					message=Record(id=10, message=text, reply_to_msg_id=reply))
+					message=Record(id=10, message=text, reply_to_msg_id=reply),
+					get_reply_message=AsyncMock(return_value=Record(sender_id=5) if reply else None))
 				with patch.object(engine, 'send_notification'), patch.object(jobs, 'send_notification'):
 					self.assertTrue(await commands.process_delete_command(event, 2, {}, True))
 					await asyncio.wait_for(jobs.active_processes[2][10], 2)

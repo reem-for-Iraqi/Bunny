@@ -72,16 +72,17 @@ class GuardPaths(screens.ScreenCase):
 			delete=AsyncMock(side_effect=OSError),
 			message=Row(id=20, reply_to_msg_id=10, message='delete'),
 		)
+		event.get_reply_message = AsyncMock(return_value=Row(sender_id=9))
 		with patch.object(deletion, 'handle_delete_range') as run:
 			await deletion.process_delete_command(event, 2, {}, True)
 			await jobs.active_processes[2][7]
-			run.assert_awaited_once_with(event, 2, 10, 20, cmd_msg_id=20, target_id=None)
+			run.assert_awaited_once_with(event, 2, 10, 20, cmd_msg_id=20, target_id=9)
 		event.message.message = 'delstart'
-		event.get_reply_message = AsyncMock(return_value=Row(sender_id=9))
 		try:
 			await deletion.process_delete_command(event, 2, {}, True)
 			self.assertEqual(deletion.range_starts[2, 7][0], 10)
-			self.assertEqual(deletion.range_targets[2, 7], 9)
+			# R01: المستهدف والموضوع يُخزَّنان معاً مع الحدّ.
+			self.assertEqual(deletion.range_targets[2, 7]['target'], 9)
 		finally:
 			deletion.forget((2, 7))
 

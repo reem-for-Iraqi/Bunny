@@ -17,23 +17,29 @@ def forget(key):
 	if entry:
 		entry[1].cancel()
 
-def remember(key, edge, target=None):
+def remember(key, edge, target=None, topic=None):
 	forget(key)
-	if target:
-		range_targets[key] = target
+	# R01: الحدّ والمستهدف والموضوع تُخزَّن معاً، فلا يُستهلك نطاق في موضوع آخر.
+	range_targets[key] = {'target': target, 'topic': topic}
 	loop = asyncio.get_running_loop()
 	range_starts[key] = edge, loop.call_later(900, range_starts.pop, key, None)
 
+UNRESOLVED = object()
+
+
 async def reply_sender(event):
 	# البند 106: نطاق الحذف يستهدف رسائل الشخص المردود عليه وحده، لا كل رسائل النطاق.
+	# R01: «لا رد» و«رد لم يُحلّ صاحبه» حالتان مختلفتان، فلا يتحول فشل البحث إلى حذف بلا تقييد.
 	fetch = getattr(event, 'get_reply_message', None)
 	if fetch is None:
-		return None
+		return UNRESOLVED
 	try:
 		message = await fetch()
 	except Exception:
-		return None
-	return client_events.identity(message) if message else None
+		return UNRESOLVED
+	if message is None:
+		return UNRESOLVED
+	return client_events.identity(message) or UNRESOLVED
 
 
 def reply_target(event):
@@ -118,7 +124,13 @@ async def run_delete(event, db_user_id, clean_text, commands, feature):
 	if range_start_kw and clean_text == range_start_kw:
 		edge_id = reply_target(event) or event.message.id
 		target_id = await reply_sender(event) if reply_target(event) else None
-		remember((db_user_id, event.chat_id), edge_id, target_id)
+		if target_id is UNRESOLVED:
+			# R01: علامة بداية مربوطة بردّ لم يُحلّ صاحبه لا تُخزَّن، ولا يبقى بديلها القديم متاحاً بالخطأ.
+			forget((db_user_id, event.chat_id))
+			await _delete_cmd_msg(event)
+			return True
+		from .tasks import message_topic
+		remember((db_user_id, event.chat_id), edge_id, target_id, message_topic(event.message))
 		await _delete_cmd_msg(event)
 		return True
 
@@ -131,7 +143,15 @@ async def run_delete(event, db_user_id, clean_text, commands, feature):
 			await send_notification(db_user_id, i18n.text(db_user_id, 'delete.range_no_start'))
 			return True
 		low, high = sorted((entry[0], edge_id))
-		target_id = range_targets.get(key)
+		from .tasks import message_topic
+		stored = range_targets.get(key) or {}
+		current = message_topic(event.message)
+		if stored.get('topic') is not None and current is not None and stored['topic'] != current:
+			# R01: زوج العلامتين عبر موضوعين مختلفين مرفوض، ولا يبقى النطاق القديم متاحاً.
+			forget(key)
+			await send_notification(db_user_id, i18n.text(db_user_id, 'delete.topic'))
+			return True
+		target_id = stored.get('target')
 		work = handle_delete_range(event, db_user_id, low, high, cmd_msg_id=event.message.id, target_id=target_id)
 		if await _start_delete_task(db_user_id, event.chat_id, work, feature):
 			forget(key)
@@ -150,6 +170,10 @@ async def run_delete(event, db_user_id, clean_text, commands, feature):
 		reply_id = reply_target(event)
 		msg_id = event.message.id
 		target_id = await reply_sender(event)
+		if target_id is UNRESOLVED:
+			# R01: ردّ بلا صاحب محدد لا يُنشئ أي حذف، ولا يسقط إلى حذف الكل.
+			await _delete_cmd_msg(event)
+			return True
 		await _start_delete_task(
 			db_user_id,
 			event.chat_id,

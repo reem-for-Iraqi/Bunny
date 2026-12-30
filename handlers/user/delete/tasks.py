@@ -30,13 +30,19 @@ async def messages_in_range(client, chat_id, low, high, cmd_id, own, topic=None,
 				continue
 			yield msg
 
-async def covers_history(client, chat_id, count):
-	"""البند 107: هل الرقم يغطي السجل كله؟ نعم إذا كان السجل أصغر من الرقم أو مساوياً له."""
+async def history_state(client, chat_id, count):
+	"""البند 107 وR01: هل الرقم أصغر من السجل، أو يغطيه، أم غير معروف؟ قراءة فاشلة ليست «أصغر»."""
 	try:
 		recent = await client.get_messages(chat_id, limit=count + 1)
 	except Exception:
-		return False
-	return len([m for m in recent if m is not None]) <= count
+		return 'unknown'
+	if len([m for m in recent if m is not None]) <= count:
+		return 'covers'
+	return 'smaller'
+
+
+async def covers_history(client, chat_id, count):
+	return await history_state(client, chat_id, count) == 'covers'
 
 async def run_delete(event, user_id, count, cmd_id, own=False, edges=None, start=None, target_id=None):
 	chat_id = event.chat_id
@@ -61,7 +67,8 @@ async def run_delete(event, user_id, count, cmd_id, own=False, edges=None, start
 		low, high = 0, cmd_id or 0
 		if start:
 			high = start
-		if count is not None and not own and await covers_history(client, chat_id, count):
+		if count is not None and not own and await history_state(client, chat_id, count) != 'smaller':
+			# R01: نتيجة مجهولة لا تمنح سلطة العدد حذفاً قد يغطي السجل كله؛ تُشترط صلاحية حذف الكل.
 			from managers import permissions
 			if not await permissions.require(user_id, 'delete_all'):
 				return
