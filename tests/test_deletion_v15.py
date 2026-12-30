@@ -84,6 +84,16 @@ class Deletion(Case):
 		await tasks.run_delete(self.event, 1, None, 105, own=True)
 		self.assertEqual(max(self.client.targets()), 103)
 
+	async def test_missing_album_edge_does_not_expand(self):
+		self.event.message = self.client.data[105]
+		del self.client.data[106]
+		await tasks.run_delete(self.event, 1, None, 105, edges=(106, 108))
+		targets = self.client.targets()
+		self.assertTrue(targets)
+		self.assertNotIn(105, targets)
+		self.assertGreaterEqual(min(targets), 106)
+		self.assertLessEqual(max(targets), 108)
+
 	async def test_own_uses_server_filter(self):
 		chat = types.Channel(10, 'group', types.ChatPhotoEmpty(), None, megagroup=True, access_hash=1)
 		self.event.message = self.client.data[105]
@@ -181,7 +191,7 @@ class Deletion(Case):
 		self.client.delete_messages = AsyncMock(side_effect=TimeoutError)
 		await tasks.handle_delete_messages(self.event,2)
 		self.client.delete_messages.assert_awaited_once()
-		self.assertIn('50 رسالة', self.notice.await_args.args[1])
+		self.assertIn('48 رسالة', self.notice.await_args.args[1])
 		self.assertIn('الصلاحية', self.notice.await_args.args[1])
 
 	async def test_cancel_inflight(self):
@@ -200,7 +210,7 @@ class Deletion(Case):
 		await stop_cmd.process_stop_command(self.event,2,'stop','stop')
 		self.notice.assert_awaited_once()
 		text = self.notice.await_args.args[1]
-		self.assertIn('حذف 3 رسالة', text)
+		self.assertIn('حذف 1 رسالة', text)
 		self.assertIn('46 رسالة', text)
 		self.client.remove_event_handler.assert_called_once()
 
@@ -212,7 +222,7 @@ class Deletion(Case):
 			await asyncio.wait_for(sent.wait(), 2)
 			await manager.stop(2)
 		self.notice.assert_awaited_once()
-		self.assertIn('تأكيد حذف 50', self.notice.await_args.args[1])
+		self.assertIn('تأكيد حذف 48', self.notice.await_args.args[1])
 
 	async def test_delayed_confirmation(self):
 		progress = Progress('Test', 10)

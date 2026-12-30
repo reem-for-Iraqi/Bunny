@@ -43,7 +43,8 @@ async def send_batch(client, chat, chat_id, batch, entry, progress, own):
 		if not selected:
 			progress.excluded += len(batch)
 			return True
-		progress.begin(selected)
+		units = {mid: ('g', gid) if gid else ('m', mid) for gid, unit in batch for mid in unit}
+		progress.begin(selected, units)
 		try:
 			await client.delete_messages(chat_id, selected)
 			return True

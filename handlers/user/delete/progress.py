@@ -12,6 +12,8 @@ class Progress:
 		self.excluded = 0
 		self.reason = ''
 		self.sent = False
+		self.unit_of = {}
+		self.unit_members = {}
 
 	async def update(self, event):
 		if event.chat_id != self.chat_id and (self.channel or event.chat_id is not None):
@@ -19,28 +21,45 @@ class Progress:
 		self.deleted += self.discard(event.deleted_ids)
 
 	def discard(self, ids):
+		# البند 114: الألبوم عنصر واحد في التقرير، والتفصيل بالرسائل يبقى داخلياً.
 		count = 0
 		for mid in ids:
 			block, offset = divmod(mid, 1024)
 			mask = self.pending.get(block, 0)
 			bit = 1 << offset
 			if mask & bit:
-				count += 1
 				if mask == bit:
 					del self.pending[block]
 				else:
 					self.pending[block] = mask ^ bit
+				if self.clear(mid):
+					count += 1
 		self.unknown -= count
 		return count
 
-	def begin(self, ids):
+	def clear(self, mid):
+		unit = self.unit_of.get(mid, ('m', mid))
+		members = self.unit_members.get(unit)
+		if members is None:
+			return True
+		members.discard(mid)
+		if members:
+			return False
+		self.unit_members.pop(unit, None)
+		return True
+
+	def begin(self, ids, units=None):
+		units = units or {}
 		for mid in ids:
+			unit = units.get(mid, ('m', mid))
+			self.unit_of[mid] = unit
+			self.unit_members.setdefault(unit, set()).add(mid)
 			block, offset = divmod(mid, 1024)
 			mask = self.pending.get(block, 0)
 			bit = 1 << offset
 			if not mask & bit:
 				self.pending[block] = mask | bit
-				self.unknown += 1
+		self.unknown = len(self.unit_members)
 
 	def attach(self, client, chat):
 		self.channel = isinstance(chat, types.Channel)
