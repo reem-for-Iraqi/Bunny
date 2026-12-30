@@ -18,6 +18,19 @@ class Storage(Case):
 		row = await db.fetchone('SELECT session_string FROM sessions WHERE user_id = 2')
 		self.assertTrue(row[0].startswith(vault.prefix))
 
+	async def test_index_only_upgrade_creates_lists_owner_without_cleanup(self):
+		# R10: وجود الفهرين الفريدين لا يمنع إنشاء lists_owner، وترقية الفهرس وحدها لا تعيد التنظيف المدمّر.
+		await db.execute("INSERT INTO lists(list_id, user_id, name, content, is_ready) VALUES (1, 2, 'a', '[]', 0)")
+		await db.execute("UPDATE settings SET active_list_id = 999 WHERE user_id = 2")
+		with closing(sqlite3.connect(config.DB_PATH)) as conn:
+			conn.execute('DROP INDEX IF EXISTS lists_owner')
+			conn.commit()
+		await db.init_db()
+		with closing(sqlite3.connect(config.DB_PATH)) as conn:
+			names = {row[0] for row in conn.execute("SELECT name FROM sqlite_master WHERE type='index'")}
+			self.assertIn('lists_owner', names)
+			self.assertEqual(conn.execute("SELECT active_list_id FROM settings WHERE user_id = 2").fetchone()[0], 999)
+
 	async def test_legacy(self):
 		await db.execute("INSERT INTO sessions VALUES (2, 'demo', 0)")
 		await db.execute("ALTER TABLE commands DROP COLUMN delete_end_keyword")

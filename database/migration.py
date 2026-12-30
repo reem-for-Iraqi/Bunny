@@ -85,6 +85,10 @@ def ensure_mutes(conn):
 		(SELECT MIN(id) FROM muted_users GROUP BY db_user_id, chat_id, target_user_id)''')
 	conn.execute('''DELETE FROM monitored_users WHERE id NOT IN
 		(SELECT MIN(id) FROM monitored_users GROUP BY db_user_id, target_id)''')
+	ensure_indexes(conn)
+
+
+def ensure_indexes(conn):
 	conn.execute('CREATE UNIQUE INDEX IF NOT EXISTS unique_mute ON muted_users(db_user_id,chat_id,target_user_id)')
 	conn.execute('CREATE UNIQUE INDEX IF NOT EXISTS unique_monitor ON monitored_users(db_user_id,target_id)')
 	# البند 138: فهرس القوائم الخاصة منفصل عن فهرس المراقبة، وأُضيف بعد قياس خطة الاستعلام.
@@ -143,7 +147,11 @@ def clear_active_lists(conn):
 def migrate_tables(conn):
 	update = needs_update(conn)
 	existing = conn.execute("SELECT 1 FROM sqlite_master WHERE type='table'").fetchone()
-	indexed = len(conn.execute("SELECT 1 FROM sqlite_master WHERE type='index' AND name IN ('unique_mute', 'unique_monitor')").fetchall()) == 2
+	# R10: كل فهرس مطلوب يُفحص وحده، فوجود الفهرين الفريدين لا يعني وجود lists_owner.
+	present = {row[0] for row in conn.execute("SELECT name FROM sqlite_master WHERE type='index'").fetchall()}
+	unique = {'unique_mute', 'unique_monitor'} <= present
+	missing = [name for name in ('unique_mute', 'unique_monitor', 'lists_owner') if name not in present]
+	indexed = not missing
 	if existing and (update or not indexed):
 		backup(conn)
 	if update:
@@ -153,9 +161,12 @@ def migrate_tables(conn):
 			report(before, counts(conn))
 	else:
 		check(conn)
-	if update or not indexed:
+	if update or not unique:
 		ensure_mutes(conn)
 		clear_active_lists(conn)
+	elif missing:
+		# R10: ترقية فهرس فقط لا تُعيد التنظيف المدمّر.
+		ensure_indexes(conn)
 
 def initialize(conn):
 	vault.cipher()
