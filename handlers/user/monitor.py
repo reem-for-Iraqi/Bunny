@@ -159,6 +159,15 @@ def message_link(chat, chat_id, message_id):
 	return None
 
 
+async def original_exists(event):
+	# البند 60: التحقق من بقاء الرسالة الأصلية قبل عرض زر القراءة.
+	try:
+		return await event.client.get_messages(event.chat_id, ids=event.message.id) is not None
+	except Exception as exc:
+		logging.warning("Monitor original check failed: %s", type(exc).__name__)
+		return False
+
+
 async def deliver_notification(db_user_id, event):
 	# البند 88: الإشعار في مهمة مستقلة قابلة للإلغاء، فلا يُلغي سحبُ صلاحية المراقبة حذفَ الرسالة المكتومة.
 	from managers import process_manager, session_manager
@@ -171,6 +180,8 @@ async def deliver_notification(db_user_id, event):
 		notification_text = i18n.text(db_user_id, "monitor.notification", user_name=user_name, chat_name=chat_name, message=message_text)
 		# البند 54: زر القراءة فقط لرابط رسالة صالح.
 		link = message_link(chat, event.chat_id, event.message.id)
+		if link and not await original_exists(event):
+			link = None
 		close = Button.inline(i18n.text(db_user_id, "monitor.delete_notif_btn"), b"delnotif")
 		buttons = [[Button.url(i18n.text(db_user_id, "monitor.read_btn"), link), close] if link else [close]]
 		await session_manager.bot_client.send_message(db_user_id, notification_text, buttons=buttons)

@@ -71,6 +71,27 @@ class Controls(Case):
 		await session_manager.clear_tasks(2)
 		self.assertFalse(mute_incoming.queues)
 
+	async def test_monitor_alert_drops_read_button_when_original_is_gone(self):
+		# البند 60: الإشعار يبقى بعد حذف الأصل، وزر القراءة يُسقط إذا انحذفت الرسالة.
+		from handlers.user import monitor
+		client = AsyncMock()
+		client.get_messages.return_value = None
+		event = Record(chat_id=-1001, sender_id=5, client=client,
+			message=Record(id=7), get_sender=AsyncMock(return_value=Record(first_name='سالم')),
+			get_chat=AsyncMock(return_value=Record(username='demo')))
+		bot = AsyncMock()
+		from managers import session_manager
+		with patch.object(session_manager, 'bot_client', bot), patch.object(monitor, 'excerpt', lambda uid, ev: 'نص'):
+			await monitor.deliver_notification(2, event)
+		buttons = bot.send_message.await_args.kwargs['buttons']
+		self.assertEqual(len(buttons[0]), 1)
+		self.assertFalse(hasattr(buttons[0][0], 'url'))
+		client.get_messages.return_value = Record(id=7)
+		with patch.object(session_manager, 'bot_client', bot), patch.object(monitor, 'excerpt', lambda uid, ev: 'نص'):
+			await monitor.deliver_notification(2, event)
+		buttons = bot.send_message.await_args.kwargs['buttons']
+		self.assertEqual(len(buttons[0]), 2)
+
 	async def test_removal_cancels_only_that_account(self):
 		# البند 57: العمل المعلّق مربوط بالحساب والمستهدف، ويُلغى عند الإزالة دون أن يمس حساباً آخر.
 		first = asyncio.create_task(asyncio.sleep(30))
