@@ -52,16 +52,16 @@ async def dispatch(uid, feature, handler, *args):
 		in_flight.pop(task, None)
 
 
-def is_running(user_id, chat_id):
+def is_running(user_id: int, chat_id: int) -> bool:
 	return chat_id in active_processes.get(user_id, {})
 
 
-def process_for(user_id, chat_id):
+def process_for(user_id: int, chat_id: int):
 	# البند 127: قراءة حالة العملية تمرّ من مدير العمليات، لا من بنيته الداخلية.
 	return active_processes.get(user_id, {}).get(chat_id)
 
 
-def has_processes(user_id):
+def has_processes(user_id: int) -> bool:
 	# البند 127: هل لهذا الحساب عمليات قائمة.
 	return bool(active_processes.get(user_id))
 

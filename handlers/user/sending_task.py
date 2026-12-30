@@ -46,12 +46,12 @@ def build_entities(item, mention_text, prefix, content, suffix, mention_id=None)
 	return built or None
 
 
-def count_chars(text):
+def count_chars(text: str) -> int:
 	# البند 105: العدّ لا يشمل علامات الترقيم ولا التشكيل ولا المسافات.
 	return sum(1 for char in str(text) if unicodedata.category(char)[0] not in 'PZ' and unicodedata.category(char) != 'Mn')
 
 
-def parse_item(item):
+def parse_item(item) -> dict:
 	if isinstance(item, dict):
 		return item
 	return {"type": "text", "content": str(item)}
@@ -61,7 +61,7 @@ def album_parts(item):
 	return [part for part in item.get('parts') or [] if isinstance(part, dict)]
 
 
-def available(item, client=None):
+def available(item, client=None) -> bool:
 	if isinstance(item, dict) and item.get('type') == 'album':
 		parts = album_parts(item)
 		return bool(parts) and all(available(part, client) for part in parts)

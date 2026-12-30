@@ -27,7 +27,7 @@ async def deliver(event, state):
 	if state.items and not asyncio.current_task().cancelling():
 		await send_item(event.client, event.chat_id, state.items.popleft(), state.prefix, state.suffix, reply, mention)
 
-async def process_interaction_reply(event, db_user_id):
+async def process_interaction_reply(event, db_user_id: int) -> bool:
 	state = process_manager.process_for(db_user_id, event.chat_id)
 	if not isinstance(state, InteractionState):
 		return False
