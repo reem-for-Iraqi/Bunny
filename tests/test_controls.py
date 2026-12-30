@@ -125,14 +125,31 @@ class Controls(Case):
 		self.assertEqual([(row['chat_id'], row['target_user_id']) for row in rows], [(-1001002, 5)])
 
 	async def test_daily_recheck_moves_only_muted_chats(self):
-		# البند 87: الفحص الدوري يمشي على محادثات الكتم وحدها ويصلح المعرّف المتغيّر.
+		# البند 87 مع R05: الفحص الدوري يمشي على محادثات الكتم وحدها، ويرحّل بدليل migrated_to وحده.
 		from handlers.user import mute
+		from telethon import types
 		await models.add_muted_user(2, -1001, 'قديم', 5, 'عضو')
 		client = AsyncMock()
-		client.get_entity.return_value = Record(id=-1001002)
+		client.get_entity.side_effect = [Record(id=1001, migrated_to=types.PeerChannel(1002)), types.PeerChannel(1002)]
 		self.assertEqual(await mute.recheck_muted_chats(2, client), 1)
-		client.get_entity.assert_awaited_once_with(-1001)
-		self.assertEqual([row['chat_id'] for row in await models.get_muted_users(2)], [-1001002])
+		self.assertEqual([row['chat_id'] for row in await models.get_muted_users(2)], [-1000000001002])
+
+	async def test_recheck_never_migrates_without_proof(self):
+		# R05: معرّف خام يخالف الموسوم ليس دليل ترقية؛ بلا migrated_to لا كتابة.
+		from handlers.user import mute
+		await models.add_muted_user(2, -123, 'قديم', 5, 'عضو')
+		await models.add_muted_user(2, -1000000001002, 'قناة', 6, 'عضو')
+		client = AsyncMock()
+		client.get_entity.side_effect = [Record(id=123), Record(id=1002)]
+		self.assertEqual(await mute.recheck_muted_chats(2, client), 0)
+		self.assertEqual(sorted(row['chat_id'] for row in await models.get_muted_users(2)), [-1000000001002, -123])
+
+	async def test_upgraded_chat_id_matches_telethon_peer(self):
+		# R05: معرّف القناة يأتي من تحويل تيليجرام لا من دم بادئة نصية.
+		from handlers.user import mute
+		from telethon import types, utils
+		self.assertEqual(mute.upgraded_chat_id(1002), utils.get_peer_id(types.PeerChannel(1002)))
+		self.assertEqual(mute.upgraded_chat_id(1002), -1000000001002)
 
 	async def test_monitor_alert_drops_read_button_when_original_is_gone(self):
 		# البند 60: الإشعار يبقى بعد حذف الأصل، وزر القراءة يُسقط إذا انحذفت الرسالة.

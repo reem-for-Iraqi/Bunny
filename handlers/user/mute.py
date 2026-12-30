@@ -26,8 +26,9 @@ async def mute_dashboard(event, client):
 	await send_or_edit(event, client, text, buttons)
 
 def upgraded_chat_id(channel_id):
-	# البند 87: معرّف المجموعة الخارقة كما يراه تيليجرام.
-	return int(f'-100{channel_id}')
+	# R05: معرّف القناة الموسوم يأتي من تحويل تيليجرام نفسه، لا بدم بادئة نصية.
+	from telethon import utils, types
+	return utils.get_peer_id(types.PeerChannel(channel_id))
 
 
 async def migrate_muted_chat(user_id, old_chat_id, new_chat_id):
@@ -45,14 +46,23 @@ async def recheck_muted_chats(user_id, client):
 	# البند 87: فحص دوري (كل 24 ساعة) على المحادثات التي لها سجل كتم فقط، لالتقاط ترقية فاتت أثناء توقّف البوت.
 	from database import models
 	moved = 0
+	from telethon import utils
 	for chat_id in await models.muted_chat_ids(user_id):
 		try:
 			entity = await client.get_entity(chat_id)
 		except Exception as exc:
 			logging.warning('Mute recheck skipped: %s', type(exc).__name__)
 			continue
-		target = getattr(entity, 'id', None)
-		if isinstance(target, int) and target != chat_id and await migrate_muted_chat(user_id, chat_id, target):
+		# R05: لا ترحيل لأن entity.id الخام يخالف المعرّف الموسوم؛ الدليل هو migrated_to وحده.
+		migrated = getattr(entity, 'migrated_to', None)
+		if migrated is None:
+			continue
+		try:
+			target = utils.get_peer_id(await client.get_entity(migrated))
+		except Exception as exc:
+			logging.warning('Mute recheck target skipped: %s', type(exc).__name__)
+			continue
+		if target != chat_id and await migrate_muted_chat(user_id, chat_id, target):
 			moved += 1
 	return moved
 
