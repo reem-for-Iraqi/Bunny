@@ -286,6 +286,32 @@ class InFlight(screens.ScreenCase):
 		self.assertEqual(rows[1]['entities'][0], dict(type='bold', offset=0, length=5))
 		self.assertNotIn('entities', rows[0])
 
+	async def test_reply_returns_when_person_writes_again(self):
+		from handlers.user import reply_target
+		# البند 99: بعد التحول إلى المنشن يعود الرد عند وصول رسالة جديدة من الشخص.
+		reply_target.restored.clear()
+		self.event.client.get_entity.return_value = Row(first_name='Sam')
+		self.event.client.get_messages.side_effect = [None, None, Row(sender_id=9, chat_id=7, id=55)]
+		settings = await models.get_settings(2)
+		await sending_task.start_sending_task(self.event, 10, 2, settings, ['one', 'two'], mention_id=9, fallback_mention_id=9)
+		await jobs.active_processes[2][7]
+		first, second = self.event.client.send_message.await_args_list
+		self.assertIsNone(first.kwargs['reply_to'])
+		self.assertEqual(second.kwargs['reply_to'], 10)
+
+	async def test_foreign_reply_keeps_mention(self):
+		from handlers.user import reply_target
+		# البند 102: الرد على شخص آخر لا يمنع الإرسال؛ المنشن هو المرجع والرد رابط بصري.
+		reply_target.restored.clear()
+		self.event.client.get_entity.return_value = Row(first_name='Sam')
+		self.event.client.get_messages.return_value = Row(sender_id=5, chat_id=7, id=55)
+		settings = await models.get_settings(2)
+		await sending_task.start_sending_task(self.event, 55, 2, settings, ['one'], mention_id=9, fallback_mention_id=9)
+		await jobs.active_processes[2][7]
+		call = self.event.client.send_message.await_args
+		self.assertIsNone(call.kwargs['reply_to'])
+		self.assertIn('Sam', call.args[1])
+
 	async def test_send_uses_formatting_entities(self):
 		item = dict(type='text', content='مرحبا', entities=[dict(type='italic', offset=0, length=5)])
 		await sending_task.send_item(self.event.client, 7, item, '• ')

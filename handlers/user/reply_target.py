@@ -19,6 +19,19 @@ async def sender(event):
 	except Exception:
 		return None
 
+restored = {}
+
+
+def arrived(chat, uid):
+	# البند 99: وصول رسالة جديدة من الشخص يمسح علم التحول إلى المنشن بلا أي فحص إضافي.
+	if uid:
+		restored.pop((chat, uid), None)
+
+
+def retry(chat, uid):
+	return (chat, uid) in restored
+
+
 async def resolve(client, chat, message_id, uid):
 	message = await lookup(lambda: client.get_messages(chat, ids=message_id))
 	if message and not isinstance(message, types.MessageEmpty):
@@ -32,4 +45,5 @@ async def resolve(client, chat, message_id, uid):
 			raise ValueError('Unexpected replacement')
 		if other.id != message_id:
 			return other.id, None
+	restored[(chat, uid)] = True
 	return None, uid

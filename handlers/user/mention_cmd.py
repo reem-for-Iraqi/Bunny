@@ -27,6 +27,6 @@ async def process_mention_command(event, db_user_id, clean_text, text, mention_k
 			return True
 
 		reply_to = event.message.reply_to_msg_id
-		await start_sending_task(event, reply_to, db_user_id, settings, items, mention_id=target_mention_id)
+		await start_sending_task(event, reply_to, db_user_id, settings, items, mention_id=target_mention_id, fallback_mention_id=target_mention_id)
 		return True
 	return False

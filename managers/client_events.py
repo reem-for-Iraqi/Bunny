@@ -94,6 +94,9 @@ async def _handle_message(event, db_user_id):
 			await dispatch(db_user_id, 'mute', hooks['mute'], event, db_user_id)
 		return
 
+	# البند 99: وصول رسالة جديدة من الشخص يعيد مسار الرد بعد التحول إلى المنشن.
+	from handlers.user import reply_target
+	reply_target.arrived(chat_id, identity(event))
 	if 'transfer' in hooks and await dispatch(db_user_id, 'transfer', hooks['transfer'], event, db_user_id):
 		return
 	if 'monitor' in hooks:

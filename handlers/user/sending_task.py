@@ -67,6 +67,10 @@ def available(item, client=None):
 	except (OSError, ValueError, TypeError):
 		return False
 
+class MentionUnavailable(Exception):
+	pass
+
+
 async def send_item(client, chat_id, item, prefix="", suffix="", reply_to=None, mention_id=None, valid=None):
 	parsed = parse_item(item)
 	mention_text = ""
@@ -75,8 +79,9 @@ async def send_item(client, chat_id, item, prefix="", suffix="", reply_to=None, 
 		try:
 			entity = await client.get_entity(mention_id)
 			name = getattr(entity, 'first_name', '') or str(mention_id)
-		except Exception:
-			name = str(mention_id)
+		except Exception as exc:
+			# البند 101: لا يُرسل رقم مكان الاسم؛ تعذّر التحقق يوقف الإرسال برسالة للمالك.
+			raise MentionUnavailable(str(mention_id)) from exc
 		mention_text = name + ' '
 		length = len(name.encode('utf-16-le')) // 2
 
@@ -171,6 +176,7 @@ async def start_sending_task(event, reply_to, user_id, settings, items, prefix="
 	
 	async def task_loop():
 		nonlocal reply_to, mention_id
+		origin = reply_to
 		try:
 			send_list = list(items)
 			if is_random:
@@ -182,10 +188,14 @@ async def start_sending_task(event, reply_to, user_id, settings, items, prefix="
 				for index, item in enumerate(send_list):
 					if index in rejected or not available(item, client):
 						continue
-					if reply_to and fallback_mention_id:
-						reply_to, mention_id = await reply_target.resolve(client, chat_id, reply_to, fallback_mention_id)
+					# البنود 99 و102: الرد رابط بصري والمنشن هو المرجع، ويُعاد الرد عند وصول رسالة جديدة من الشخص.
+					if fallback_mention_id and (reply_to or reply_target.retry(chat_id, fallback_mention_id)):
+						try:
+							reply_to, mention_id = await reply_target.resolve(client, chat_id, reply_to or origin, fallback_mention_id)
+						except Exception:
+							reply_to, mention_id = None, fallback_mention_id
 						if asyncio.current_task().cancelling():
-							return
+								return
 					if not await try_item(client, chat_id, item, prefix, suffix, reply_to=reply_to, mention_id=mention_id):
 						rejected.add(index)
 						continue
@@ -195,6 +205,10 @@ async def start_sending_task(event, reply_to, user_id, settings, items, prefix="
 				if not sent or not loop_forever:
 					break
 			
+		except MentionUnavailable:
+			from utils import localization as i18n
+			from utils.ui import send_notification
+			await send_notification(user_id, i18n.text(user_id, 'mention.private'), topic='mention.private', contact=True)
 		except Exception as e:
 			logging.error("Send failed: %s", type(e).__name__)
 

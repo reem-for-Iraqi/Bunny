@@ -239,12 +239,15 @@ class Messaging(Case):
 			await self.route(cmd)
 			self.assertFalse(jobs.is_running(2, 7))
 		self.client.send_message.assert_not_awaited()
+		# البند 101: تعذّر التحقق لا يُرسل الرقم مكان الاسم، بل رسالة للمالك بلا أي منشن.
 		self.client.get_entity.side_effect = ValueError
-		await self.route('منشن 91')
-		await jobs.active_processes[2][7]
-		self.assertEqual(
-			[c.args[1] for c in self.client.send_message.await_args_list], ['91 hello', '91 world']
-		)
+		from utils import ui
+		with patch.object(ui, 'send_notification', AsyncMock()) as notify:
+			await self.route('منشن 91')
+			await jobs.active_processes[2][7]
+		self.client.send_message.assert_not_awaited()
+		notify.assert_awaited_once()
+		self.assertEqual(notify.await_args.args[1], lang.text(2, 'mention.private'))
 		self.assertFalse(
 			await mention_cmd.process_mention_command(
 				self.event('other'), 2, 'other', 'other', 'منشن', self.settings

@@ -345,5 +345,8 @@
 		"health": "Check uptime, sessions, memory, database health and backup age.",
 		"halt": "After confirmation, current member tasks stop. Your own tasks are unaffected.",
 		"global": "Only the owner manages shared lists. Members select one by name. Deleting it removes it for everyone."
+	},
+	"mention": {
+		"private": "This member's account has its privacy restricted, so a mention cannot be created. Sending stopped."
 	}
 }
