@@ -25,7 +25,8 @@ class History:
 			return [self.data.get(i) for i in ids]
 		return self.data.get(ids)
 
-	async def iter_messages(self, chat, min_id=0, max_id=0):
+	async def iter_messages(self, chat, min_id=0, max_id=0, **options):
+		self.options = options
 		for i in sorted(self.data, reverse=True):
 			if min_id < i and (not max_id or i < max_id):
 				yield self.data[i]

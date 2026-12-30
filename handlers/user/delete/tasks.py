@@ -3,18 +3,30 @@ import logging
 import asyncio
 from contextlib import aclosing, nullcontext
 from utils.ui import send_notification
+from telethon import types
 from .engine import execute_delete_units
 from .checks import has_delete_permission, get_chat_info, resolve_message_group
 from .progress import Progress
 
-async def messages_in_range(client, chat_id, low, high, cmd_id, own):
-	me = await client.get_me() if own else None
-	history = client.iter_messages(chat_id, min_id=max(0, low - 1), max_id=high)
+def message_topic(msg):
+	reply = getattr(msg, 'reply_to', None)
+	if reply is None:
+		return None
+	return getattr(reply, 'reply_to_top_id', None) or getattr(reply, 'reply_to_msg_id', None)
+
+async def messages_in_range(client, chat_id, low, high, cmd_id, own, topic=None, from_user=None):
+	me = await client.get_me() if own and not from_user else None
+	options = {'min_id': max(0, low - 1), 'max_id': high}
+	if from_user:
+		options['from_user'] = from_user
+	history = client.iter_messages(chat_id, **options)
 	async with aclosing(history) if hasattr(history, 'aclose') else nullcontext(history):
 		async for msg in history:
 			if msg.id == cmd_id or getattr(msg, 'chat_id', chat_id) != chat_id:
 				continue
-			if own and not (msg.out or msg.sender_id == me.id):
+			if topic is not None and message_topic(msg) != topic:
+				continue
+			if own and not (msg.out or (me is not None and msg.sender_id == me.id)):
 				continue
 			yield msg
 
@@ -47,7 +59,15 @@ async def run_delete(event, user_id, count, cmd_id, own=False, edges=None):
 			if end != cmd_id:
 				ids, _ = await resolve_message_group(client, chat_id, end, boundary=True)
 				high = max(ids) + 1
-		async with aclosing(messages_in_range(client, chat_id, low, high, cmd_id, own)) as messages:
+		topic = None
+		from_user = None
+		if getattr(chat, 'forum', False):
+			topic = message_topic(event.message)
+			if topic is None:
+				return await send_notification(user_id, i18n.text(user_id, 'delete.topic'))
+		elif own and isinstance(chat, (types.Channel, types.Chat)):
+			from_user = 'me'
+		async with aclosing(messages_in_range(client, chat_id, low, high, cmd_id, own, topic, from_user)) as messages:
 			await execute_delete_units(client, chat, chat_id, user_id, progress, messages, count, own)
 	except Exception as e:
 		logging.warning("History unavailable: %s", type(e).__name__)

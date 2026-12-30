@@ -20,6 +20,48 @@ class Deletion(Case):
 		for module in (toggles, engine, tasks, manager, stop_cmd):
 			self.enterContext(patch.object(module, 'send_notification', self.notice))
 
+	def forum(self):
+		chat = types.Channel(10, 'forum', types.ChatPhotoEmpty(), None, megagroup=True, forum=True, access_hash=1)
+		root = Record(reply_to_msg_id=100, reply_to_top_id=100, forum_topic=True)
+		other = Record(reply_to_msg_id=200, reply_to_top_id=200, forum_topic=True)
+		for mid in (101, 102, 103):
+			self.client.data[mid].reply_to = root
+		self.client.data[104].reply_to = other
+		self.client.data[105].reply_to = root
+		return chat
+
+	async def test_topic_reference_is_not_a_reply(self):
+		from handlers.user.delete import commands as delete_commands
+		header = Record(reply_to_msg_id=100, reply_to_top_id=100, forum_topic=True)
+		event = Record(message=Record(id=105, reply_to=header, reply_to_msg_id=100))
+		self.assertIsNone(delete_commands.reply_target(event))
+		self.assertEqual(delete_commands.classify('delete', ('delete', 'delstart', 'delend', 'delme', 'delexclude'), delete_commands.reply_target(event)), 'delete_all')
+		person = Record(reply_to_msg_id=77, reply_to_top_id=100, forum_topic=True)
+		reply = Record(message=Record(id=105, reply_to=person, reply_to_msg_id=77))
+		self.assertEqual(delete_commands.reply_target(reply), 77)
+
+	async def test_topic_scope_bounds_delete(self):
+		chat = self.forum()
+		self.event.message = self.client.data[105]
+		with patch.object(tasks, 'get_chat_info', AsyncMock(return_value=(chat, 'forum'))), patch.object(tasks, 'has_delete_permission', AsyncMock(return_value=True)), patch.object(engine, 'has_delete_permission', AsyncMock(return_value=True)):
+			await tasks.run_delete(self.event, 1, None, 105)
+		self.assertEqual(sorted(self.client.targets()), [101, 102, 103])
+
+	async def test_unknown_topic_stops(self):
+		chat = self.forum()
+		self.event.message = Record(id=105, reply_to=None, reply_to_msg_id=None)
+		with patch.object(tasks, 'get_chat_info', AsyncMock(return_value=(chat, 'forum'))), patch.object(tasks, 'has_delete_permission', AsyncMock(return_value=True)), patch.object(engine, 'has_delete_permission', AsyncMock(return_value=True)):
+			await tasks.run_delete(self.event, 1, None, 105)
+		self.assertEqual(self.client.sent, [])
+		self.assertEqual(self.notice.await_args.args[1], 'تعذّر تحديد موضوع المحادثة، فأُوقف الحذف دون تغيير شيء.')
+
+	async def test_own_uses_server_filter(self):
+		chat = types.Channel(10, 'group', types.ChatPhotoEmpty(), None, megagroup=True, access_hash=1)
+		self.event.message = self.client.data[105]
+		with patch.object(tasks, 'get_chat_info', AsyncMock(return_value=(chat, 'group'))), patch.object(tasks, 'has_delete_permission', AsyncMock(return_value=True)), patch.object(engine, 'has_delete_permission', AsyncMock(return_value=True)):
+			await tasks.run_delete(self.event, 1, None, 105, own=True)
+		self.assertEqual(self.client.options.get('from_user'), 'me')
+
 	async def test_album_retry(self):
 		read = self.client.get_messages
 		self.client.get_messages = AsyncMock(side_effect=[TimeoutError, await read(10,106), OSError, list(self.client.data.values())])

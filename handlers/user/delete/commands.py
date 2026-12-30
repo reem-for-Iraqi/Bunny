@@ -19,6 +19,16 @@ def remember(key, edge):
 	loop = asyncio.get_running_loop()
 	range_starts[key] = edge, loop.call_later(900, range_starts.pop, key, None)
 
+def reply_target(event):
+	"""مرجع الردّ على شخص؛ مرجع الموضوع لا يُعدّ ردّاً (البندان 106 و109)."""
+	header = getattr(event.message, 'reply_to', None)
+	if header is None:
+		return getattr(event.message, 'reply_to_msg_id', None)
+	top = getattr(header, 'reply_to_top_id', None)
+	if top and top == getattr(header, 'reply_to_msg_id', None):
+		return None
+	return getattr(event.message, 'reply_to_msg_id', None)
+
 def external_reply(event):
 	header = getattr(event.message, 'reply_to', None)
 	peer = getattr(header, 'reply_to_peer_id', None)
@@ -55,7 +65,7 @@ async def process_delete_command(event, db_user_id, cmds_dict, is_outgoing):
 	exclude_kw = (cmds_dict.get('delete_exclude_keyword') or 'delexclude').strip().lower()
 
 	commands = (delete_kw, range_start_kw, range_end_kw, delete_me_kw, exclude_kw)
-	feature = classify(clean_text, commands, event.message.reply_to_msg_id)
+	feature = classify(clean_text, commands, reply_target(event))
 	if not feature:
 		return False
 	if not await permissions.require(db_user_id, feature):
@@ -80,21 +90,21 @@ def classify(clean_text, commands, reply_id):
 
 async def run_delete(event, db_user_id, clean_text, commands, feature):
 	delete_kw, range_start_kw, range_end_kw, delete_me_kw, exclude_kw = commands
-	if exclude_kw and clean_text == exclude_kw and event.message.reply_to_msg_id:
+	if exclude_kw and clean_text == exclude_kw and reply_target(event):
 		async def exclude():
 			await _delete_cmd_msg(event)
-			await handle_toggle_exclude(event, db_user_id, event.message.reply_to_msg_id)
+			await handle_toggle_exclude(event, db_user_id, reply_target(event))
 		await client_events.dispatch(db_user_id, 'exclude', exclude)
 		return True
 
 	if range_start_kw and clean_text == range_start_kw:
-		edge_id = event.message.reply_to_msg_id or event.message.id
+		edge_id = reply_target(event) or event.message.id
 		remember((db_user_id, event.chat_id), edge_id)
 		await _delete_cmd_msg(event)
 		return True
 
 	if range_end_kw and clean_text == range_end_kw:
-		edge_id = event.message.reply_to_msg_id or event.message.id
+		edge_id = reply_target(event) or event.message.id
 		key = (db_user_id, event.chat_id)
 		entry = range_starts.get(key)
 		if not entry or entry[1].when() <= asyncio.get_running_loop().time():
@@ -116,8 +126,8 @@ async def run_delete(event, db_user_id, clean_text, commands, feature):
 		)
 		return True
 
-	if delete_kw and clean_text == delete_kw and event.message.reply_to_msg_id:
-		reply_id = event.message.reply_to_msg_id
+	if delete_kw and clean_text == delete_kw and reply_target(event):
+		reply_id = reply_target(event)
 		msg_id = event.message.id
 		await _start_delete_task(
 			db_user_id,

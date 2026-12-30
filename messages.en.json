@@ -252,7 +252,8 @@
 		"summary": "{title} in “{chat}”.",
 		"confirmed": "Confirmed deletions: {count}.",
 		"unknown": "No confirmation for {count} messages. They may already be gone.",
-		"saved_messages": "Saved Messages"
+		"saved_messages": "Saved Messages",
+		"topic": "Could not determine the conversation topic, so the delete stopped without changes."
 	},
 	"tasks": {
 		"none": "No matching task.",
