@@ -60,7 +60,8 @@ def report(uid):
 	peak_sample = max((s for s in samples if s[2] is not None), key=lambda s: s[2], default=None)
 	peak = peak_sample[2] if peak_sample else missing
 	uptime = int((time.monotonic()-started)/60)
-	peak_age = str(max(0, uptime - peak_sample[0])) if peak_sample else missing
+	# R14: عمر القياس فرق ثوانٍ بين الآن ولحظة القياس ثم يُحوَّل إلى دقائق، لا طرح ثوانٍ من دقائق.
+	peak_age = str(max(0, elapsed - peak_sample[0]) // 60) if peak_sample else missing
 	try:
 		entries = backups.state().get('entries', [])
 		age = int((time.time()-entries[-1]['stamp'])/60) if entries else '-'

@@ -163,6 +163,18 @@ class Diagnostics(Case):
 					self.assertEqual(screen.await_args.args[2], i18n.text(1, 'advanced.report', uptime=2, cpu=0.3,
 						memory=64.5, peak=64.5, users=0, tasks=0, total=13, disk=0.5, age=10, status='OK', disconnect='-', peak_age='0'))
 
+	async def test_peak_age_is_a_minute_difference(self):
+		# R14: قياس في الثانية 120 يُعرض عند الثانية 720 بعمر عشر دقائق.
+		self.enterContext(patch.object(sessions, 'clients', {}))
+		self.enterContext(patch.multiple(health, started=0, samples=[], previous=health.previous, disk=0.5,
+			integrity=True, measure=lambda: (720, 0.3, 64.5, 0, 0, 13)))
+		health.samples.append((120, 0.1, 70.0, 0, 0, 10))
+		with patch.object(backups, 'state', return_value={'entries': [{'stamp': 700}]}), \
+				patch.object(health, 'time', Record(time=lambda: 700, monotonic=lambda: 720)):
+			text = health.report(1)
+		self.assertEqual(text, i18n.text(1, 'advanced.report', uptime=12, cpu=0.3, memory=64.5, peak=70.0,
+			users=0, tasks=0, total=13, disk=0.5, age=0, status='OK', disconnect='-', peak_age='10'))
+
 	async def test_f154_alerts_count_affected(self):
 		from managers import alerts
 		# البند 154: تجميع 900 ثانية وعدّاد المتأثرين في الرسالة نفسها.
