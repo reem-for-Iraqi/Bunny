@@ -114,12 +114,17 @@ class Permissions(Case):
 			await members.members_dashboard(e, self.bot)
 			row = show.await_args.args[3][0][0]
 			self.assertIsNotNone(row.style)
-			self.assertIn('bg_danger', str(row.style.to_dict()))
+			self.assertTrue(row.style.to_dict()['bg_danger'])
+			# قرار 24: النص لا يتغيّر بالتصفير، ويبقى اسم العضو كما هو.
+			self.assertEqual(row.text, '1 - member')
 		show.reset_mock()
 		press = Record(sender_id=config.OWNER_ID, data=b'member_show_2', answer=AsyncMock())
 		row = dict(username='member', is_paused=0, is_approved=1)
 		with patch.object(members.models, 'get_user', AsyncMock(return_value=row)), patch.object(members.models, 'get_all_users', AsyncMock(return_value=users)), patch.object(members, 'send_or_edit', AsyncMock()) as show:
 			await members.member_manage(press, self.bot)
+			after = show.await_args.args[3][0][0]
+			self.assertEqual(after.text, '1 - member')
+			self.assertIsNone(after.style.to_dict()['bg_danger'])
 		self.assertFalse(policy.member_restricted)
 		self.assertNotIn((2, 'mute'), policy.store_read())
 
