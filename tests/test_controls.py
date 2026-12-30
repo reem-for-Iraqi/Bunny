@@ -229,6 +229,40 @@ class Controls(Case):
 		buttons = bot.send_message.await_args.kwargs['buttons']
 		self.assertEqual(len(buttons[0]), 2)
 
+	async def test_monitor_alert_survives_an_unreadable_chat(self):
+		# R15: تعذّر قراءة المحادثة أو المرسل لا يُسقط الإشعار؛ يُسقط زر القراءة بلا طلب إضافي.
+		from handlers.user import monitor
+		client = AsyncMock()
+		event = Record(chat_id=-1001, sender_id=5, client=client,
+			message=Record(id=7), get_sender=AsyncMock(side_effect=ValueError("no sender")),
+			get_chat=AsyncMock(side_effect=ValueError("no chat")))
+		bot = AsyncMock()
+		with patch.object(session_manager, "bot_client", bot), patch.object(monitor, "excerpt", lambda uid, ev: "نص"):
+			await monitor.deliver_notification(2, event)
+		bot.send_message.assert_awaited_once()
+		buttons = bot.send_message.await_args.kwargs["buttons"]
+		self.assertEqual(len(buttons[0]), 1)
+		self.assertFalse(hasattr(buttons[0][0], "url"))
+		self.assertEqual(client.get_messages.await_count, 0)
+		text = bot.send_message.await_args.args[1]
+		self.assertIn("-1001", text)
+		self.assertIn("5", text)
+
+	async def test_monitor_alert_drops_read_button_for_an_empty_original(self):
+		# R15: الأصل الفارغ أو غير القابل للتحقق لا يُعرض له زر قراءة، والإشعار يبقى.
+		from handlers.user import monitor
+		client = AsyncMock()
+		client.get_messages.return_value = Record()
+		event = Record(chat_id=-1001, sender_id=5, client=client,
+			message=Record(id=7), get_sender=AsyncMock(return_value=Record(first_name="سالم")),
+			get_chat=AsyncMock(return_value=Record(username="demo")))
+		bot = AsyncMock()
+		with patch.object(session_manager, "bot_client", bot), patch.object(monitor, "excerpt", lambda uid, ev: "نص"):
+			await monitor.deliver_notification(2, event)
+		buttons = bot.send_message.await_args.kwargs["buttons"]
+		self.assertEqual(len(buttons[0]), 1)
+		self.assertEqual(client.get_messages.await_count, 1)
+
 	async def test_removal_cancels_only_that_account(self):
 		# البند 57: العمل المعلّق مربوط بالحساب والمستهدف، ويُلغى عند الإزالة دون أن يمس حساباً آخر.
 		first = asyncio.create_task(asyncio.sleep(30))

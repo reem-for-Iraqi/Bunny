@@ -162,20 +162,32 @@ def message_link(chat, chat_id, message_id):
 async def original_exists(event):
 	# البند 60: التحقق من بقاء الرسالة الأصلية قبل عرض زر القراءة.
 	try:
-		return await event.client.get_messages(event.chat_id, ids=event.message.id) is not None
+		found = await event.client.get_messages(event.chat_id, ids=event.message.id)
 	except Exception as exc:
 		logging.warning("Monitor original check failed: %s", type(exc).__name__)
 		return False
+	# R15: الرسالة الفارغة أو بلا معرّف غير قابلة للتحقق، فلا زر قراءة لها.
+	return found is not None and getattr(found, "id", None) is not None
 
 
 async def deliver_notification(db_user_id, event):
 	# البند 88: الإشعار في مهمة مستقلة قابلة للإلغاء، فلا يُلغي سحبُ صلاحية المراقبة حذفَ الرسالة المكتومة.
 	from managers import process_manager, session_manager
 	try:
-		sender = await event.get_sender()
-		user_name = getattr(sender, "first_name", "") or getattr(sender, "title", str(event.sender_id))
-		chat = await event.get_chat()
-		chat_name = getattr(chat, "title", str(event.chat_id)) if chat else str(event.chat_id)
+		try:
+			sender = await event.get_sender()
+		except Exception as exc:
+			# R15: تعذّر قراءة المرسل يُستبدل بمعرّفه، فلا يسقط الإشعار.
+			logging.warning("Monitor sender lookup failed: %s", type(exc).__name__)
+			sender = None
+		user_name = getattr(sender, "first_name", "") or getattr(sender, "title", "") or str(event.sender_id)
+		try:
+			chat = await event.get_chat()
+		except Exception as exc:
+			# R15: تعذّر قراءة المحادثة يُسقط الرابط وحده، ويبقى الإشعار قائماً.
+			logging.warning("Monitor chat lookup failed: %s", type(exc).__name__)
+			chat = None
+		chat_name = getattr(chat, "title", None) or str(event.chat_id)
 		message_text = excerpt(db_user_id, event)
 		notification_text = i18n.text(db_user_id, "monitor.notification", user_name=user_name, chat_name=chat_name, message=message_text)
 		# البند 54: زر القراءة فقط لرابط رسالة صالح.
