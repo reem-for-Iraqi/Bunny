@@ -87,9 +87,13 @@ def spawn_worker(user_id):
 	task.add_done_callback(lambda done: cleanup(user_id, done))
 
 def cleanup(user_id, task):
-	if workers.get(user_id) is task:
+	current = workers.get(user_id) is task
+	if current:
 		workers.pop(user_id)
 		offline.pop(user_id, None)
+	# R14: تنظيف عامل قديم لا يتجاوز حالة بديله، فلا يُسجَّل سببه مكان العامل الحالي.
+	if not current:
+		return
 	# البند 135: العامل الذي لا يُعاد تشغيله يبقى مسجّلاً بسببه وتراه الصحة، ولا يختفي بصمت.
 	if not task.cancelled() and task.exception():
 		reason = type(task.exception()).__name__

@@ -43,6 +43,20 @@ class Lifecycle(Case):
 		await asyncio.wait_for(inside.wait(), 1)
 		return task, release
 
+	async def test_old_worker_cleanup_keeps_replacement_state(self):
+		# R14: تنظيف عامل قديم لا يمحو حالة العامل البديل ولا يسجّل سببه.
+		from managers import session_manager as sessions
+		self.enterContext(patch.multiple(sessions, workers={}, stopped={}, offline={}))
+		replacement = asyncio.get_running_loop().create_task(asyncio.sleep(5))
+		self.addCleanup(replacement.cancel)
+		sessions.workers[2] = replacement
+		old = asyncio.get_running_loop().create_task(asyncio.sleep(0))
+		await old
+		with patch.object(old, 'exception', return_value=RuntimeError('stale')):
+			sessions.cleanup(2, old)
+		self.assertIs(sessions.workers[2], replacement)
+		self.assertNotIn(2, sessions.stopped)
+
 	async def test_switch(self):
 		old, _ = await self.hold(2)
 		other, gate = await self.hold(3)
