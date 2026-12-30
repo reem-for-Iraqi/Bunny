@@ -1,3 +1,4 @@
+import json
 import sqlite3
 from contextlib import closing, chdir
 from pathlib import Path
@@ -69,6 +70,20 @@ class Storage(Case):
 		await db.init_db()
 		self.assertIsNone((await db.fetchone("SELECT active_list_id FROM settings WHERE user_id = 94"))[0])
 		self.assertEqual((await db.fetchone("SELECT active_list_id FROM settings WHERE user_id = 95"))[0], kept)
+
+	async def test_upgrade_report_written_once(self):
+		await db.execute("INSERT INTO sessions VALUES (2, 'demo', 0)")
+		await db.execute("ALTER TABLE commands DROP COLUMN delete_end_keyword")
+		await db.init_db()
+		path = Path(config.DB_PATH).parent / '.upgrade-report.json'
+		self.assertTrue(path.is_file())
+		value = json.loads(path.read_text())
+		self.assertEqual(value['before']['sessions'], 1)
+		self.assertEqual(value['after']['sessions'], 1)
+		self.assertIn('media', value['after'])
+		path.unlink()
+		await db.init_db()
+		self.assertFalse(path.exists())
 
 	async def test_key(self):
 		await models.save_session(2, 'demo')

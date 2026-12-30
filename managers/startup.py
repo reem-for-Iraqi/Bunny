@@ -93,6 +93,33 @@ class Incident:
 		except OSError:
 			self.save()
 
+def upgrade_report_text(value):
+	def side(name, key):
+		return value.get(name, {}).get(key) if isinstance(value.get(name), dict) else None
+	lines = [i18n.text(config.OWNER_ID, 'owner.upgrade_report')]
+	for key, label in (('sessions', 'owner.upgrade_sessions'), ('lists', 'owner.upgrade_lists'),
+		('items', 'owner.upgrade_items'), ('media', 'owner.upgrade_media')):
+		lines.append(f'{i18n.text(config.OWNER_ID, label)}: {side("before", key)} → {side("after", key)}')
+	failed = side('after', 'failed')
+	decrypted = side('after', 'decrypted')
+	lines.append(f'{i18n.text(config.OWNER_ID, "owner.upgrade_decrypt")}: {decrypted} · {failed}')
+	if any(side(name, key) is None for name in ('before', 'after') for key in ('sessions', 'lists', 'items', 'media')) or failed:
+		lines.append(i18n.text(config.OWNER_ID, 'owner.upgrade_partial'))
+	return '\n'.join(lines)
+
+async def upgrade_report():
+	# البند 11: ملخص واحد فقط بعد أول ترقية، ثم يُحذف فلا يتكرر عند الإقلاع التالي.
+	path = Path(config.DB_PATH).resolve().parent / '.upgrade-report.json'
+	if not path.is_file():
+		return
+	try:
+		value = json.loads(path.read_text(encoding='utf-8'))
+	except (OSError, ValueError):
+		path.unlink(missing_ok=True)
+		return
+	await notify('Bunny · ' + upgrade_report_text(value))
+	path.unlink(missing_ok=True)
+
 async def initialize(setup):
 	incident = Incident()
 	delay = 5
@@ -100,6 +127,7 @@ async def initialize(setup):
 		try:
 			setup()
 			await db.init_db()
+			await upgrade_report()
 			return incident
 		except Exception as exc:
 			await incident.failed(exc)

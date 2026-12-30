@@ -148,7 +148,14 @@
 		"transfer_fault": "Ownership protection could not confirm an outcome. Check the service.",
 		"backup_fault": "Backups have failed repeatedly. Check Manage data.",
 		"outage": "Multiple accounts have been offline for at least five minutes.",
-		"integrity_fault": "Database integrity check failed. Review service immediately."
+		"integrity_fault": "Database integrity check failed. Review service immediately.",
+		"upgrade_report": "First upgrade report",
+		"upgrade_sessions": "Sessions",
+		"upgrade_lists": "Lists",
+		"upgrade_items": "Items",
+		"upgrade_media": "Media files",
+		"upgrade_decrypt": "Decryption (ok · failed)",
+		"upgrade_partial": "Warning: partial copy — a file or a count is missing. Review the database and media before relying on it."
 	},
 	"mute": {
 		"title": "Manage muted users",

@@ -1,6 +1,8 @@
 import hashlib
+import json
 import logging
 import sqlite3
+from pathlib import Path
 from contextlib import closing
 import config
 from database import vault, snapshots
@@ -86,6 +88,49 @@ def ensure_mutes(conn):
 	conn.execute('CREATE UNIQUE INDEX IF NOT EXISTS unique_mute ON muted_users(db_user_id,chat_id,target_user_id)')
 	conn.execute('CREATE UNIQUE INDEX IF NOT EXISTS unique_monitor ON monitored_users(db_user_id,target_id)')
 
+def counts(conn):
+	# البند 11: أعداد للمقارنة المحلية فقط، بلا أسرار.
+	def total(table):
+		try:
+			return conn.execute(f'SELECT COUNT(*) FROM {table}').fetchone()[0]
+		except sqlite3.Error:
+			return None
+	items = 0
+	try:
+		for (content,) in conn.execute('SELECT content FROM lists'):
+			try:
+				items += len(json.loads(content or '[]'))
+			except (TypeError, ValueError):
+				pass
+	except sqlite3.Error:
+		items = None
+	media = 0
+	folder = Path(config.DB_PATH).resolve().parent.parent / 'data' / 'media'
+	if folder.is_dir():
+		media = sum(1 for path in folder.rglob('*') if path.is_file())
+	else:
+		media = None
+	decrypted = failed = 0
+	try:
+		for uid, value in conn.execute('SELECT user_id, session_string FROM sessions'):
+			try:
+				vault.decrypt(uid, value)
+				decrypted += 1
+			except Exception:
+				failed += 1
+	except sqlite3.Error:
+		decrypted = failed = None
+	return {'sessions': total('sessions'), 'lists': total('lists'), 'items': items,
+		'media': media, 'decrypted': decrypted, 'failed': failed}
+
+def report(before, after):
+	path = Path(config.DB_PATH).resolve().parent / '.upgrade-report.json'
+	value = {'before': before, 'after': after}
+	try:
+		path.write_text(json.dumps(value), encoding='utf-8')
+	except OSError:
+		logging.error('تعذّر حفظ تقرير الترقية')
+
 def clear_active_lists(conn):
 	# البند 9: إفراغ حقل القائمة النشطة وحده عند ثبوت غياب القائمة، وتسجيل العدد محلياً.
 	cleared = conn.execute('''UPDATE settings SET active_list_id = NULL
@@ -100,7 +145,10 @@ def migrate_tables(conn):
 	if existing and (update or not indexed):
 		backup(conn)
 	if update:
+		before = counts(conn) if existing else None
 		upgrade(conn)
+		if existing:
+			report(before, counts(conn))
 	else:
 		check(conn)
 	if update or not indexed:

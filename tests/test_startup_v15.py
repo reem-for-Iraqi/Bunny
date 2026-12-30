@@ -25,6 +25,19 @@ class Startup(Case):
 		await startup.Incident().recovered()
 		self.assertEqual(self.notice.await_count, 2)
 
+	async def test_upgrade_report_sent_once(self):
+		import config, json
+		from pathlib import Path
+		path = Path(config.DB_PATH).parent / '.upgrade-report.json'
+		path.write_text(json.dumps({'before': {'sessions': 1, 'lists': 2, 'items': 3, 'media': 4, 'decrypted': 1, 'failed': 0},
+			'after': {'sessions': 1, 'lists': 2, 'items': 3, 'media': 4, 'decrypted': 1, 'failed': 0}}))
+		await startup.initialize(Mock())
+		self.notice.assert_awaited_once()
+		self.assertIn('1 → 1', self.notice.await_args.args[0])
+		self.assertFalse(path.exists())
+		await startup.initialize(Mock())
+		self.notice.assert_awaited_once()
+
 	async def test_backoff(self):
 		busy = sqlite3.OperationalError()
 		busy.sqlite_errorcode = sqlite3.SQLITE_BUSY
