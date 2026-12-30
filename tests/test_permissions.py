@@ -233,6 +233,20 @@ class Permissions(Case):
 			await client_events.prepare_send(event, 2, 'mention_keyword', {'mention_keyword': 'x'}, 'x', 'x')
 		mention.assert_not_called()
 
+	async def test_lifting_individual_online_denial_resumes_only_eligible(self):
+		# R04: رفع المنع الفردي عن online يعيد التشغيل للعضو المؤهل وحده.
+		from managers import keep_online
+		self.enterContext(patch.object(policy, 'member_restricted', {(2, 'online'), (3, 'online')}))
+		self.enterContext(patch.object(policy, 'store_write', lambda *a: None))
+		self.enterContext(patch.object(session_manager, 'clients', {2: object(), 3: object()}))
+		self.enterContext(patch.object(pm, 'blocked', set()))
+		rows = {2: (1,), 3: None}
+		with patch.object(policy.db, 'fetchone', AsyncMock(side_effect=lambda q, p: rows.get(p[0]))), patch.object(keep_online, 'start') as start:
+			await policy.set_member(2, 'online', False)
+			await policy.set_member(3, 'online', False)
+		start.assert_called_once_with(2)
+		self.assertNotIn((2, 'online'), policy.member_restricted)
+
 	async def test_central_panel_colored(self):
 		from managers import permissions as policy
 		policy.restricted.add('send')

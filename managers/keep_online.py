@@ -53,11 +53,20 @@ def cancel_members():
 
 async def resume_members():
 	from database import db
-	from managers import session_manager, process_manager
 	rows = await db.fetchall('SELECT user_id FROM settings JOIN users USING(user_id) WHERE keep_online=1 AND is_active=1 AND is_approved=1 AND is_paused=0')
 	for uid, in rows:
-		if uid != config.OWNER_ID and uid in session_manager.clients and uid not in process_manager.blocked:
-			start(uid)
+		await resume_member(uid)
+
+
+async def resume_member(uid: int):
+	# R04: رفع المنع الفردي يعيد التشغيل لعضو واحد، وبشروط الأهلية نفسها.
+	from database import db
+	from managers import session_manager, process_manager, permissions
+	if uid == config.OWNER_ID or uid not in session_manager.clients or uid in process_manager.blocked:
+		return
+	row = await db.fetchone('SELECT 1 FROM settings JOIN users USING(user_id) WHERE user_id=? AND keep_online=1 AND is_active=1 AND is_approved=1 AND is_paused=0', (uid,))
+	if row and permissions.allowed(uid, 'online'):
+		start(uid)
 
 
 def start(user_id: int):

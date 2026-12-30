@@ -136,6 +136,10 @@ async def _apply_member(uid, feature, restricted_state):
 	# R03: الكتابة صارت قبل نشر الحالة في الذاكرة؛ هنا يبقى فرض القيد فقط.
 	# R04: نفس مسار الفرض بعد كل تغيير مُلتزم، مقصوراً على هذا العضو وحده.
 	if not restricted_state:
+		# R04: رفع المنع الفردي يعيد فقط العمليات الخلفية الاختيارية المؤهلة لهذا العضو.
+		if feature == 'online':
+			from managers import keep_online
+			await keep_online.resume_member(uid)
 		return
 	from managers import keep_online, process_manager
 	process_manager.cancel_feature(feature, only=uid)
