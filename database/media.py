@@ -10,9 +10,20 @@ def resolve(value):
 	return path
 
 def paths(content):
+	# R11: مرور واحد على العناصر البسيطة وأجزاء الألبوم المتداخلة، مع رفض الأجزاء المشوّهة بأمان.
 	for item in json.loads(content):
-		if isinstance(item, dict) and item.get('file_path'):
-			yield resolve(item['file_path'])
+		yield from item_paths(item)
+
+
+def item_paths(item):
+	if not isinstance(item, dict):
+		return
+	if item.get('file_path'):
+		yield resolve(item['file_path'])
+	parts = item.get('parts')
+	if isinstance(parts, (list, tuple)):
+		for part in parts:
+			yield from item_paths(part)
 
 def drop_lists(conn, user_id, list_id=None):
 	sql = "SELECT * FROM lists WHERE user_id = ?"
