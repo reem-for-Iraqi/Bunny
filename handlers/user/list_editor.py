@@ -6,7 +6,7 @@ from database import db, models
 import asyncio
 import unicodedata
 import config
-from handlers.user.sending_task import MAX_ITEM_CHARS, count_chars
+from handlers.user.sending_task import MAX_ITEM_CHARS, ENTITY_TYPES, count_chars, utf16_len
 import uuid
 import re
 from handlers.user import draft_downloads
@@ -44,6 +44,45 @@ def list_name(text):
 	if 1 <= len(name) <= 50 and any(unicodedata.category(c)[0] in 'LNPS' for c in name):
 		return name
 	return None
+
+def entity_dict(entity, offset, length):
+	# البند 164: نحفظ نوع الكيان وإزاحته داخل نص العنصر بوحدات UTF-16، كما يفهمها تيليجرام.
+	name = type(entity).__name__.removeprefix('MessageEntity').lower()
+	if name not in ENTITY_TYPES or offset < 0 or length <= 0:
+		return None
+	entry = dict(type=name, offset=offset, length=length)
+	url = getattr(entity, 'url', None)
+	if url:
+		entry['url'] = url
+	return entry
+
+
+def lines_with_entities(message):
+	text = getattr(message, 'message', None)
+	if text is None:
+		return None
+	entities = list(getattr(message, 'entities', None) or [])
+	result, offset = [], 0
+	for raw_line in text.split(chr(10)):
+		line = raw_line.rstrip(chr(13))
+		width = utf16_len(line)
+		content = line.strip()
+		if content:
+			lead = utf16_len(line[:len(line) - len(line.lstrip())])
+			kept = []
+			for entity in entities:
+				if entity.offset < offset or entity.offset + entity.length > offset + width:
+					continue
+				entry = entity_dict(entity, entity.offset - offset - lead, entity.length)
+				if entry:
+					kept.append(entry)
+			item = dict(type='text', content=content)
+			if kept:
+				item['entities'] = kept
+			result.append(item)
+		offset += width + 1
+	return result
+
 
 def lines(text):
 	return [{"type": "text", "content": line.strip()} for line in text.splitlines() if line.strip()]
@@ -139,7 +178,9 @@ async def add_content(event, client, data, text):
 		added, key = 1, 'media_added'
 	else:
 		task = None
-		candidates = lines(text)
+		candidates = lines_with_entities(event.message)
+		if candidates is None:
+			candidates = lines(text)
 		# البند 105: لا يُقبل عنصر أطول من 2500 حرف عند الإنشاء، ويُخبر المالك بالعدد المتجاهَل.
 		items = [item for item in candidates if count_chars(item['content']) <= MAX_ITEM_CHARS]
 		dropped = len(candidates) - len(items)

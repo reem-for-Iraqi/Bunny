@@ -270,7 +270,31 @@ class InFlight(screens.ScreenCase):
 		await jobs.active_processes[2][7]
 		self.assertEqual(self.event.client.send_message.await_args.args[1], 'ok')
 
-	async def test_creation_rejects_long_item(self):
+	async def test_entities_survive_mention_and_prefix(self):
+		from telethon import types as tg_types
+		from handlers.user import list_editor
+		# البند 164: الإزاحة تُبنى بعد المنشن والبادئة، والكيان خارج النص يُسقط الإرسال إلى نص صرف.
+		item = dict(type='text', content='مرحبا بك', entities=[dict(type='bold', offset=0, length=5)])
+		built = sending_task.build_entities(item, 'سام ', '• ', 'مرحبا بك', '', mention_id=9)
+		self.assertIsInstance(built[0], tg_types.MessageEntityMentionName)
+		self.assertIsInstance(built[1], tg_types.MessageEntityBold)
+		self.assertEqual(built[1].offset, 6)
+		self.assertIsNone(sending_task.build_entities(dict(item, entities=[dict(type='bold', offset=0, length=50)]), '', '', 'مرحبا بك', ''))
+		message = Row(message='سطر أول' + chr(10) + 'مرحبا بك', entities=[tg_types.MessageEntityBold(8, 5)])
+		rows = list_editor.lines_with_entities(message)
+		self.assertEqual([row['content'] for row in rows], ['سطر أول', 'مرحبا بك'])
+		self.assertEqual(rows[1]['entities'][0], dict(type='bold', offset=0, length=5))
+		self.assertNotIn('entities', rows[0])
+
+	async def test_send_uses_formatting_entities(self):
+		item = dict(type='text', content='مرحبا', entities=[dict(type='italic', offset=0, length=5)])
+		await sending_task.send_item(self.event.client, 7, item, '• ')
+		entities = self.event.client.send_message.await_args.kwargs['formatting_entities']
+		self.assertEqual(entities[0].offset, 2)
+		self.event.client.send_message.reset_mock()
+		await sending_task.send_item(self.event.client, 7, 'عادي')
+		self.assertNotIn('formatting_entities', self.event.client.send_message.await_args.kwargs)
+
 		from handlers.user import list_editor
 		data = dict(items=[], state='list_ask_content')
 		long_line = 'ب' * (list_editor.MAX_ITEM_CHARS + 1)

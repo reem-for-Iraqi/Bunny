@@ -12,6 +12,39 @@ from handlers.user import reply_target
 
 MAX_ITEM_CHARS = 2500
 
+ENTITY_TYPES = {
+	'bold': types.MessageEntityBold, 'italic': types.MessageEntityItalic,
+	'underline': types.MessageEntityUnderline, 'strike': types.MessageEntityStrike,
+	'code': types.MessageEntityCode, 'pre': types.MessageEntityPre,
+	'texturl': types.MessageEntityTextUrl,
+}
+
+
+def utf16_len(text):
+	return len(str(text).encode('utf-16-le')) // 2
+
+
+def build_entities(item, mention_text, prefix, content, suffix, mention_id=None):
+	# البند 164: إعادة بناء إزاحات الكيانات بعد المنشن والبادئة، وإسقاط أي كيان خارج نص العنصر.
+	stored = item.get('entities') if isinstance(item, dict) else None
+	if not stored:
+		return None
+	head = utf16_len(mention_text) + utf16_len(prefix)
+	end = head + utf16_len(content)
+	built = []
+	for entry in stored:
+		cls = ENTITY_TYPES.get(entry.get('type'))
+		if cls is None:
+			continue
+		offset, length = head + entry['offset'], entry['length']
+		if offset < head or length <= 0 or offset + length > end:
+			return None
+		extra = {'url': entry['url']} if entry.get('url') else {}
+		built.append(cls(offset=offset, length=length, **extra))
+	if mention_id:
+		built.insert(0, types.MessageEntityMentionName(0, utf16_len(mention_text) - 1, mention_id))
+	return built or None
+
 
 def count_chars(text):
 	# البند 105: العدّ لا يشمل علامات الترقيم ولا التشكيل ولا المسافات.
@@ -57,6 +90,9 @@ async def send_item(client, chat_id, item, prefix="", suffix="", reply_to=None, 
 	final_msg = f"{mention_text}{prefix}{content}{suffix}"
 
 	if parsed['type'] not in ('media', 'voice', 'sticker'):
+		entities = build_entities(parsed, mention_text, prefix, content, suffix, mention_id)
+		if entities:
+			return await client.send_message(chat_id, final_msg, reply_to=reply_to, formatting_entities=entities)
 		return await client.send_message(chat_id, final_msg, reply_to=reply_to, parse_mode=parse_mode)
 	options = dict(reply_to=reply_to)
 	if parsed['type'] != 'sticker':
