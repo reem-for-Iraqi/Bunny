@@ -43,7 +43,7 @@ async def panel(event, bot):
 	guide = Button.inline(i18n.text(config.OWNER_ID, 'guide.manage'), b'guide:manage')
 	rows = [button('permissions'), [guide], button('data'), button('health'), button('stop', bg_danger=True)]
 	rows.append([Button.inline(label('back'),b'main_menu')])
-	await show(event,bot,f"**{label('title')}**",rows,None)
+	await show(event,bot,label('title'),rows,None)
 
 async def data(event, bot):
 	info = backups.state()
@@ -207,7 +207,7 @@ async def policy_panel(event, bot, action):
 		# البند 24: توحيد التلوين — أحمر للممنوع وأخضر للمسموح.
 		style = dict(bg_danger=True) if feature in permissions.restricted else dict(bg_success=True)
 		rows.append([ui.styled_button(f'{name} · {state}', ('advanced_restrict_' + feature).encode(), **style)])
-	return await show(event, bot, f"**{label('permissions')}**", rows)
+	return await show(event, bot, label('permissions'), rows)
 
 async def stop_panel(event, bot, action):
 	if action == 'stop':

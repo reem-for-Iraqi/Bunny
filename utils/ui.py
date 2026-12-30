@@ -55,12 +55,23 @@ async def send_or_edit(event: typing.Union[events.NewMessage.Event, events.Callb
 	kwargs.setdefault("silent", True)
 	msg = await client.send_message(user_id, text, buttons=buttons, **kwargs)
 	if user_id in last_messages:
-		try:
-			await client.delete_messages(user_id, last_messages[user_id])
-		except Exception:
-			pass
+		# البند 153: لا شاشتان؛ الحذف بجلسة العضو نفسها ثم بالبوت عند التعذر.
+		await remove_stale(client, user_id, last_messages[user_id])
 	last_messages[user_id] = msg.id
 	return msg
+
+async def remove_stale(client, user_id, message_id):
+	from managers import session_manager
+	for candidate in (client, session_manager.bot_client):
+		if not candidate:
+			continue
+		try:
+			await candidate.delete_messages(user_id, message_id)
+			return True
+		except Exception:
+			continue
+	return False
+
 
 def get_back_button(text: str, data: bytes):
 	from telethon import Button

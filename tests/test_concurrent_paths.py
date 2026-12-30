@@ -409,7 +409,9 @@ class InFlight(screens.ScreenCase):
 		self.bot.delete_messages.side_effect = OSError
 		await ui.send_or_edit(Row(chat_id=2), self.bot, 'replacement')
 		self.assertEqual(ui.last_messages[2], 123)
-		self.bot.delete_messages.assert_awaited_once_with(2, 80)
+		# البند 153: محاولة الحذف بجلسة العضو ثم بالبوت عند التعذر.
+		self.assertEqual(self.bot.delete_messages.await_count, 2)
+		self.bot.delete_messages.assert_awaited_with(2, 80)
 
 	async def test_keep_online_survives_one_ping_failure(self):
 		client = AsyncMock(side_effect=[OSError(), None])

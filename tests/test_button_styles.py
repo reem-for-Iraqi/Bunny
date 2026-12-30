@@ -4,6 +4,16 @@ from utils.ui import styled_button
 
 
 class ButtonStyles(unittest.TestCase):
+	def test_screens_are_literal_text(self):
+		# البند 56: لا نجوم حرفية في نصوص الشاشات، وبلا parse_mode.
+		import inspect
+		from handlers.user import settings
+		from handlers.owner import members, advanced
+		for module in (settings, members, advanced):
+			source = inspect.getsource(module)
+			self.assertNotIn(chr(34).join(["f", "**"]), source)
+			self.assertNotIn("f'**", source)
+
 	def test_native_colors_preserve_text_and_callback(self):
 		neutral = Button.inline('Action', b'action')
 		for flag in ('bg_primary', 'bg_success', 'bg_danger'):

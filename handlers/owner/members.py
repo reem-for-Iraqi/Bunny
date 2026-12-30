@@ -30,7 +30,7 @@ async def members_dashboard(event, client):
 	buttons.append([Button.inline(i18n.text(user_id, 'owner.add_member_btn'), b'member_add')])
 	buttons.append(get_back_button(i18n.text(user_id, 'settings.back'), b'main_menu'))
 	
-	await send_or_edit(event, client, f"**{i18n.text(user_id, 'start.manage_members_btn')}**", buttons)
+	await send_or_edit(event, client, i18n.text(user_id, 'start.manage_members_btn'), buttons)
 
 async def add_member_start(event, client):
 	user_id = event.sender_id
