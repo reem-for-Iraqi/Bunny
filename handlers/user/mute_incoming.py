@@ -66,7 +66,25 @@ async def cancel_pending(matches):
 	if waiting:
 		await asyncio.gather(*waiting, return_exceptions=True)
 
+locks = {}
+
+
 async def reply(event, key, settings):
+	# البند 47: قفل لكل (حساب، محادثة، شخص) يضمن ترتيب ردود الشخص نفسه، ويُحذف مفتاحه في finally.
+	user_id, chat_id, _ = key
+	ticket = (user_id, chat_id, event.sender_id)
+	entry = locks.setdefault(ticket, [asyncio.Lock(), 0])
+	entry[1] += 1
+	try:
+		async with entry[0]:
+			await deliver(event, key, settings)
+	finally:
+		entry[1] -= 1
+		if not entry[1]:
+			locks.pop(ticket, None)
+
+
+async def deliver(event, key, settings):
 	user_id, chat_id, list_id = key
 	task = asyncio.current_task()
 	def valid():

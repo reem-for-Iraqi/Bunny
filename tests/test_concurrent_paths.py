@@ -97,6 +97,32 @@ class InFlight(screens.ScreenCase):
 		mute.revoke('mute')
 		self.assertNotIn(ticket, mute.checking)
 
+	async def test_replies_to_same_person_are_ordered(self):
+		order = []
+		async def send(client, chat_id, item, mention_id=None, valid=None):
+			if item == 'A':
+				await asyncio.sleep(0.05)
+			order.append(item)
+		with patch.object(mute, 'send_item', send):
+			first = asyncio.create_task(mute.process_mute_incoming(self.event, 2))
+			await asyncio.sleep(0)
+			second = asyncio.create_task(mute.process_mute_incoming(self.event, 2))
+			await asyncio.gather(first, second)
+		self.assertEqual(order, ['A', 'B'])
+		self.assertFalse(mute.locks)
+
+	async def test_lock_key_cleared_after_cancel(self):
+		async def send(client, chat_id, item, mention_id=None, valid=None):
+			await asyncio.sleep(1)
+		with patch.object(mute, 'send_item', send):
+			task = asyncio.create_task(mute.process_mute_incoming(self.event, 2))
+			await asyncio.sleep(0.05)
+			self.assertTrue(mute.locks)
+			task.cancel()
+			with self.assertRaises(asyncio.CancelledError):
+				await task
+		self.assertFalse(mute.locks)
+
 	async def test_deleting_active_list_cancels_only_that_list(self):
 		for key in (1, 2):
 			await jobs.start(2, key, 'interaction', replies.InteractionState(['A'], '', '', None, key))
