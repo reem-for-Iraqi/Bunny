@@ -104,7 +104,11 @@ async def resolve_name(client, mention_id, entities=None):
 		return entities[mention_id]
 	try:
 		entity = await client.get_entity(mention_id)
-		name = getattr(entity, 'first_name', '') or str(mention_id)
+		# R12: لا يُستبدل الاسم الغائب برقم؛ يُجرَّب الاسم ثم اللقب ثم المعرّف النصي، وإلا يتوقف الإرسال.
+		name = (getattr(entity, 'first_name', '') or getattr(entity, 'title', '')
+			or getattr(entity, 'username', '') or '')
+		if not name:
+			raise ValueError('No usable name')
 	except Exception as exc:
 		# البند 101: لا يُرسل رقم مكان الاسم؛ تعذّر التحقق يوقف الإرسال برسالة للمالك.
 		raise MentionUnavailable(str(mention_id)) from exc
@@ -219,10 +223,7 @@ async def try_item(client, chat_id, item, *args, **kwargs):
 		if parse_item(item)['type'] not in ('media', 'sticker', 'voice', 'album'):
 			raise
 		logging.warning('Media skipped: %s', type(exc).__name__)
-		# البند 100: خطأ في الكيان يُسقط الاسم المخزَّن مرة واحدة ليُجلب من جديد في العنصر التالي.
-		entities = kwargs.get('entities')
-		if entities is not None:
-			entities.clear()
+		# R12: رفض وسيط لا يمسّ ذاكرة الأسماء؛ إبطال الكيان يخص خطأ الكيان وحده.
 		return False
 	except (OSError, ValueError):
 		if available(item):

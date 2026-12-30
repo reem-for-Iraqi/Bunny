@@ -352,6 +352,25 @@ class InFlight(screens.ScreenCase):
 		built = sending_task.build_entities(legacy, '', '', 'print(1)', '')
 		self.assertEqual(built[0].language, '')
 
+	async def test_missing_name_is_not_a_numeric_mention(self):
+		# R12: غياب الاسم لا يصبح منشناً رقمياً؛ يُجرَّب اللقب ثم يتوقف الإرسال.
+		client = AsyncMock()
+		client.get_entity.return_value = Row(title='قناة بلا اسم')
+		self.assertEqual(await sending_task.resolve_name(client, 9), 'قناة بلا اسم')
+		client.get_entity.return_value = Row()
+		with self.assertRaises(sending_task.MentionUnavailable):
+			await sending_task.resolve_name(client, 9)
+
+	async def test_media_rejection_keeps_name_cache(self):
+		# R12: رفض الوسيط لا يمسح ذاكرة الأسماء كلها.
+		client = AsyncMock()
+		client.send_file.side_effect = errors.MediaEmptyError(None)
+		entities = {9: 'سام'}
+		item = dict(type='sticker', file_path='/tmp/x.webp')
+		with patch.object(sending_task.media, 'resolve', lambda path: path), patch.object(sending_task, 'available', lambda item, client=None: True):
+			self.assertFalse(await sending_task.try_item(client, 7, item, mention_id=9, entities=entities))
+		self.assertEqual(entities, {9: 'سام'})
+
 	async def test_keep_online_honours_flood_wait(self):
 		from managers import health, keep_online
 		# البند 146: الانتظار = المدة المطلوبة + هامش 4 ثوانٍ، وقابل للإلغاء.
