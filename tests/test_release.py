@@ -1,4 +1,5 @@
 """Dry-run the release names from the single version source (item 97) and the coverage lock (items 93, 94)."""
+import ast
 import json
 import tempfile
 import unittest
@@ -30,6 +31,21 @@ class Release(unittest.TestCase):
 		self.assertNotIn(f'Bunny {tag}', workflow)
 		for placeholder in ('blob/@@TAG@@/docs/operations-ar.md', 'blob/@@TAG@@/docs/operations-en.md', 'bunny:@@TAG@@'):
 			self.assertIn(placeholder, workflow)
+
+
+class Duplicates(unittest.TestCase):
+	def function(self, source):
+		return ast.parse(source).body[0]
+
+	def test_renamed_copy_is_the_same_shape(self):
+		first = self.function('def f(x):\n    y = x + 1\n    return y * 2\n')
+		second = self.function('def g(n):\n    m = n + 1\n    return m * 2\n')
+		self.assertEqual(check_quality.shape(first), check_quality.shape(second))
+
+	def test_different_calls_stay_distinct(self):
+		first = self.function('def f(c):\n    return c.send_message(1, 2)\n')
+		second = self.function('def g(c):\n    return c.send_file(1, 2)\n')
+		self.assertNotEqual(check_quality.shape(first), check_quality.shape(second))
 
 
 class Coverage(unittest.TestCase):

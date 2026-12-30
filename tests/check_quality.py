@@ -42,8 +42,31 @@ def check_complexity():
     return failed
 
 
+# Pairs reviewed and kept. Add only after reading both bodies.
+DUPLICATE_ALLOWED = set()
+
+
+class Shape(ast.NodeTransformer):
+    """Blank out local names and constants so a renamed copy still matches."""
+
+    def visit_Name(self, node):
+        return ast.copy_location(ast.Name(id='_', ctx=node.ctx), node)
+
+    def visit_arg(self, node):
+        return ast.copy_location(ast.arg(arg='_'), node)
+
+    def visit_Constant(self, node):
+        return ast.copy_location(ast.Constant(value=None), node)
+
+
+def shape(node):
+    # Item 133: the same logic under different names is duplication too.
+    return tuple(ast.dump(Shape().visit(stmt)) for stmt in node.body)
+
+
 def report_duplicates():
     seen = {}
+    failed = False
     for folder in ('handlers', 'managers', 'utils', 'database'):
         for path in sorted(Path(folder).rglob('*.py')):
             for node in ast.walk(ast.parse(path.read_text(encoding='utf-8'))):
@@ -51,10 +74,15 @@ def report_duplicates():
                     continue
                 if node.end_lineno - node.lineno < 8:
                     continue
-                body = tuple(ast.dump(stmt) for stmt in node.body)
-                if body in seen:
-                    print('Review duplicate bodies:', seen[body], path, node.name)
-                seen[body] = (path, node.name)
+                key = shape(node)
+                first = seen.setdefault(key, (path, node.name))
+                if first == (path, node.name):
+                    continue
+                if (path.as_posix(), node.name) in DUPLICATE_ALLOWED:
+                    continue
+                print('Duplicate body:', first, path, node.name)
+                failed = True
+    return failed
 
 
 def check_coverage(path=Path('coverage.json')):
@@ -79,5 +107,4 @@ def check_coverage(path=Path('coverage.json')):
 
 
 if __name__ == '__main__':
-    report_duplicates()
-    raise SystemExit(int(check_complexity() or check_coverage()))
+    raise SystemExit(int(report_duplicates() or check_complexity() or check_coverage()))
