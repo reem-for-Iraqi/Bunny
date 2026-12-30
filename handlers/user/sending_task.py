@@ -94,17 +94,27 @@ class MentionUnavailable(Exception):
 	pass
 
 
-async def send_item(client, chat_id, item, prefix="", suffix="", reply_to=None, mention_id=None, valid=None):
+async def resolve_name(client, mention_id, entities=None):
+	# البند 100: الاسم يُجلب مرة واحدة لكل عملية إرسال؛ التجديد مرة واحدة يقع عند خطأ الكيان في try_item.
+	if entities is not None and mention_id in entities:
+		return entities[mention_id]
+	try:
+		entity = await client.get_entity(mention_id)
+		name = getattr(entity, 'first_name', '') or str(mention_id)
+	except Exception as exc:
+		# البند 101: لا يُرسل رقم مكان الاسم؛ تعذّر التحقق يوقف الإرسال برسالة للمالك.
+		raise MentionUnavailable(str(mention_id)) from exc
+	if entities is not None:
+		entities[mention_id] = name
+	return name
+
+
+async def send_item(client, chat_id, item, prefix="", suffix="", reply_to=None, mention_id=None, valid=None, entities=None):
 	parsed = parse_item(item)
 	mention_text = ""
 	parse_mode = None
 	if mention_id:
-		try:
-			entity = await client.get_entity(mention_id)
-			name = getattr(entity, 'first_name', '') or str(mention_id)
-		except Exception as exc:
-			# البند 101: لا يُرسل رقم مكان الاسم؛ تعذّر التحقق يوقف الإرسال برسالة للمالك.
-			raise MentionUnavailable(str(mention_id)) from exc
+		name = await resolve_name(client, mention_id, entities)
 		mention_text = name + ' '
 		length = len(name.encode('utf-16-le')) // 2
 
@@ -203,6 +213,10 @@ async def try_item(client, chat_id, item, *args, **kwargs):
 		if parse_item(item)['type'] not in ('media', 'sticker', 'voice', 'album'):
 			raise
 		logging.warning('Media skipped: %s', type(exc).__name__)
+		# البند 100: خطأ في الكيان يُسقط الاسم المخزَّن مرة واحدة ليُجلب من جديد في العنصر التالي.
+		entities = kwargs.get('entities')
+		if entities is not None:
+			entities.clear()
 		return False
 	except (OSError, ValueError):
 		if available(item):
@@ -222,6 +236,8 @@ async def start_sending_task(event, reply_to, user_id, settings, items, prefix="
 	async def task_loop():
 		nonlocal reply_to, mention_id
 		origin = reply_to
+		# البند 100: ذاكرة أسماء داخل هذه العملية وحدها، تُحرَّر مع نهايتها.
+		entities = {}
 		try:
 			send_list = list(items)
 			if is_random:
@@ -241,7 +257,7 @@ async def start_sending_task(event, reply_to, user_id, settings, items, prefix="
 							reply_to, mention_id = None, fallback_mention_id
 						if asyncio.current_task().cancelling():
 								return
-					if not await try_item(client, chat_id, item, prefix, suffix, reply_to=reply_to, mention_id=mention_id):
+					if not await try_item(client, chat_id, item, prefix, suffix, reply_to=reply_to, mention_id=mention_id, entities=entities):
 						rejected.add(index)
 						continue
 					sent = True

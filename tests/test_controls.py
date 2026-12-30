@@ -71,6 +71,17 @@ class Controls(Case):
 		await session_manager.clear_tasks(2)
 		self.assertFalse(mute_incoming.queues)
 
+	async def test_resolve_name_caches_per_run(self):
+		# البند 100: الاسم يُجلب مرة واحدة داخل العملية، والخطأ في الكيان يُسقط الذاكرة مرة واحدة.
+		client = AsyncMock()
+		client.get_entity.return_value = Record(first_name='سالم')
+		entities = {}
+		first = await sending_task.resolve_name(client, 5, entities)
+		second = await sending_task.resolve_name(client, 5, entities)
+		self.assertEqual((first, second), ('سالم', 'سالم'))
+		self.assertEqual(client.get_entity.await_count, 1)
+		self.assertEqual(entities, {5: 'سالم'})
+
 	async def test_failed_send_keeps_item_consumed(self):
 		# البند 91: لا حجز ولا إعادة إرسال — العنصر يُستهلك ويُحسب مرسلاً والطابور يكمل.
 		await models.add_muted_user(2, 6, 'demo', 5, 'user')
