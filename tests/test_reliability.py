@@ -170,6 +170,24 @@ class Reliability(Case):
 		self.assertEqual(await reply_target.resolve(client,3,22,5), (None,5))
 		self.assertEqual(await reply_target.resolve(client,3,22,5), (22,None))
 
+	async def test_new_message_reenables_reply_after_fallback(self):
+		# R12: وصول رسالة موثّقة بعد السقوط إلى المنشن يعيد محاولة الرد بمرجع جديد بلا جلب.
+		client = AsyncMock()
+		client.get_messages.side_effect = [None, []]
+		with patch.multiple(reply_target, known={}, restored={}, fresh={}):
+			self.assertEqual(await reply_target.resolve(client, 77, 11, 5), (None, 5))
+			self.assertTrue(reply_target.retry(77, 5))
+			self.assertIsNone(reply_target.anchor(77, 5))
+			reply_target.remember(77, 44, 5)
+			reply_target.arrived(77, 5, 44)
+			self.assertEqual(reply_target.anchor(77, 5), 44)
+			client.reset_mock()
+			self.assertEqual(await reply_target.resolve(client, 77, reply_target.anchor(77, 5), 5), (44, None))
+			client.get_messages.assert_not_awaited()
+			self.assertFalse(reply_target.retry(77, 5))
+			reply_target.arrived(77, 7, 99)
+			self.assertIsNone(reply_target.anchor(77, 5))
+
 	async def test_unknown_sender(self):
 		event = Record(message=Record(reply_to_msg_id=1), get_reply_message=AsyncMock(return_value=None))
 		await start_cmd.process_start_command(event,2,'go','go','go','[',']',{})

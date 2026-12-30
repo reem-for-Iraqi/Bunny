@@ -191,7 +191,7 @@ async def route_message(event, db_user_id: int, hooks: dict):
 
 	# البند 99: وصول رسالة جديدة من الشخص يعيد مسار الرد بعد التحول إلى المنشن.
 	from handlers.user import reply_target
-	reply_target.arrived(chat_id, inbound.identity)
+	reply_target.arrived(chat_id, inbound.identity, getattr(event.message, 'id', None))
 	# البند 98: مرجع الرد يُسجَّل من الحدث نفسه، فلا جلب عند كل إرسال.
 	reply_target.remember(chat_id, getattr(event.message, 'id', None), inbound.identity)
 	if 'transfer' in hooks and await dispatch(db_user_id, 'transfer', hooks['transfer'], event, db_user_id):
