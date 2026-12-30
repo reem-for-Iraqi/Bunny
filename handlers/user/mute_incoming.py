@@ -7,7 +7,7 @@ from types import SimpleNamespace
 from database import models
 from managers import client_events, process_manager, permissions
 import config
-from handlers.user.sending_task import available, drop_unavailable, send_item
+from handlers.user.sending_task import drop_unavailable, send_from
 
 # البند 128: هذا الملف يملك كل حالة الكتم (الطوابير والمعلّق والفحص وبدايات النطاق والتأكيد)،
 # ويُنظّفها عند الإيقاف وسحب الصلاحية وإزالة العضو؛ ولا يمسّ مهام الحساب لأنها ملك process_manager.
@@ -130,10 +130,9 @@ async def deliver(event, key, settings):
 		queues.pop(key)
 		return
 	task.ready = queues[key].ready
-	item = queues[key].popleft()
-	if not queues[key]:
-		queues.pop(key)
-	await send_item(event.client, chat_id, item, mention_id=event.sender_id, valid=valid)
+	await send_from(queues[key], event.client, chat_id, mention_id=event.sender_id, valid=valid)
+	if not queues.get(key):
+		queues.pop(key, None)
 
 def take_confirm(user_id):
 	return confirm.pop(user_id, None)

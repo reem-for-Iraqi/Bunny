@@ -5,7 +5,7 @@ from telethon import events
 from database import db, models
 import config
 from handlers.owner import advanced
-from handlers.user import lists, mute_incoming
+from handlers.user import lists, mute_incoming, sending_task
 from handlers.user.delete import commands
 from handlers.user.interaction_reply import InteractionState
 from managers import access, client_events, keep_online, permissions as policy, process_manager as pm, session_manager
@@ -320,7 +320,7 @@ class Permissions(Case):
 			await asyncio.sleep(60)
 		e = Record(chat_id=6, sender_id=5, delete=AsyncMock(), client=None,
 			out=False, message=Record(fwd_from=True))
-		with patch.object(mute_incoming, 'send_item', wait):
+		with patch.object(sending_task, 'send_item', wait):
 			task = asyncio.create_task(client_events._handle_message(e, 2))
 			await asyncio.wait_for(started.wait(), 2)
 			await policy.toggle('mute')
@@ -331,7 +331,7 @@ class Permissions(Case):
 		e.delete.assert_awaited_once()
 		self.assertTrue(await models.is_user_muted(2, 6, 5))
 		await policy.toggle('mute')
-		with patch.object(mute_incoming, 'send_item', AsyncMock()) as send:
+		with patch.object(sending_task, 'send_item', AsyncMock()) as send:
 			await client_events._handle_message(e, 2)
 			send.assert_awaited_once()
 

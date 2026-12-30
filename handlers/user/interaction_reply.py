@@ -3,7 +3,7 @@ import logging
 from collections import deque
 from managers import process_manager
 from handlers.user import reply_target
-from handlers.user.sending_task import available, drop_unavailable, send_item
+from handlers.user.sending_task import drop_unavailable, send_from
 
 class InteractionState:
 	def __init__(self, items, prefix, suffix, target_id, list_id):
@@ -24,8 +24,8 @@ async def deliver(event, state):
 	reply, mention = event.id, None
 	if state.target_user_id:
 		reply, mention = await reply_target.resolve(event.client, event.chat_id, reply, state.target_user_id)
-	if state.items and not asyncio.current_task().cancelling():
-		await send_item(event.client, event.chat_id, state.items.popleft(), state.prefix, state.suffix, reply, mention)
+	if not asyncio.current_task().cancelling():
+		await send_from(state.items, event.client, event.chat_id, state.prefix, state.suffix, reply_to=reply, mention_id=mention)
 
 async def process_interaction_reply(event, db_user_id: int) -> bool:
 	state = process_manager.process_for(db_user_id, event.chat_id)

@@ -7,7 +7,7 @@ from telethon import errors, functions
 from database import db, models
 from handlers.common import start
 from handlers.owner import members
-from handlers.user import auth, mute, mute_incoming as incoming, mute_cmd
+from handlers.user import auth, mute, mute_incoming as incoming, mute_cmd, sending_task
 from managers import client_events, linking, process_manager as jobs, session_manager as sessions
 from tests.support import Case
 from utils import localization as i18n
@@ -106,7 +106,7 @@ class MuteIsolation(Case):
 		await models.add_muted_user(2, 7, 'lab', 5, 'test')
 		await models.add_muted_user(3, 7, 'lab', 5, 'test')
 		self.msg = Record(sender_id=5, chat_id=7, delete=AsyncMock(), client=AsyncMock())
-		self.send = self.enterContext(patch.object(incoming, 'send_item'))
+		self.send = self.enterContext(patch.object(sending_task, 'send_item'))
 
 	async def asyncTearDown(self):
 		self.assertFalse(incoming.pending or incoming.checking)

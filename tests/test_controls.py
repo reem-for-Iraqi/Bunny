@@ -52,7 +52,7 @@ class Controls(Case):
 		state = interaction_reply.InteractionState(['a', 'b'], '', '', None, 8)
 		await manager.start(2, 3, 'interaction', state)
 		event = Record(chat_id=3, id=1, client=None)
-		with patch.object(interaction_reply, 'send_item', AsyncMock(side_effect=[OSError, None])) as send:
+		with patch.object(sending_task, 'send_item', AsyncMock(side_effect=[OSError, None])) as send:
 			await interaction_reply.process_interaction_reply(event, 2)
 			await interaction_reply.process_interaction_reply(event, 2)
 			self.assertEqual([args.args[2] for args in send.await_args_list], ['a', 'b'])
@@ -63,7 +63,7 @@ class Controls(Case):
 		await models.add_list(2, 'first', ['a', 'b'])
 		await models.add_list(2, 'second', ['c', 'd'])
 		event = Record(chat_id=6, sender_id=5, delete=AsyncMock(), client=None)
-		with patch.object(mute_incoming, 'send_item', AsyncMock()) as send:
+		with patch.object(sending_task, 'send_item', AsyncMock()) as send:
 			for i in (1, 2):
 				await models.update_settings(2, mute_reply=1, active_list_id=i)
 				await mute_incoming.process_mute_incoming(event, 2)

@@ -172,11 +172,11 @@ class InFlight(screens.ScreenCase):
 
 	async def test_replies_to_same_person_are_ordered(self):
 		order = []
-		async def send(client, chat_id, item, mention_id=None, valid=None):
+		async def send(client, chat_id, item, *args, **kwargs):
 			if item == 'A':
 				await asyncio.sleep(0.05)
 			order.append(item)
-		with patch.object(mute, 'send_item', send):
+		with patch.object(sending_task, 'send_item', send):
 			first = asyncio.create_task(mute.process_mute_incoming(self.event, 2))
 			await asyncio.sleep(0)
 			second = asyncio.create_task(mute.process_mute_incoming(self.event, 2))
@@ -185,9 +185,9 @@ class InFlight(screens.ScreenCase):
 		self.assertFalse(mute.locks)
 
 	async def test_lock_key_cleared_after_cancel(self):
-		async def send(client, chat_id, item, mention_id=None, valid=None):
+		async def send(client, chat_id, item, *args, **kwargs):
 			await asyncio.sleep(1)
-		with patch.object(mute, 'send_item', send):
+		with patch.object(sending_task, 'send_item', send):
 			task = asyncio.create_task(mute.process_mute_incoming(self.event, 2))
 			await asyncio.sleep(0.05)
 			self.assertTrue(mute.locks)
