@@ -1,9 +1,11 @@
 """Local, interactive configuration for Bunny. Uses only the standard library."""
 import getpass
 import os
+from contextlib import closing
 from pathlib import Path
 import re
 import sys
+import time
 import tempfile
 import warnings
 
@@ -187,7 +189,8 @@ def prepare_storage(fresh):
     create = needs_key(fresh)
     db = Path('database/account_manager.db')
     if create:
-        check_fresh_install()
+        if not db.is_file():
+            check_fresh_install()
         SETUP_PENDING.parent.mkdir(parents=True, exist_ok=True)
         if SETUP_PENDING.is_symlink():
             raise SystemExit('Invalid pending setup path')
@@ -196,17 +199,60 @@ def prepare_storage(fresh):
         return
     if SETUP_PENDING.read_text(encoding='utf-8') != str(vault.key_path().resolve()):
         raise SystemExit('Setup key path changed. Restore the original key.')
-    if not os.path.lexists(db):
+    if create and db.is_file() and db.stat().st_size:
+        # البندان 2 و4: نسخة أصلية منفصلة ومتحققة قبل إنشاء المفتاح الجديد، ثم الترقية بلا أمر يدوي.
+        import shutil
+        import sqlite3
+        copy = db.with_name(f'{db.name}-pre-upgrade-{int(time.time())}.sqlite')
+        shutil.copy2(db, copy)
+        with closing(sqlite3.connect(f'file:{copy}?mode=ro', uri=True)) as trial:
+            if trial.execute('PRAGMA integrity_check').fetchone()[0] != 'ok':
+                raise SystemExit('Rollback copy failed verification / فشل التحقق من نسخة الرجوع')
+        asyncio.run(prepare(True))
+    elif not os.path.lexists(db):
         asyncio.run(prepare(create))
     if db.is_file() and db.stat().st_size:
         SETUP_PENDING.unlink(missing_ok=True)
 
+
+def verify_legacy(db):
+    """البندان 2 و3: تحقّق تلقائي من قاعدة قديمة قبل إنشاء المفتاح الجديد. لا يعدّل شيئاً."""
+    import sqlite3
+    from database.migration import definitions
+    from database.schema import tables
+    try:
+        conn = sqlite3.connect(f'file:{db}?mode=ro', uri=True)
+    except sqlite3.Error:
+        raise SystemExit('Legacy database cannot be opened / تعذّر فتح القاعدة القديمة') from None
+    with closing(conn):
+        try:
+            conn.execute('PRAGMA integrity_check').fetchone()
+        except sqlite3.Error:
+            raise SystemExit('Legacy database is not readable / القاعدة القديمة غير قابلة للقراءة') from None
+        if conn.execute('PRAGMA integrity_check').fetchone()[0] != 'ok':
+            raise SystemExit('Legacy database failed the integrity check / فشل فحص سلامة القاعدة القديمة')
+        existing = {row[0] for row in conn.execute("SELECT name FROM sqlite_master WHERE type='table'")} - {'sqlite_sequence'}
+        if existing - set(tables):
+            raise SystemExit('Unknown tables in the legacy database / جداول غير معروفة في القاعدة القديمة')
+        for name in existing:
+            known = {key for key, _ in definitions(tables[name])}
+            current = {row[1] for row in conn.execute(f'PRAGMA table_info({name})')}
+            if current - known:
+                raise SystemExit('Unknown columns in the legacy database / أعمدة غير معروفة في القاعدة القديمة')
+        if 'sessions' in existing:
+            for value, in conn.execute('SELECT session_string FROM sessions'):
+                if value and ':v1:' in value:
+                    raise SystemExit('Legacy sessions are encrypted; restore the original key / الجلسات مشفرة، استعد المفتاح الأصلي')
 
 def needs_key(fresh):
     from database import vault
     if os.path.lexists(vault.key_path()):
         vault.cipher()
         return False
+    db = Path('database/account_manager.db')
+    if db.is_file() and db.stat().st_size:
+        verify_legacy(db)
+        return True
     check_fresh_install()
     if not fresh:
         if not sys.stdin.isatty() or not sys.stderr.isatty():

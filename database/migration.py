@@ -1,4 +1,5 @@
 import hashlib
+import logging
 import sqlite3
 from contextlib import closing
 import config
@@ -74,14 +75,28 @@ def ensure_permissions(conn):
 	conn.execute('CREATE TABLE IF NOT EXISTS restricted_features (feature TEXT PRIMARY KEY NOT NULL)')
 
 def ensure_mutes(conn):
+	# البند 7: صفوف الكتم والمراقبة التي لا يقابل db_user_id فيها صفاً في users تُستبعد من القاعدة الجديدة فقط،
+	# بعد أن يتحقق backup() من نسخة الرجوع. لا تُمس القاعدة الأصلية ولا يُنشأ ملف عزل.
+	conn.execute('DELETE FROM muted_users WHERE db_user_id NOT IN (SELECT user_id FROM users)')
+	conn.execute('DELETE FROM monitored_users WHERE db_user_id NOT IN (SELECT user_id FROM users)')
 	conn.execute('''DELETE FROM muted_users WHERE id NOT IN
 		(SELECT MIN(id) FROM muted_users GROUP BY db_user_id, chat_id, target_user_id)''')
+	conn.execute('''DELETE FROM monitored_users WHERE id NOT IN
+		(SELECT MIN(id) FROM monitored_users GROUP BY db_user_id, target_id)''')
 	conn.execute('CREATE UNIQUE INDEX IF NOT EXISTS unique_mute ON muted_users(db_user_id,chat_id,target_user_id)')
+	conn.execute('CREATE UNIQUE INDEX IF NOT EXISTS unique_monitor ON monitored_users(db_user_id,target_id)')
+
+def clear_active_lists(conn):
+	# البند 9: إفراغ حقل القائمة النشطة وحده عند ثبوت غياب القائمة، وتسجيل العدد محلياً.
+	cleared = conn.execute('''UPDATE settings SET active_list_id = NULL
+		WHERE active_list_id IS NOT NULL AND active_list_id NOT IN (SELECT list_id FROM lists)''').rowcount
+	if cleared:
+		logging.info('Active list references cleared: %s', cleared)
 
 def migrate_tables(conn):
 	update = needs_update(conn)
 	existing = conn.execute("SELECT 1 FROM sqlite_master WHERE type='table'").fetchone()
-	indexed = conn.execute("SELECT 1 FROM sqlite_master WHERE type='index' AND name='unique_mute'").fetchone()
+	indexed = len(conn.execute("SELECT 1 FROM sqlite_master WHERE type='index' AND name IN ('unique_mute', 'unique_monitor')").fetchall()) == 2
 	if existing and (update or not indexed):
 		backup(conn)
 	if update:
@@ -90,6 +105,7 @@ def migrate_tables(conn):
 		check(conn)
 	if update or not indexed:
 		ensure_mutes(conn)
+		clear_active_lists(conn)
 
 def initialize(conn):
 	vault.cipher()

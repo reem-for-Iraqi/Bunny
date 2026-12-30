@@ -4,6 +4,7 @@ from utils.ui import send_or_edit, set_state, get_state, get_back_button
 from database import models
 import config
 import json
+import logging
 from collections import Counter
 
 from managers import process_manager, permissions
@@ -28,6 +29,10 @@ async def lists_dashboard(event, client):
 		list_data = await models.get_list(settings['active_list_id'], user_id)
 		if list_data:
 			active_list_name = list_label(list_data)
+		else:
+			# البند 9: القائمة النشطة غير موجودة — يُفرَّغ الحقل وحده ويبقى الاختيار للعضو.
+			await models.update_settings(user_id, active_list_id=None)
+			logging.info('Active list cleared on screen: %s', settings['active_list_id'])
 			
 	title_text = i18n.text(user_id, 'lists.title')
 	if active_list_name:

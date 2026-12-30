@@ -113,9 +113,16 @@ async def outgoing(event, db_user_id):
 		return
 	if await process_stop_command(event, db_user_id, clean_text, cmds.get('kick_stop_keyword', 'stopkick'), 'kick'):
 		return
+	if not clean_text:
+		return
 	bad = conflicts(cmds)
-	if not clean_text or ambiguous(cmds, clean_text) or any(accepts(cmds, key, clean_text)
-		for key, word in cmds.items() if word in bad and key.endswith('_keyword')):
+	if any(accepts(cmds, key, clean_text) for key, word in cmds.items() if word in bad and key.endswith('_keyword')):
+		# البند 10: يتجاوز الأمر المتعارض وحده ويُنبّه المالك، بدل تظليله بصمت.
+		from utils import localization as i18n
+		from utils.ui import send_notification
+		await send_notification(db_user_id, i18n.text(db_user_id, 'errors.command_conflict', command=clean_text), urgent=True)
+		return
+	if ambiguous(cmds, clean_text):
 		return
 	from handlers.user.delete import process_delete_command
 	if await process_delete_command(event, db_user_id, cmds, True):

@@ -40,6 +40,14 @@ class Controls(Case):
 		self.assertFalse(manager.is_running(2, 7))
 		self.assertTrue(manager.is_running(2, 8))
 
+	async def test_conflict_alert(self):
+		await models.update_commands(mute_keyword='delme', delete_me_keyword='delme')
+		event = Record(sender_id=2, out=True, chat_id=7, is_group=False, delete=AsyncMock(), message=Record(chat_id=7, message='delme'))
+		with patch('utils.ui.send_notification', AsyncMock()) as send, patch.object(commands, 'process_delete_command', AsyncMock()) as delete:
+			await client_events._handle_message(event, 2)
+		delete.assert_not_awaited()
+		send.assert_awaited_once()
+
 	async def test_interaction(self):
 		state = interaction_reply.InteractionState(['a', 'b'], '', '', None, 8)
 		await manager.start(2, 3, 'interaction', state)

@@ -183,7 +183,8 @@
 		"auth_phone_invalid": "Invalid phone number. Send it in international format.",
 		"auth_code_invalid": "The code is wrong or expired. Try again:",
 		"auth_two_step_invalid": "Wrong password. Enter it again:",
-		"auth_generic": "Unexpected error: {error}. Please try again later."
+		"auth_generic": "Unexpected error: {error}. Please try again later.",
+		"command_conflict": "The command \"{command}\" conflicts with another saved command. Only this command was skipped; fix it in the commands settings."
 	},
 	"monitor": {
 		"title": "Watchlist",

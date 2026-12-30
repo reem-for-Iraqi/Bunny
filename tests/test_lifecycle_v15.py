@@ -154,3 +154,14 @@ class Lifecycle(Case):
 			await lists.delete_list(Record(sender_id=2,data=b'list_delete_2'),None)
 		await list_notices.close()
 		list_notices.send_notification.assert_not_called()
+
+
+class Screens(Case):
+	async def test_missing_active_list_cleared_on_screen(self):
+		from utils import localization
+		localization.load_messages()
+		await models.update_settings(2, active_list_id=999999)
+		with patch.object(lists, 'send_or_edit', AsyncMock()) as screen:
+			await lists.lists_dashboard(Record(sender_id=2), None)
+		self.assertIsNone((await models.get_settings(2))['active_list_id'])
+		screen.assert_awaited_once()

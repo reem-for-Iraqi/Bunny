@@ -35,6 +35,41 @@ class Storage(Case):
 			saved.deserialize(snapshots.read(files[0]))
 			self.assertEqual(saved.execute('SELECT session_string FROM sessions').fetchone()[0], 'demo')
 
+	def orphan(self, rows):
+		with closing(sqlite3.connect(config.DB_PATH)) as conn:
+			conn.execute("PRAGMA foreign_keys = OFF")
+			for query, values in rows:
+				conn.execute(query, values)
+			conn.commit()
+
+	async def test_orphan_rows_dropped(self):
+		await db.execute("INSERT INTO users (user_id, username, is_approved) VALUES (93, 'kept', 1)")
+		await db.execute("INSERT INTO muted_users (db_user_id, chat_id, target_user_id) VALUES (93, 7, 9)")
+		self.orphan([
+			("DROP INDEX IF EXISTS unique_mute", ()),
+			("DROP INDEX IF EXISTS unique_monitor", ()),
+			("INSERT INTO muted_users (db_user_id, chat_id, target_user_id) VALUES (?, ?, ?)", (91, 7, 9)),
+			("INSERT INTO monitored_users (db_user_id, target_id) VALUES (?, ?)", (91, 9)),
+		])
+		await db.init_db()
+		mutes = await db.fetchall("SELECT db_user_id FROM muted_users")
+		self.assertEqual([row[0] for row in mutes], [93])
+		self.assertEqual(await db.fetchall("SELECT * FROM monitored_users"), [])
+		indexes = await db.fetchall("SELECT name FROM sqlite_master WHERE type='index' AND name IN ('unique_mute', 'unique_monitor')")
+		self.assertEqual(len(indexes), 2)
+
+	async def test_missing_active_list_cleared(self):
+		await db.execute("INSERT INTO users (user_id, username, is_approved) VALUES (94, 'x', 1)")
+		await db.execute("INSERT INTO settings (user_id, active_list_id) VALUES (94, 999999)")
+		await db.execute("INSERT INTO lists (user_id, name, content, is_ready) VALUES (94, 'kept', '[]', 0)")
+		kept = (await db.fetchone("SELECT list_id FROM lists WHERE user_id = 94"))[0]
+		await db.execute("INSERT INTO users (user_id, username, is_approved) VALUES (95, 'y', 1)")
+		await db.execute("INSERT INTO settings (user_id, active_list_id) VALUES (95, ?)", (kept,))
+		self.orphan([("DROP INDEX IF EXISTS unique_monitor", ())])
+		await db.init_db()
+		self.assertIsNone((await db.fetchone("SELECT active_list_id FROM settings WHERE user_id = 94"))[0])
+		self.assertEqual((await db.fetchone("SELECT active_list_id FROM settings WHERE user_id = 95"))[0], kept)
+
 	async def test_key(self):
 		await models.save_session(2, 'demo')
 		key = vault.key_path().read_bytes()
