@@ -286,6 +286,25 @@ class InFlight(screens.ScreenCase):
 		self.assertEqual(rows[1]['entities'][0], dict(type='bold', offset=0, length=5))
 		self.assertNotIn('entities', rows[0])
 
+	async def test_keep_online_honours_flood_wait(self):
+		from managers import health, keep_online
+		# البند 146: الانتظار = المدة المطلوبة + هامش 4 ثوانٍ، وقابل للإلغاء.
+		client = AsyncMock()
+		client.is_connected.return_value = True
+		client.side_effect = [errors.FloodWaitError(None, capture=200), asyncio.CancelledError]
+		waits = []
+		async def sleep(seconds):
+			waits.append(seconds)
+			if len(waits) > 1:
+				raise asyncio.CancelledError
+		with patch.dict(sessions.clients, {2: client}), patch.object(keep_online.asyncio, 'sleep', sleep):
+			await keep_online._keep_online_loop(2)
+		self.assertEqual(waits[0], 204)
+		# البند 125: الانقطاع يظهر في حالة النظام.
+		health.faults.clear()
+		health.note_disconnect(2, 'ConnectionError')
+		self.assertIn('ConnectionError', health.last_fault(2))
+
 	async def test_reply_returns_when_person_writes_again(self):
 		from handlers.user import reply_target
 		# البند 99: بعد التحول إلى المنشن يعود الرد عند وصول رسالة جديدة من الشخص.

@@ -1,8 +1,11 @@
 import asyncio
 import logging
 import typing
+from telethon import errors
 from telethon.tl.functions.account import UpdateStatusRequest
 import config
+
+MARGIN = 4
 
 _tasks: typing.Dict[int, asyncio.Task] = {}
 
@@ -12,12 +15,17 @@ async def _keep_online_loop(user_id: int):
 	try:
 		while True:
 			client = session_manager.clients.get(user_id)
+			wait = interval
 			if client and client.is_connected():
 				try:
 					await client(UpdateStatusRequest(offline=False))
+				except errors.FloodWaitError as e:
+					# البند 146: نحترم المدة المطلوبة من الخطأ مع هامش، والانتظار قابل للإلغاء.
+					wait = max(interval, int(getattr(e, 'seconds', 0) or 0) + MARGIN)
+					logging.warning('Keep-online wait: %s seconds', wait)
 				except Exception as e:
 					logging.warning('Keep-online ping failed: %s', type(e).__name__)
-			await asyncio.sleep(interval)
+			await asyncio.sleep(wait)
 	except asyncio.CancelledError:
 		pass
 

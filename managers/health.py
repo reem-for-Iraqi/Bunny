@@ -30,6 +30,21 @@ def measure():
 	previous = now, cpu
 	return round(now-started), round(percent, 1), memory_mb(), len(sessions.clients), len(process_manager.kinds), len(asyncio.all_tasks())
 
+faults = {}
+
+
+def note_disconnect(uid, kind):
+	# البند 125: لا استدراك تلقائي؛ يُسجَّل الانقطاع ويظهر في حالة النظام عند المالك.
+	faults[uid] = (time.time(), kind)
+
+
+def last_fault(uid):
+	stamp, kind = faults.get(uid, (None, None))
+	if stamp is None:
+		return '-'
+	return f"{kind} · {int((time.time() - stamp) / 60)}m"
+
+
 def report(uid):
 	sample = measure()
 	samples.append(sample)
@@ -43,7 +58,7 @@ def report(uid):
 		age = '?'
 	return i18n.text(uid, 'advanced.report', uptime=int((time.monotonic()-started)/60), cpu=cpu,
 		memory=missing if memory is None else memory, peak=peak, users=len(sessions.clients),
-		tasks=len(process_manager.kinds), total=total, disk=disk, age=age,
+		tasks=len(process_manager.kinds), total=total, disk=disk, age=age, disconnect=last_fault(uid),
 		status={None:'-',True:'OK',False:'ERROR'}[integrity])
 
 def sizes():

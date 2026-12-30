@@ -185,6 +185,9 @@ async def watch(user_id):
 			return
 		except temporary as e:
 			logging.warning('Reconnect: %s', type(e).__name__)
+			# البنود 125 و146: يُسجَّل الانقطاع للحالة، والانتظار يحترم المدة المطلوبة.
+			from managers import health
+			health.note_disconnect(user_id, type(e).__name__)
 			wait = getattr(e, 'seconds', 0)
 		except Exception as e:
 			logging.warning("Connection paused: %s", type(e).__name__)
