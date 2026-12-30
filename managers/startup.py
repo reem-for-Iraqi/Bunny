@@ -120,6 +120,17 @@ async def upgrade_report():
 	await notify('Bunny · ' + upgrade_report_text(value))
 	path.unlink(missing_ok=True)
 
+async def restore_report():
+	# البند 141: علامة استعادة متبقية تعني قطعاً قبل تثبيت القاعدة؛ يُبلَّغ المالك وتُغلق العلامة قبل بدء الجلسات.
+	from database import restore
+	value = restore.read_marker()
+	if value is None:
+		return
+	restore.clear_marker()
+	logging.error('Restore interrupted at phase %s', value.get('phase', '?'))
+	await notify('Bunny · ' + i18n.text(config.OWNER_ID, 'owner.restore_interrupted'))
+
+
 async def initialize(setup):
 	incident = Incident()
 	delay = 5
@@ -127,6 +138,7 @@ async def initialize(setup):
 		try:
 			setup()
 			await db.init_db()
+			await restore_report()
 			await upgrade_report()
 			return incident
 		except Exception as exc:

@@ -161,7 +161,8 @@
 		"upgrade_items": "Items",
 		"upgrade_media": "Media files",
 		"upgrade_decrypt": "Decryption (ok · failed)",
-		"upgrade_partial": "Warning: partial copy — a file or a count is missing. Review the database and media before relying on it."
+		"upgrade_partial": "Warning: partial copy — a file or a count is missing. Review the database and media before relying on it.",
+		"restore_interrupted": "A restore stopped before the database was replaced. Media may be partial; check it and run the restore again if needed."
 	},
 	"mute": {
 		"title": "Manage muted users",

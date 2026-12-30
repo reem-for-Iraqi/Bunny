@@ -1,3 +1,4 @@
+import json
 import logging
 import os
 import shutil
@@ -8,6 +9,33 @@ from contextlib import closing, ExitStack
 from pathlib import Path
 from database import archive, media, migration, snapshots
 import config
+
+def marker_path():
+	# البند 141: علامة نية قبل تثبيت الملفات، تُفحص عند الإقلاع.
+	return Path(config.DB_PATH).resolve().parent / 'restore.intent'
+
+
+def write_marker(phase):
+	path = marker_path()
+	path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+	snapshots.atomic(path, json.dumps({'phase': phase, 'stamp': time.time()}).encode())
+
+
+def clear_marker():
+	try:
+		marker_path().unlink(missing_ok=True)
+	except OSError:
+		pass
+
+
+def read_marker():
+	try:
+		return json.loads(marker_path().read_text())
+	except FileNotFoundError:
+		return None
+	except (OSError, ValueError):
+		return {}
+
 
 def prepare_target(target, staged, rollback):
 	if not target.exists():
@@ -77,12 +105,18 @@ def apply(path, digest, recovery=False):
 		if recovery:
 			if any(os.path.lexists(str(dest)+suffix) for suffix in ('','-wal','-shm','-journal')):
 				raise ValueError('Recovery needs a clean destination')
-			install_files(stage, files, rollback)
+			write_marker('files')
 			try:
-				snapshots.atomic(dest, data, exclusive=True)
-			finally:
-				if dest.exists():
-					rollback.pop_all()
+				install_files(stage, files, rollback)
+				try:
+					snapshots.atomic(dest, data, exclusive=True)
+				finally:
+					if dest.exists():
+						rollback.pop_all()
+			except BaseException:
+				clear_marker()
+				raise
+			clear_marker()
 			return
 		with closing(sqlite3.connect(dest)) as current:
 			migration.check(current)
@@ -92,9 +126,15 @@ def apply(path, digest, recovery=False):
 			source.commit()
 			current_files = archive.validate(source)
 			files = {n:p for n,p in files.items() if n in current_files}
-			install_files(stage, files, rollback)
-			source.backup(current)
-			rollback.pop_all()
+			write_marker('files')
+			try:
+				install_files(stage, files, rollback)
+				source.backup(current)
+				rollback.pop_all()
+			except BaseException:
+				clear_marker()
+				raise
+			clear_marker()
 		try:
 			snapshots.prune()
 		except Exception as exc:

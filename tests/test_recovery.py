@@ -29,6 +29,20 @@ class Recovery(Case):
 		await db.complete(archive.create, self.file)
 		return archive.digest(self.file)
 
+	async def test_restore_marker_reported(self):
+		from database import restore
+		from managers import startup
+		# البند 141: علامة استعادة متبقية تُبلَّغ وتُغلق قبل بدء الجلسات.
+		restore.write_marker('files')
+		self.assertTrue(restore.marker_path().is_file())
+		self.assertEqual(restore.read_marker()['phase'], 'files')
+		with patch.object(startup, 'notify', AsyncMock()) as notify:
+			await startup.restore_report()
+		notify.assert_awaited_once()
+		self.assertFalse(restore.marker_path().is_file())
+		await startup.restore_report()
+		self.assertFalse(restore.marker_path().is_file())
+
 	async def test_snapshot(self):
 		digest = await self.create()
 		content = self.path.read_bytes()
