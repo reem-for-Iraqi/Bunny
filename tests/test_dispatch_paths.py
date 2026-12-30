@@ -196,6 +196,21 @@ class Routes(screens.ScreenCase):
 		# البند 58: الاسم يُحدَّث بصمت عند تغيّره.
 		update.assert_awaited_once_with(2, 42, 'New')
 
+	async def test_monitor_names_survive_one_failed_row(self):
+		# R15: فشل كتابة صف لا يمنع الصف التالي ولا يُسقط المهمة.
+		from managers import session_manager
+		first, second = AsyncMock(), AsyncMock()
+		first.get_entity.return_value = Row(first_name='A')
+		second.get_entity.return_value = Row(first_name='B')
+		rows = [dict(db_user_id=2, target_id=42, target_name='Old'), dict(db_user_id=3, target_id=43, target_name='Old')]
+		update = AsyncMock(side_effect=[OSError('disk'), None])
+		with patch.dict(session_manager.clients, {2: first, 3: second}), \
+			patch.object(monitor.models, 'all_monitored_users', AsyncMock(return_value=rows)), \
+			patch.object(monitor.models, 'update_monitor_name', update):
+			await monitor.check_names()
+		self.assertEqual(update.await_count, 2)
+		update.assert_awaited_with(3, 43, 'B')
+
 	async def test_logger_counts_dropped_records(self):
 		import logging, queue
 		from utils import logger

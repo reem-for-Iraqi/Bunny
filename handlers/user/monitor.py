@@ -225,24 +225,29 @@ async def names(bot):
 	# البند 58: فحص أسماء المراقَبين كل ست ساعات، صامت، ويُحدَّث الاسم المحفوظ عند تغيّره.
 	while True:
 		await asyncio.sleep(NAME_PERIOD)
-		from managers import session_manager
-		try:
-			rows = await models.all_monitored_users()
-		except Exception as exc:
-			logging.warning("Monitor names read failed: %s", type(exc).__name__)
+		await check_names()
+
+
+async def check_names():
+	# R15: فشل صف واحد قراءةً أو كتابةً لا يوقف بقية الصفوف ولا يُسقط المهمة كلها.
+	from managers import session_manager, permissions
+	try:
+		rows = await models.all_monitored_users()
+	except Exception as exc:
+		logging.warning("Monitor names read failed: %s", type(exc).__name__)
+		return
+	for row in rows:
+		client = session_manager.clients.get(row["db_user_id"])
+		if client is None or not permissions.allowed(row["db_user_id"], "monitor"):
 			continue
-		for row in rows:
-			client = session_manager.clients.get(row["db_user_id"])
-			if client is None:
-				continue
-			try:
-				entity = await client.get_entity(row["target_id"])
-			except Exception as exc:
-				logging.warning("Monitor name check failed: %s", type(exc).__name__)
-				continue
+		try:
+			entity = await client.get_entity(row["target_id"])
 			name = getattr(entity, "first_name", "") or getattr(entity, "title", "")
 			if name and name != row["target_name"]:
 				await models.update_monitor_name(row["db_user_id"], row["target_id"], name)
+		except Exception as exc:
+			logging.warning("Monitor name check failed: %s", type(exc).__name__)
+			continue
 
 
 def register_monitor_handlers(bot):
