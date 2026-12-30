@@ -71,6 +71,27 @@ class Controls(Case):
 		await session_manager.clear_tasks(2)
 		self.assertFalse(mute_incoming.queues)
 
+	async def test_failed_send_keeps_item_consumed(self):
+		# البند 91: لا حجز ولا إعادة إرسال — العنصر يُستهلك ويُحسب مرسلاً والطابور يكمل.
+		await models.add_muted_user(2, 6, 'demo', 5, 'user')
+		await models.add_list(2, 'first', ['a', 'b'])
+		await models.update_settings(2, mute_reply=1, active_list_id=1)
+		event = Record(chat_id=6, sender_id=5, delete=AsyncMock(), client=None)
+		sent = []
+		async def send(client, chat, item, *args, **kwargs):
+			sent.append(item)
+			if item == 'a':
+				raise ConnectionError('dropped')
+		with patch.object(sending_task, 'send_item', send):
+			await mute_incoming.process_mute_incoming(event, 2)
+			self.assertEqual(sent, ['a'])
+			key = (2, 6, 1)
+			self.assertEqual(list(mute_incoming.queues.get(key, [])), ['b'])
+			await mute_incoming.process_mute_incoming(event, 2)
+		self.assertEqual(sent, ['a', 'b'])
+		await session_manager.clear_tasks(2)
+		self.assertFalse(mute_incoming.queues)
+
 	async def test_repeat(self):
 		event = Record(chat_id=3, client=None)
 		await models.update_settings(2, interval_ms=1)
