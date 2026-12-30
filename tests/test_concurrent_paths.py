@@ -255,6 +255,31 @@ class InFlight(screens.ScreenCase):
 			await jobs.active_processes[2][7]
 		self.assertEqual(self.event.client.send_message.await_count, 2)
 
+	async def test_too_long_item_is_skipped_alone(self):
+		from telethon import errors as tg_errors
+		# البند 105: رفض الطول يتخطى العنصر وحده وتكمل القائمة، والعدّ يتجاهل الترقيم والتشكيل والمسافات.
+		self.assertEqual(sending_task.count_chars('مَرْحَبًا، بِك!'), 7)
+		long_text = 'ا' * (sending_task.MAX_ITEM_CHARS + 1)
+		settings = await models.get_settings(2)
+		self.assertFalse(await sending_task.try_item(self.event.client, 7, long_text))
+		self.event.client.send_message.assert_not_awaited()
+		self.event.client.send_message.side_effect = tg_errors.MessageTooLongError(request=None)
+		self.assertFalse(await sending_task.try_item(self.event.client, 7, 'short'))
+		self.event.client.send_message.side_effect = None
+		await sending_task.start_sending_task(self.event, None, 2, settings, ['ok'])
+		await jobs.active_processes[2][7]
+		self.assertEqual(self.event.client.send_message.await_args.args[1], 'ok')
+
+	async def test_creation_rejects_long_item(self):
+		from handlers.user import list_editor
+		data = dict(items=[], state='list_ask_content')
+		long_line = 'ب' * (list_editor.MAX_ITEM_CHARS + 1)
+		e = Row(sender_id=2, message=Row(media=None), delete=AsyncMock())
+		with patch.object(list_editor, 'show_count', AsyncMock()) as show:
+			await list_editor.add_content(e, AsyncMock(), data, long_line + chr(10) + 'قصير')
+			self.assertEqual([item['content'] for item in data['items']], ['قصير'])
+			self.assertEqual(show.await_args.args[3], 'too_long')
+
 	async def test_reply_falls_back_to_same_speaker(self):
 		self.event.client.get_messages.side_effect = [None, [Row(sender_id=9, chat_id=7, id=55)]]
 		await sending_task.start_sending_task(

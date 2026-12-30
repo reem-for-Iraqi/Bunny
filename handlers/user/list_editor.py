@@ -6,6 +6,7 @@ from database import db, models
 import asyncio
 import unicodedata
 import config
+from handlers.user.sending_task import MAX_ITEM_CHARS, count_chars
 import uuid
 import re
 from handlers.user import draft_downloads
@@ -138,9 +139,14 @@ async def add_content(event, client, data, text):
 		added, key = 1, 'media_added'
 	else:
 		task = None
-		items = lines(text)
+		candidates = lines(text)
+		# البند 105: لا يُقبل عنصر أطول من 2500 حرف عند الإنشاء، ويُخبر المالك بالعدد المتجاهَل.
+		items = [item for item in candidates if count_chars(item['content']) <= MAX_ITEM_CHARS]
+		dropped = len(candidates) - len(items)
 		data['items'].extend(items)
 		added, key = len(items), 'added_success' if items else 'failed'
+		if dropped and items:
+			key = 'too_long'
 	set_state(uid, 'list_ask_content', data)
 	await event.delete()
 	# Yield to ready downloads without waiting on network I/O.

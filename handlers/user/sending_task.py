@@ -1,4 +1,5 @@
 import asyncio
+import unicodedata
 from database import media
 import random
 import logging
@@ -8,6 +9,14 @@ from managers import media_cache
 from handlers.user.media_attributes import upload_options
 from managers import process_manager
 from handlers.user import reply_target
+
+MAX_ITEM_CHARS = 2500
+
+
+def count_chars(text):
+	# البند 105: العدّ لا يشمل علامات الترقيم ولا التشكيل ولا المسافات.
+	return sum(1 for char in str(text) if unicodedata.category(char)[0] not in 'PZ' and unicodedata.category(char) != 'Mn')
+
 
 def parse_item(item):
 	if isinstance(item, dict):
@@ -95,8 +104,16 @@ async def send_media(client, chat_id, item, options, valid):
 
 
 async def try_item(client, chat_id, item, *args, **kwargs):
+	# البند 105: العنصر الأطول من الحد يُتخطى وحده ولا يوقف بقية القائمة، ولا يُقصّ نصّه.
+	parsed = parse_item(item)
+	if parsed['type'] == 'text' and count_chars(parsed.get('content', '')) > MAX_ITEM_CHARS:
+		logging.warning('Item skipped: too long')
+		return False
 	try:
 		await send_item(client, chat_id, item, *args, **kwargs)
+	except errors.MessageTooLongError as exc:
+		logging.warning('Item skipped: %s', type(exc).__name__)
+		return False
 	except REJECTED as exc:
 		if parse_item(item)['type'] not in ('media', 'sticker', 'voice'):
 			raise
