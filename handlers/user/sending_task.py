@@ -56,7 +56,15 @@ def parse_item(item):
 		return item
 	return {"type": "text", "content": str(item)}
 
+def album_parts(item):
+	# البند 89: الألبوم عنصر واحد يحمل أجزاءه بترتيبها، وكل جزء ملف مستقل.
+	return [part for part in item.get('parts') or [] if isinstance(part, dict)]
+
+
 def available(item, client=None):
+	if isinstance(item, dict) and item.get('type') == 'album':
+		parts = album_parts(item)
+		return bool(parts) and all(available(part, client) for part in parts)
 	if not isinstance(item, dict) or item.get('type') not in ('voice', 'media', 'sticker'):
 		return True
 	try:
@@ -94,6 +102,8 @@ async def send_item(client, chat_id, item, prefix="", suffix="", reply_to=None, 
 	content = parsed.get("content", "")
 	final_msg = f"{mention_text}{prefix}{content}{suffix}"
 
+	if parsed['type'] == 'album':
+		return await send_album(client, chat_id, parsed, mention_text, prefix, suffix, reply_to, parse_mode, valid)
 	if parsed['type'] not in ('media', 'voice', 'sticker'):
 		entities = build_entities(parsed, mention_text, prefix, content, suffix, mention_id)
 		if entities:
@@ -117,6 +127,25 @@ REJECTED = STALE + (
 	errors.MediaCaptionTooLongError, errors.SendMessageMediaInvalidError,
 	errors.StickerMimeInvalidError, errors.StickerDocumentInvalidError, errors.StickersetInvalidError,
 )
+
+
+async def send_album(client, chat_id, item, mention_text, prefix, suffix, reply_to, parse_mode, valid):
+	parts = album_parts(item)
+	if not parts:
+		return
+	if len(parts) == 1:
+		return await send_item(client, chat_id, parts[0], prefix, suffix, reply_to=reply_to)
+	if valid and not valid():
+		return
+	files, captions = [], []
+	for index, part in enumerate(parts):
+		files.append(media.resolve(part['file_path']))
+		caption = part.get('caption', '')
+		head = f"{mention_text}{prefix}" if index == 0 else ''
+		tail = suffix if index == len(parts) - 1 else ''
+		captions.append(f"{head}{caption}{tail}".strip() or None)
+	# البند 89: الألبوم يُرسل وحدة واحدة بترتيبه؛ تيليجرام يقبل عشرة ملفات في الألبوم الواحد.
+	return await client.send_file(chat_id, files[:10], caption=captions[:10], reply_to=reply_to, parse_mode=parse_mode)
 
 
 async def send_media(client, chat_id, item, options, valid):
@@ -156,7 +185,7 @@ async def try_item(client, chat_id, item, *args, **kwargs):
 		logging.warning('Item skipped: %s', type(exc).__name__)
 		return False
 	except REJECTED as exc:
-		if parse_item(item)['type'] not in ('media', 'sticker', 'voice'):
+		if parse_item(item)['type'] not in ('media', 'sticker', 'voice', 'album'):
 			raise
 		logging.warning('Media skipped: %s', type(exc).__name__)
 		return False

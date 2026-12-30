@@ -134,6 +134,22 @@ async def download(event, data):
 		path.unlink(missing_ok=True)
 		raise
 
+async def download_album(event, data):
+	# البند 89: ألبوم واحد يُحفظ عنصراً واحداً يحمل أجزاءه بترتيب وصولها.
+	items = []
+	try:
+		for part in getattr(event, 'parts', [event]):
+			items.extend(await download(part, data))
+	except BaseException:
+		for item in items:
+			Path(item['file_path']).unlink(missing_ok=True)
+			data.setdefault('drafts', set()).discard(item['file_path'])
+		raise
+	if len(items) < 2:
+		return items
+	return [{"type": "album", "parts": items}]
+
+
 def list_back(data):
 	if data.get('is_append'):
 		return f"list_manage_{data['list_id']}".encode()
@@ -171,8 +187,9 @@ async def create_list_process(event, client):
 async def add_content(event, client, data, text):
 	uid = event.sender_id
 	media = event.message.media
-	if media and not isinstance(media, types.MessageMediaWebPage):
-		task = draft_downloads.enqueue(event, data, download)
+	album = bool(getattr(event, 'parts', None))
+	if album or (media and not isinstance(media, types.MessageMediaWebPage)):
+		task = draft_downloads.enqueue(event, data, download_album if album else download)
 		if task is None:
 			return await show_count(event, client, data, 'failed', draft_downloads.count(data, 0))
 		added, key = 1, 'media_added'

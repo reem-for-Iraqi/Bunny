@@ -1,0 +1,62 @@
+"""البند 89 (الشق الثاني): الألبوم الصادر عنصر واحد يُحفظ ويُرسل وحدة واحدة."""
+from types import SimpleNamespace as Record
+from unittest.mock import AsyncMock, patch
+
+from handlers.user import list_editor, sending_task
+from tests.support import Case
+
+
+def media_part(name, caption=''):
+	return {"type": "media", "file_path": f"/tmp/{name}.jpg", "caption": caption}
+
+
+class AlbumCreate(Case):
+	async def test_album_saved_as_one_item_in_order(self):
+		parts = [Record(message=Record(media='a'), sender_id=2), Record(message=Record(media='b'), sender_id=2),
+			Record(message=Record(media='c'), sender_id=2)]
+		event = Record(parts=parts, sender_id=2, message=parts[0].message)
+		data = {'items': []}
+
+		async def fake_download(part, data):
+			return [media_part(part.message.media, part.message.media.upper())]
+
+		with patch.object(list_editor, 'download', fake_download):
+			items = await list_editor.download_album(event, data)
+		self.assertEqual(len(items), 1)
+		self.assertEqual(items[0]['type'], 'album')
+		self.assertEqual([part['file_path'] for part in items[0]['parts']],
+			['/tmp/a.jpg', '/tmp/b.jpg', '/tmp/c.jpg'])
+
+	async def test_failed_part_adds_nothing(self):
+		parts = [Record(message=Record(media='a'), sender_id=2), Record(message=Record(media='b'), sender_id=2)]
+		event = Record(parts=parts, sender_id=2, message=parts[0].message)
+		data = {'items': []}
+
+		async def fake_download(part, data):
+			if part.message.media == 'b':
+				raise OSError('download failed')
+			return [media_part('a')]
+
+		with patch.object(list_editor, 'download', fake_download), \
+				patch.object(list_editor.Path, 'unlink') as unlink:
+			with self.assertRaises(OSError):
+				await list_editor.download_album(event, data)
+		unlink.assert_called_once_with(missing_ok=True)
+
+	async def test_album_sent_as_one_media_group(self):
+		client = AsyncMock()
+		item = {"type": "album", "parts": [media_part('a', 'one'), media_part('b'), media_part('c', 'three')]}
+		with patch.object(sending_task.media, 'resolve', lambda path: path):
+			await sending_task.send_item(client, 7, item, prefix='<', suffix='>')
+		client.send_file.assert_awaited_once()
+		files = client.send_file.await_args.args[1]
+		captions = client.send_file.await_args.kwargs['caption']
+		self.assertEqual(files, ['/tmp/a.jpg', '/tmp/b.jpg', '/tmp/c.jpg'])
+		self.assertEqual(captions[0], '<one')
+		self.assertEqual(captions[1], None)
+		self.assertEqual(captions[2], 'three>')
+
+	async def test_album_unavailable_when_a_part_is_missing(self):
+		item = {"type": "album", "parts": [media_part('a'), media_part('missing')]}
+		with patch.object(sending_task.media, 'resolve', lambda path: list_editor.Path(path)):
+			self.assertFalse(sending_task.available(item))
