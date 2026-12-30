@@ -136,7 +136,8 @@ async def complete(event, client, attempt):
 	# البند 39: الربط ليس اتصالاً جاهزاً؛ نتحقق من نتيجة بدء العامل قبل رسالة النجاح.
 	ready = False
 	try:
-		ready = await session_manager.start_session(user_id)
+		# R14: الربط ليس جهوزية؛ يُنتظر التفعيل الناجح بمدة محدودة بلا إلغاء لبدء الجلسة.
+		ready = await session_manager.start_session(user_id) and await session_manager.wait_ready(user_id)
 	except Exception as exc:
 		logging.warning('Session start failed: %s', type(exc).__name__)
 	key = 'auth.success' if ready else 'auth.linked_not_ready'

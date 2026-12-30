@@ -14,6 +14,9 @@ import config
 
 clients = {}
 workers = {}
+# R14: إشارة تجهيز لكل عامل تُكملها التفعيل الناجح، فلا يُعدّ العامل المجدول اتصالاً جاهزاً.
+ready = {}
+READY_TIMEOUT = 8
 offline = {}
 stalled = set()
 # البند 135: حالة العمال المتوقفين مع السبب، تقرأها الصحة.
@@ -52,8 +55,29 @@ async def start_session(user_id):
 			return False
 		if user_id not in workers or workers[user_id].done():
 			process_manager.blocked.discard(user_id)
+			ready[user_id] = asyncio.Event()
 			spawn_worker(user_id)
 		return True
+
+
+def mark_ready(user_id):
+	event = ready.get(user_id)
+	if event is not None:
+		event.set()
+
+
+async def wait_ready(user_id, timeout=None):
+	"""R14: انتظار محدود لإشارة التجهيز الفعلية؛ انتهاء المدة لا يلغي بدء الجلسة."""
+	event = ready.get(user_id)
+	if event is None:
+		event = ready[user_id] = asyncio.Event()
+	if event.is_set():
+		return True
+	try:
+		await asyncio.wait_for(event.wait(), READY_TIMEOUT if timeout is None else timeout)
+	except (asyncio.TimeoutError, TimeoutError):
+		return False
+	return True
 
 def spawn_worker(user_id):
 	stalled.discard(user_id)
@@ -80,6 +104,7 @@ async def clear_tasks(user_id):
 	forget_account(user_id)
 	list_editor.drop_account(user_id)
 	keep_online.stop_recheck(user_id)
+	ready.pop(user_id, None)
 	await asyncio.gather(cancel_handlers(user_id), keep_online.stop(user_id), clear_queues(user_id), process_manager.stop(user_id))
 	for key in list(range_starts):
 		if key[0] == user_id:
@@ -127,6 +152,7 @@ async def activate(client, user_id):
 		return
 	register_user_client_handlers(client, user_id)
 	clients[user_id] = client
+	mark_ready(user_id)
 	keep_online.start_recheck(user_id)
 	if settings['keep_online']:
 		keep_online.start(user_id)

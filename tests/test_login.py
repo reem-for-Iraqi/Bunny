@@ -24,6 +24,9 @@ def fake_client(account=2):
 def message(text):
 	return SimpleNamespace(sender_id=2, raw_text=text, delete=AsyncMock())
 
+REAL_WAIT_READY = session_manager.wait_ready
+
+
 class Login(Case):
 	async def asyncSetUp(self):
 		await super().asyncSetUp()
@@ -33,6 +36,8 @@ class Login(Case):
 		self.enterContext(patch.dict(ui.user_data, clear=True))
 		self.screen = self.enterContext(patch.object(auth, 'send_or_edit', AsyncMock()))
 		self.begin = self.enterContext(patch.object(session_manager, 'start_session', AsyncMock()))
+		# R14: الجهوزية تُقاس بإشارة التفعيل لا بجدولة العامل.
+		self.ready = self.enterContext(patch.object(session_manager, 'wait_ready', AsyncMock(return_value=True)))
 
 	async def asyncTearDown(self):
 		await linking.close()
@@ -85,6 +90,28 @@ class Login(Case):
 		self.begin.return_value = False
 		await self.run_flow(client, phone, code)
 		self.shown('auth.linked_not_ready')
+		self.assertEqual(await models.get_session(2), 'simulated-session')
+
+	async def test_wait_ready_needs_activation(self):
+		# R14: العامل المجدول وحده ليس دليلاً على اتصال جاهز؛ الإشارة تُكملها التفعيل.
+		import asyncio
+		from managers import session_manager
+		self.enterContext(patch.multiple(session_manager, ready={}, clients={}))
+		self.enterContext(patch.object(session_manager, 'wait_ready', REAL_WAIT_READY))
+		self.assertFalse(await session_manager.wait_ready(2, 0.01))
+		session_manager.ready[2] = asyncio.Event()
+		self.assertFalse(await session_manager.wait_ready(2, 0.01))
+		session_manager.mark_ready(2)
+		self.assertTrue(await session_manager.wait_ready(2, 0.01))
+
+	async def test_ready_timeout_shows_linked_not_ready(self):
+		# R14: انتهاء مهلة الجهوزية لا يلغي بدء الجلسة، ويُعرض «مرتبط غير جاهز».
+		client = fake_client()
+		self.ready.return_value = False
+		await self.run_flow(client, phone, code)
+		self.shown('auth.linked_not_ready')
+		self.begin.assert_awaited_once_with(2)
+		self.ready.assert_awaited_once_with(2)
 		self.assertEqual(await models.get_session(2), 'simulated-session')
 
 	async def test_input_deleted_before_use_and_not_logged(self):
