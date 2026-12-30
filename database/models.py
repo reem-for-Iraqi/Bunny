@@ -99,6 +99,21 @@ async def add_muted_user(db_user_id, chat_id, chat_name, target_user_id, target_
 async def get_muted_users(db_user_id):
 	return await db.fetchall("SELECT * FROM muted_users WHERE db_user_id = ?", (db_user_id,))
 
+
+async def muted_chat_ids(db_user_id):
+	# البند 87: الفحص الدوري يمشي على المحادثات التي لها سجل كتم فقط.
+	rows = await db.fetchall("SELECT DISTINCT chat_id FROM muted_users WHERE db_user_id = ?", (db_user_id,))
+	return [row['chat_id'] for row in rows]
+
+
+async def move_muted_chat(db_user_id, old_chat_id, new_chat_id):
+	# البند 87: نقل سجلات الكتم عند ترقية المجموعة، مع منع التكرار عند إعادة وصول الحدث.
+	def move(conn):
+		conn.execute("UPDATE OR IGNORE muted_users SET chat_id = ? WHERE db_user_id = ? AND chat_id = ?",
+			(new_chat_id, db_user_id, old_chat_id))
+		conn.execute("DELETE FROM muted_users WHERE db_user_id = ? AND chat_id = ?", (db_user_id, old_chat_id))
+	return await db.run(move)
+
 async def remove_muted_user_by_id(db_user_id, mute_id):
 	def remove(conn):
 		args = mute_id, db_user_id

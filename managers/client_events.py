@@ -4,7 +4,7 @@ from collections import OrderedDict
 import time
 import asyncio
 from managers.keywords import conflicts, normalize, accepts, ambiguous
-from telethon import events
+from telethon import events, types
 from telethon.errors.rpcerrorlist import AuthKeyDuplicatedError
 from database import models
 from managers import process_manager, permissions
@@ -276,4 +276,18 @@ def register_user_client_handlers(client, db_user_id):
 		return
 	handler = partial(user_message_handler, db_user_id=db_user_id)
 	client.add_event_handler(handler, events.NewMessage)
+	# البند 87: حدث الترقية الرسمي ينقل سجلات الكتم فوراً.
+	client.add_event_handler(partial(migration_handler, db_user_id=db_user_id),
+		events.ChatAction(func=lambda event: isinstance(getattr(event, 'action', None), types.MessageActionChatMigrateTo)))
 	client._bunny_bound = True
+
+
+async def migration_handler(event, db_user_id: int):
+	try:
+		from handlers.user.mute import migrate_muted_chat, upgraded_chat_id
+		channel_id = getattr(event.action, 'channel_id', None)
+		if channel_id is None:
+			return
+		await migrate_muted_chat(db_user_id, event.chat_id, upgraded_chat_id(channel_id))
+	except Exception as exc:
+		logging.warning('Mute migration failed: %s', type(exc).__name__)

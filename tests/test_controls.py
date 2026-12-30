@@ -71,6 +71,25 @@ class Controls(Case):
 		await session_manager.clear_tasks(2)
 		self.assertFalse(mute_incoming.queues)
 
+	async def test_upgrade_moves_mute_records_once(self):
+		# البند 87: الترقية تنقل سجلات الكتم إلى المعرّف الجديد، وإعادة وصول الحدث لا تكرّر النقل.
+		from handlers.user import mute
+		await models.add_muted_user(2, -1001, 'قديم', 5, 'عضو')
+		await mute.migrate_muted_chat(2, -1001, -1001002)
+		await mute.migrate_muted_chat(2, -1001, -1001002)
+		rows = await models.get_muted_users(2)
+		self.assertEqual([(row['chat_id'], row['target_user_id']) for row in rows], [(-1001002, 5)])
+
+	async def test_daily_recheck_moves_only_muted_chats(self):
+		# البند 87: الفحص الدوري يمشي على محادثات الكتم وحدها ويصلح المعرّف المتغيّر.
+		from handlers.user import mute
+		await models.add_muted_user(2, -1001, 'قديم', 5, 'عضو')
+		client = AsyncMock()
+		client.get_entity.return_value = Record(id=-1001002)
+		self.assertEqual(await mute.recheck_muted_chats(2, client), 1)
+		client.get_entity.assert_awaited_once_with(-1001)
+		self.assertEqual([row['chat_id'] for row in await models.get_muted_users(2)], [-1001002])
+
 	async def test_monitor_alert_drops_read_button_when_original_is_gone(self):
 		# البند 60: الإشعار يبقى بعد حذف الأصل، وزر القراءة يُسقط إذا انحذفت الرسالة.
 		from handlers.user import monitor

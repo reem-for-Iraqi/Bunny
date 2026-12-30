@@ -6,8 +6,23 @@ from telethon.tl.functions.account import UpdateStatusRequest
 import config
 
 MARGIN = 4
+# البند 87: الفحص الدوري لسجلات الكتم مرة كل 24 ساعة.
+MUTE_RECHECK_SECONDS = 24 * 60 * 60
 
 _tasks: typing.Dict[int, asyncio.Task] = {}
+_last_recheck: typing.Dict[int, float] = {}
+
+async def maybe_recheck_mutes(user_id: int, client, now=None):
+	# البند 87: فحص يومي لمحادثات الكتم وحدها، لا يمس بقية المحادثات.
+	import time
+	now = time.monotonic() if now is None else now
+	last = _last_recheck.get(user_id)
+	if last is not None and now - last < MUTE_RECHECK_SECONDS:
+		return 0
+	_last_recheck[user_id] = now
+	from handlers.user.mute import recheck_muted_chats
+	return await recheck_muted_chats(user_id, client)
+
 
 async def _keep_online_loop(user_id: int):
 	from managers import session_manager
@@ -25,6 +40,7 @@ async def _keep_online_loop(user_id: int):
 					logging.warning('Keep-online wait: %s seconds', wait)
 				except Exception as e:
 					logging.warning('Keep-online ping failed: %s', type(e).__name__)
+				await maybe_recheck_mutes(user_id, client)
 			await asyncio.sleep(wait)
 	except asyncio.CancelledError:
 		pass

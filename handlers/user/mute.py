@@ -1,3 +1,4 @@
+import logging
 from telethon import events, Button
 from utils import localization as i18n
 from utils.ui import send_or_edit, get_back_button
@@ -23,6 +24,38 @@ async def mute_dashboard(event, client):
 	
 	text = i18n.text(user_id, 'mute.title') if muted_list else i18n.text(user_id, 'mute.no_muted')
 	await send_or_edit(event, client, text, buttons)
+
+def upgraded_chat_id(channel_id):
+	# البند 87: معرّف المجموعة الخارقة كما يراه تيليجرام.
+	return int(f'-100{channel_id}')
+
+
+async def migrate_muted_chat(user_id, old_chat_id, new_chat_id):
+	# البند 87: نقل سجلات الكتم عند الترقية الرسمية، في نطاق الحساب نفسه، وإعادة وصول الحدث لا تكرّر النقل.
+	from database import models
+	from handlers.user import mute_incoming
+	if old_chat_id == new_chat_id:
+		return False
+	await models.move_muted_chat(user_id, old_chat_id, new_chat_id)
+	mute_incoming.drop_since(user_id, old_chat_id)
+	return True
+
+
+async def recheck_muted_chats(user_id, client):
+	# البند 87: فحص دوري (كل 24 ساعة) على المحادثات التي لها سجل كتم فقط، لالتقاط ترقية فاتت أثناء توقّف البوت.
+	from database import models
+	moved = 0
+	for chat_id in await models.muted_chat_ids(user_id):
+		try:
+			entity = await client.get_entity(chat_id)
+		except Exception as exc:
+			logging.warning('Mute recheck skipped: %s', type(exc).__name__)
+			continue
+		target = getattr(entity, 'id', None)
+		if isinstance(target, int) and target != chat_id and await migrate_muted_chat(user_id, chat_id, target):
+			moved += 1
+	return moved
+
 
 async def remove_muted(event, client):
 	user_id = event.sender_id
