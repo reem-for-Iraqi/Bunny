@@ -515,9 +515,20 @@ class InFlight(screens.ScreenCase):
 		self.bot.delete_messages.side_effect = OSError
 		await ui.send_or_edit(Row(chat_id=2), self.bot, 'replacement')
 		self.assertEqual(ui.last_messages[2], 123)
-		# البند 153: محاولة الحذف بجلسة العضو ثم بالبوت عند التعذر.
-		self.assertEqual(self.bot.delete_messages.await_count, 2)
+		# البند 153 مع R15: الحذف بالعميل المالك للمعرّف وحده، ولا تجربة عميل آخر بلا دليل.
+		self.assertEqual(self.bot.delete_messages.await_count, 1)
 		self.bot.delete_messages.assert_awaited_with(2, 80)
+
+	async def test_stale_screen_is_removed_by_its_owner_only(self):
+		# R15: معرّف شاشة البوت لا يُحذف بجلسة عضو، ومعرّف العضو لا يُحذف بالبوت.
+		bot, member = AsyncMock(), AsyncMock()
+		bot.send_message.return_value = Row(id=11)
+		await ui.send_or_edit(Row(chat_id=2), bot, 'first')
+		member.edit_message.side_effect = OSError('not in this namespace')
+		member.send_message.return_value = Row(id=22)
+		await ui.send_or_edit(Row(chat_id=2), member, 'second')
+		bot.delete_messages.assert_awaited_once_with(2, 11)
+		member.delete_messages.assert_not_awaited()
 
 	async def test_keep_online_survives_one_ping_failure(self):
 		client = AsyncMock(side_effect=[OSError(), None])

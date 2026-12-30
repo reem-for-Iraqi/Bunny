@@ -8,6 +8,14 @@ recent = OrderedDict()
 touched = {}
 
 last_messages: typing.Dict[int, int] = {}
+# R15: مالك كل معرّف شاشة، بمفتاح (الحساب، المعرّف)، فلا يتسرّب مالك قديم إلى معرّف جديد.
+last_owners: typing.Dict[tuple, object] = {}
+
+
+def remember_owner(user_id, message_id, client):
+	last_owners[(user_id, message_id)] = client
+	if len(last_owners) > 4096:
+		last_owners.pop(next(iter(last_owners)))
 user_states: typing.Dict[int, str] = {}
 user_data: typing.Dict[int, dict] = {}
 
@@ -42,10 +50,13 @@ async def send_or_edit(event: typing.Union[events.NewMessage.Event, events.Callb
 	if not user_id:
 		user_id = event.chat_id
 		
+	# R15: معرّف الشاشة يخص العميل الذي أنشأها؛ لا يُحرَّر ولا يُحذف بمعرّف عميل آخر.
+	owner = last_owners.get((user_id, last_messages.get(user_id)))
 	if not force_new and user_id in last_messages:
 		try:
 			msg = await client.edit_message(user_id, last_messages[user_id], text, buttons=buttons, **kwargs)
 			if msg:
+				remember_owner(user_id, msg.id, client)
 				return msg
 		except errors.MessageNotModifiedError:
 			return
@@ -55,22 +66,21 @@ async def send_or_edit(event: typing.Union[events.NewMessage.Event, events.Callb
 	kwargs.setdefault("silent", True)
 	msg = await client.send_message(user_id, text, buttons=buttons, **kwargs)
 	if user_id in last_messages:
-		# البند 153: لا شاشتان؛ الحذف بجلسة العضو نفسها ثم بالبوت عند التعذر.
-		await remove_stale(client, user_id, last_messages[user_id])
+		# البند 153 مع R15: لا شاشتان؛ الحذف بالعميل المالك للمعرّف وحده.
+		await remove_stale(owner or client, user_id, last_messages[user_id])
 	last_messages[user_id] = msg.id
+	remember_owner(user_id, msg.id, client)
 	return msg
 
+
 async def remove_stale(client, user_id, message_id):
-	from managers import session_manager
-	for candidate in (client, session_manager.bot_client):
-		if not candidate:
-			continue
-		try:
-			await candidate.delete_messages(user_id, message_id)
-			return True
-		except Exception:
-			continue
-	return False
+	if not client:
+		return False
+	try:
+		await client.delete_messages(user_id, message_id)
+		return True
+	except Exception:
+		return False
 
 
 def get_back_button(text: str, data: bytes):
