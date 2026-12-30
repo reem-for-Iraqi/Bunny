@@ -302,8 +302,11 @@ def register_user_client_handlers(client, db_user_id):
 	client.add_event_handler(handler, events.NewMessage)
 	# البند 87: حدث الترقية الرسمي ينقل سجلات الكتم فوراً.
 	client.add_event_handler(partial(deleted_handler, db_user_id=db_user_id), events.MessageDeleted)
+	# R05: رسالة الترقية خدمة (MessageService)، فلا يبنيها ChatAction ولا NewMessage؛
+	# يُلتقط التحديث الخام بمرشّح ضيّق على إجراء الترقية الرسمي وحده.
 	client.add_event_handler(partial(migration_handler, db_user_id=db_user_id),
-		events.ChatAction(func=lambda event: isinstance(getattr(event, 'action', None), types.MessageActionChatMigrateTo)))
+		events.Raw([types.UpdateNewMessage, types.UpdateNewChannelMessage],
+			func=lambda update: isinstance(getattr(getattr(update, 'message', None), 'action', None), types.MessageActionChatMigrateTo)))
 	client._bunny_bound = True
 
 
@@ -313,12 +316,18 @@ async def deleted_handler(event, db_user_id: int):
 	reply_target.forget(event.chat_id, getattr(event, 'deleted_ids', None))
 
 
-async def migration_handler(event, db_user_id: int):
+async def migration_handler(update, db_user_id: int):
 	try:
 		from handlers.user.mute import migrate_muted_chat, upgraded_chat_id
-		channel_id = getattr(event.action, 'channel_id', None)
-		if channel_id is None:
+		from telethon import utils
+		message = getattr(update, 'message', None)
+		action = getattr(message, 'action', None)
+		# R05: لا ترحيل إلا من إجراء الترقية الرسمي على المجموعة القديمة نفسها.
+		if not isinstance(action, types.MessageActionChatMigrateTo) or action.channel_id is None:
 			return
-		await migrate_muted_chat(db_user_id, event.chat_id, upgraded_chat_id(channel_id))
+		peer = getattr(message, 'peer_id', None)
+		if peer is None:
+			return
+		await migrate_muted_chat(db_user_id, utils.get_peer_id(peer), upgraded_chat_id(action.channel_id))
 	except Exception as exc:
 		logging.warning('Mute migration failed: %s', type(exc).__name__)

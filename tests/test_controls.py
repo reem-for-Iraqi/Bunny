@@ -172,6 +172,27 @@ class Controls(Case):
 		keep_online.stop_recheck(2)
 		self.assertNotIn(2, keep_online._recheck_tasks)
 
+	async def test_migration_service_update_is_registered_and_moves_rows(self):
+		# R05: رسالة الترقية خدمة لا يبنيها ChatAction؛ يُلتقط التحديث الخام ويُنقل السجل مرة واحدة.
+		import datetime
+		from telethon import types
+		from managers import client_events
+		await models.add_muted_user(2, -123, 'قديم', 5, 'عضو')
+		message = types.MessageService(id=1, peer_id=types.PeerChat(123), date=datetime.datetime(2026, 1, 1),
+			action=types.MessageActionChatMigrateTo(channel_id=1002))
+		update = types.UpdateNewMessage(message=message, pts=1, pts_count=1)
+		client = Mock()
+		client._bunny_bound = False
+		with patch.object(client_events, 'user_message_handler'), patch.object(client_events, 'deleted_handler'), patch.object(client_events, 'migration_handler', Mock()) as handler:
+			client_events.register_user_client_handlers(client, 2)
+		raw = [call.args[1] for call in client.add_event_handler.call_args_list if call.args[0].keywords.get('db_user_id') == 2 and isinstance(call.args[1], events.Raw)]
+		self.assertEqual(len(raw), 1)
+		self.assertTrue(raw[0].filter(update))
+		self.assertFalse(raw[0].filter(types.UpdateNewMessage(message=types.Message(id=2, peer_id=types.PeerChat(123), date=datetime.datetime(2026, 1, 1), message='x'), pts=1, pts_count=1)))
+		await client_events.migration_handler(update, 2)
+		await client_events.migration_handler(update, 2)
+		self.assertEqual([(row['chat_id'], row['target_user_id']) for row in await models.get_muted_users(2)], [(-1000000001002, 5)])
+
 	async def test_monitor_alert_drops_read_button_when_original_is_gone(self):
 		# البند 60: الإشعار يبقى بعد حذف الأصل، وزر القراءة يُسقط إذا انحذفت الرسالة.
 		from handlers.user import monitor
