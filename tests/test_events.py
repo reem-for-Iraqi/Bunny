@@ -31,6 +31,17 @@ class Events(Case):
 		msg.fwd_from = True
 		self.assertFalse(transfers.original(msg))
 
+	async def test_unclassified_alert(self):
+		from handlers.user import transfer_checks as checks
+		from utils import localization
+		localization.load_messages()
+		with patch.object(checks, 'send_notification', AsyncMock()) as send:
+			self.assertIsNone(checks.classify(notice(size=47)))
+			await asyncio.sleep(0)
+		send.assert_awaited_once()
+		self.assertEqual(send.await_args.args[0], config.OWNER_ID)
+		self.assertIn('10', send.await_args.args[1])
+
 	async def test_rejection(self):
 		await models.update_settings(2, block_transfer=1)
 		client = AsyncMock()

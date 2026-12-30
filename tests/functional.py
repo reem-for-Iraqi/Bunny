@@ -71,7 +71,7 @@ EVIDENCE = {
 	64: 'operations.album deletion_v15.partial_and_denied',
 	65: 'deletion_v15.delayed_confirmation deletion_v15.real_client_listener_cleanup functional_boundaries.f65_summary_matches_received_events',
 	66: 'controls.stop_kick permissions.private_notice_throttled functional_boundaries.f66_deny_without_rights functional_boundaries.f66_exempt_accounts',
-	67: 'transfer_delete.disabled transfer_delete.no_evidence transfer_delete.final_unknown_does_not_authorize_delete',
+	67: 'transfer_delete.disabled transfer_delete.no_evidence transfer_delete.final_unknown_authorizes_delete',
 	68: 'previous_owner.9575 previous_owner.missing_username previous_owner.lost_access',
 	69: 'report_group.stop report_group.task_stop_cancels',
 	70: 'report_group.task_unconfirmed functional_privacy.f70_log_privacy',

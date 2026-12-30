@@ -105,7 +105,7 @@ async def resolve_transfer(client, peer, msg, user_id, match):
 		participants = tasks.create_task(verified_count(client, chat))
 	proof = history.result()
 	initial = participants.result()
-	if not proof or not proof[0] or initial is None or initial > 5:
+	if not proof or not proof[0] or (initial is not None and initial >= 7):
 		return False
 	member = role.result().participant
 	if not isinstance(member, types.ChannelParticipantCreator) or member.user_id != user_id:
@@ -125,7 +125,7 @@ async def confirm_transfer(client, peer, msg, user_id, match, chat, channel):
 	if state != match:
 		return False
 	final = await verified_count(client, chat)
-	if final is None or final > 5:
+	if final is not None and final >= 7:
 		return False
 	if not await enabled(user_id) or not recent(msg):
 		return False

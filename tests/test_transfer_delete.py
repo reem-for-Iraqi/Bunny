@@ -78,6 +78,11 @@ class Fallback(Case):
 	async def test_other_members(self):
 		await self.prepare()
 		self.client.members.extend([3, 4, 5, 6])
+		self.assertIn(functions.channels.DeleteChannelRequest, await self.run_event())
+
+	async def test_seven_refused(self):
+		await self.prepare()
+		self.client.members.extend([3, 4, 5, 6, 7])
 		self.assertNotIn(functions.channels.DeleteChannelRequest, await self.run_event())
 
 	async def test_former_left(self):
@@ -190,27 +195,28 @@ class Fallback(Case):
 				self.client.members.extend([3, 4, 5, 6])
 			return self.client.msg
 		self.client.get_messages = get
-		self.assertNotIn(functions.channels.DeleteChannelRequest, await self.run_event())
+		self.assertIn(functions.channels.DeleteChannelRequest, await self.run_event())
 
 	async def test_count_unavailable(self):
 		await self.prepare()
 		self.client.get_participants = AsyncMock(side_effect=TimeoutError)
 		with patch('handlers.user.transfer_delete.asyncio.sleep', new_callable=AsyncMock) as sleep:
-			self.assertNotIn(functions.channels.DeleteChannelRequest, await self.run_event())
-		self.assertEqual(self.client.get_participants.await_count, 3)
-		self.assertEqual([args.args[0] for args in sleep.await_args_list], [1, 2])
+			calls = await self.run_event()
+		self.assertEqual(calls.count(functions.channels.DeleteChannelRequest), 1)
+		self.assertEqual(self.client.get_participants.await_count, 6)
+		self.assertEqual([args.args[0] for args in sleep.await_args_list], [1, 2, 1, 2])
 
-	async def test_final_unknown_does_not_authorize_delete(self):
+	async def test_final_unknown_authorizes_delete(self):
 		await self.prepare()
 		self.client.get_participants = AsyncMock(side_effect=[Record(total=2), TimeoutError, TimeoutError, TimeoutError])
 		with patch('handlers.user.transfer_delete.asyncio.sleep', new_callable=AsyncMock):
-			self.assertNotIn(functions.channels.DeleteChannelRequest, await self.run_event())
+			self.assertIn(functions.channels.DeleteChannelRequest, await self.run_event())
 
 	async def test_final_retry(self):
 		await self.prepare()
 		count = AsyncMock(side_effect=[Record(total=2), TimeoutError, Record(total=6)])
 		self.client.get_participants = count
-		self.assertNotIn(functions.channels.DeleteChannelRequest, await self.run_event())
+		self.assertIn(functions.channels.DeleteChannelRequest, await self.run_event())
 		self.assertEqual(count.await_count, 3)
 
 	async def test_count_without_evidence(self):

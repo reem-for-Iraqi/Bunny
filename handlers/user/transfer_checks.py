@@ -1,14 +1,34 @@
+import asyncio
 import re
 import unicodedata
+import config
 from telethon import types
+from utils import localization as i18n
+from utils.ui import send_notification
 
 SERVICE = 777000
+unclassified = 0
 templates = {
 	'تم نقل قناة': ('channel', 'رفض نقل القناة'),
 	'تم نقل مجموعة': ('group', 'رفض نقل المجموعة'),
 	'channel transferred to you': ('channel', 'reject channel transfer'),
 	'group transferred to you': ('group', 'reject group transfer')
 }
+
+def warn(msg):
+	"""تنبيه المالك عند تعذّر تصنيف إشعار رسمي: عدّاد منذ آخر تشغيل ومعرّف الرسالة فقط."""
+	global unclassified
+	unclassified += 1
+	owner = config.OWNER_ID
+	if not owner:
+		return None
+	try:
+		asyncio.get_running_loop().create_task(
+			send_notification(owner, i18n.text(owner, 'block_transfer.unclassified', count=unclassified, id=msg.id), urgent=True)
+		)
+	except (RuntimeError, KeyError):
+		pass
+	return None
 
 def normalize(text):
 	value = unicodedata.normalize('NFKC', text)
@@ -56,16 +76,16 @@ def classify(msg):
 	if prefix.startswith('تم'):
 		match = re.fullmatch(r'(.+?)\s+إليك[.۔]?', name)
 		if not match:
-			return None
+			return warn(msg)
 		name = match[1]
 	if not name or not body or not tips(msg):
-		return None
+		return warn(msg)
 	tail = normalize(body.splitlines()[-1])
 	if re.fullmatch(r'\u274c\s*(?:تم رفض النقل|(?:the )?transfer (?:was )?rejected)[.!]?', tail):
 		if not getattr(msg.reply_markup, 'rows', None):
 			return kind, name, None
-		return None
+		return warn(msg)
 	button = callback(msg)
 	if not button or button[0] != label:
-		return None
+		return warn(msg)
 	return kind, name, button[1]
