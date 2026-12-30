@@ -57,9 +57,8 @@ class Report(Case):
 		with patch.object(session_manager, 'get_client', AsyncMock(return_value=client)), \
 			patch.object(flow, 'launch', AsyncMock()) as launch:
 			await flow.advance_report(event, None, data, types.ReportResultReported())
-			self.assertTrue(data['confirmed'])
-			await flow.choose(event, None)
-		launch.assert_awaited()
+			self.assertEqual(data['confirmed_ids'], [55])
+			launch.assert_not_awaited()
 		client.assert_not_awaited()
 
 	async def test_grouped_links(self):
@@ -90,7 +89,9 @@ class Report(Case):
 		self.client.side_effect = [types.ReportResultReported()]
 		with patch.object(flow, 'launch', AsyncMock()) as launch:
 			await self.links('https://t.me/c/123456789/56', reset=False)
-			self.assertEqual(launch.await_args.args[2]['ids'], [55, 56])
+			# R08: التأكيد يخص ما أُرسل فعلاً (55) وحده، والباقي (56) يكمل بمساره المصرّح.
+			self.assertEqual(launch.await_args.args[2]['ids'], [56])
+			self.assertEqual(launch.await_args.args[2]['confirmed_ids'], [55])
 		self.assertIsNone(ui.get_state(2))
 
 	async def test_missing_link(self):
@@ -148,11 +149,13 @@ class Report(Case):
 		e.answer.assert_awaited_once_with(i18n.text(2, 'report.expired'))
 		self.assertEqual(ui.get_state(2), REPORT_COMMENT)
 
-	async def test_probe_reported_launches(self):
+	async def test_probe_reported_finishes_without_worker(self):
+		# R08: تأكيد نهائي مبكر ولا عمل متبقٍ => نتيجة نهائية بلا عامل جديد ولا إرسال آخر.
 		self.client.side_effect = [types.ReportResultReported()]
 		with patch.object(flow, 'launch', AsyncMock()) as launch:
 			await self.links('https://t.me/c/123456789/55')
-			self.assertEqual(launch.await_args.args[2]['ids'], [55])
+			launch.assert_not_awaited()
+		self.assertEqual(self.client.await_count, 1)
 		self.assertIsNone(ui.get_state(2))
 
 	async def test_launch_starts_task(self):

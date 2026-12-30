@@ -126,7 +126,11 @@ class Events(Case):
 		with patch.object(sessions, 'get_client', AsyncMock(return_value=client)), \
 				patch.object(flow, 'screen', AsyncMock()) as screen, patch.object(flow, 'launch', AsyncMock()) as launch:
 			await flow.probe_report_options(event, None, client, data)
-			launch.assert_awaited_once()
+			# R08: التأكيد النهائي المبكر ينهي النتيجة بلا عامل جديد ولا إرسال آخر.
+			launch.assert_not_awaited()
+			from handlers.user.report.task import summary
+			self.assertEqual(screen.await_args.args[2], summary(2, 'report.done',
+				{'done': 1, 'total': max(1, config.REPORT_MAX_COUNT), 'msgs': 1, 'sent': 1, 'unknown': 0}))
 			for expected in (stopped(i18n.text(2, 'report.unknown')),
 					stopped(i18n.text(2, 'report.rejected')),
 					stopped(i18n.text(2, 'report.wait', seconds=30))):

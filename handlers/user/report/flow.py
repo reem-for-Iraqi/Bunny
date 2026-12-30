@@ -143,6 +143,8 @@ async def resolve(event, client, data):
 
 async def submit_report(event, client, user_client, data, option=b'', text=''):
 	user_id = event.sender_id
+	# R08: ما يُرسل فعلاً يُسجَّل، فالتأكيد دليل على هذا النطاق وحده.
+	data['submitted'] = [data['ids'][0]]
 	try:
 		return await user_client(ReportRequest(data['peer'], [data['ids'][0]], option, text))
 	except errors.FloodWaitError as e:
@@ -184,9 +186,22 @@ async def advance_report(event, client, data, answer):
 		key = 'report.ask_message_optional' if answer.optional else 'report.ask_message'
 		return await screen(event, client, i18n.text(user_id, key), rows)
 	if isinstance(answer, types.ReportResultReported):
-		# البند 42: تأكيد نهائي مبكر لا يُتبعه إرسال آخر؛ يُسجَّل ويُنتقل إلى التنفيذ.
+		# البند 42 مع R08: التأكيد النهائي دليل على ما أُرسل فعلاً وحده، ولا يُعاد إرسال المؤكد.
+		scope = list(data.get('submitted') or data['ids'][:1])
+		confirmed = data.setdefault('confirmed_ids', [])
+		for mid in scope:
+			if mid not in confirmed:
+				confirmed.append(mid)
+		remaining = [mid for mid in data['ids'] if mid not in confirmed]
 		data['confirmed'] = True
 		set_state(user_id, None)
+		if not remaining:
+			# R08: لا عمل مصرّح متبقٍ، فتُعرض النتيجة النهائية بلا عامل جديد.
+			from handlers.user.report.task import summary
+			progress = {'done': len(confirmed), 'total': max(1, int(config.REPORT_MAX_COUNT)),
+				'msgs': len(data['ids']), 'sent': 1, 'unknown': 0}
+			return await screen(event, client, summary(user_id, 'report.done', progress))
+		data['ids'] = remaining
 		return await launch(event, client, data)
 	return await screen(event, client, i18n.text(user_id, 'report.unknown'))
 
@@ -213,8 +228,6 @@ async def choose(event, client):
 		return await screen(event, client, i18n.text(user_id, 'report.no_session'))
 	option = data['options'][index]
 	data.update(path=data.get('path', []) + [option])
-	if data.get('confirmed'):
-		return await launch(event, client, data)
 	if data.get('confirmed'):
 		return await launch(event, client, data)
 	answer = await submit_report(event, client, user_client, data, option)

@@ -45,7 +45,9 @@ class Services(Case):
 				e = Record(sender_id=2, message=Record(text=f'https://t.me/{name}/55'), delete=AsyncMock())
 				with self.assertRaises(events.StopPropagation):
 					await flow.handle_links_input(e, None)
-				self.assertEqual(launch.await_args.args[2]['ids'], [55])
+				# R08: تأكيد نهائي مبكر لمعرّف واحد ينهي بلا عامل ولا إرسال آخر.
+				launch.assert_not_awaited()
+				self.assertEqual(client.await_count, 1)
 			self.assertEqual(client.await_args.args[0].peer.channel_id, uid)
 			if name.startswith('c/'):
 				client.get_input_entity.assert_any_await(types.PeerChannel(uid))
