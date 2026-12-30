@@ -209,8 +209,9 @@ class Fallback(Case):
 		with patch('handlers.user.transfer_delete.asyncio.sleep', new_callable=AsyncMock) as sleep:
 			calls = await self.run_event()
 		self.assertEqual(calls.count(functions.channels.DeleteChannelRequest), 1)
-		self.assertEqual(self.client.get_participants.await_count, 4)
-		self.assertEqual([args.args[0] for args in sleep.await_args_list], [1, 2])
+		# R07/4: ميزانية العدّ ثلاث محاولات فعلية بما فيها الفحص النهائي، لا رابعة بعدها.
+		self.assertEqual(self.client.get_participants.await_count, 3)
+		self.assertEqual([args.args[0] for args in sleep.await_args_list], [1])
 
 	async def test_final_unknown_authorizes_delete(self):
 		await self.prepare()

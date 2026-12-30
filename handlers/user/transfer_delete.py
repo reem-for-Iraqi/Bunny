@@ -82,14 +82,17 @@ async def member_count(client, chat):
 	total = getattr(people, 'total', None)
 	return total if type(total) is int and total > 0 else None
 
-async def verified_count(client, chat):
-	for delay in (0, 1, 2):
+async def verified_count(client, chat, attempts=3):
+	# R07: ميزانية محاولات العدّ تُحسب فعلياً، فالفحص النهائي داخل الثلاث لا رابع بعدها.
+	tried = 0
+	for delay in (0, 1, 2)[:attempts]:
 		if delay:
 			await asyncio.sleep(delay)
+		tried += 1
 		total = await member_count(client, chat)
 		if total is not None:
-			return total
-	return None
+			return total, tried
+	return None, tried
 
 async def search(client, msg, user_id, match):
 	kind, name, _ = match
@@ -117,16 +120,16 @@ async def resolve_transfer(client, peer, msg, user_id, match, found=None):
 	channel = utils.get_input_channel(chat)
 	async with asyncio.TaskGroup() as tasks:
 		role = tasks.create_task(client(functions.channels.GetParticipantRequest(channel, types.InputPeerSelf())))
-		participants = tasks.create_task(verified_count(client, chat))
-	initial = participants.result()
+		participants = tasks.create_task(verified_count(client, chat, 2))
+	initial, tried = participants.result()
 	if not proof or not proof[0] or (initial is not None and initial >= 7):
 		return False
 	member = role.result().participant
 	if not isinstance(member, types.ChannelParticipantCreator) or member.user_id != user_id:
 		return False
-	return await confirm_transfer(client, peer, msg, user_id, match, chat, channel)
+	return await confirm_transfer(client, peer, msg, user_id, match, chat, channel, tried)
 
-async def confirm_transfer(client, peer, msg, user_id, match, chat, channel):
+async def confirm_transfer(client, peer, msg, user_id, match, chat, channel, tried=1):
 	kind, name, _ = match
 	current = await client.get_messages(peer, ids=msg.id)
 	if not current or current.id != msg.id or current.chat_id != SERVICE or current.sender_id != SERVICE:
@@ -138,7 +141,7 @@ async def confirm_transfer(client, peer, msg, user_id, match, chat, channel):
 		return True
 	if state != match:
 		return False
-	final = await member_count(client, chat)
+	final = await member_count(client, chat) if tried < 3 else None
 	if final is not None and final >= 7:
 		return False
 	if not await enabled(user_id) or not recent(msg):
