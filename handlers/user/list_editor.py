@@ -1,4 +1,5 @@
 from pathlib import Path
+from types import SimpleNamespace
 from telethon import Button, types
 from utils import localization as i18n
 from utils.ui import send_or_edit, set_state, get_state, get_data, get_back_button
@@ -184,9 +185,66 @@ async def create_list_process(event, client):
 		await add_content(event, client, data, text)
 
 
+# R11: مدخل البوت يستقبل NewMessage لا AlbumEvent، فتُجمَّع أجزاء الألبوم هنا بمعرّف المجموعة.
+BOT_ALBUM_DELAY = 0.4
+MAX_ALBUM_PARTS = 10
+bot_albums = {}
+
+
+def album_key(event, grouped):
+	return event.sender_id, getattr(event, 'chat_id', None), grouped
+
+
+def buffer_album_part(event, client, data, grouped):
+	key = album_key(event, grouped)
+	entry = bot_albums.setdefault(key, dict(parts=[], ids=set(), data=data, client=client))
+	mid = getattr(event.message, 'id', None)
+	if mid is not None and mid in entry['ids']:
+		return
+	if mid is not None:
+		entry['ids'].add(mid)
+	if len(entry['parts']) >= MAX_ALBUM_PARTS:
+		return
+	entry['parts'].append(event)
+	if entry.get('task') is None:
+		entry['task'] = asyncio.create_task(flush_album(key))
+
+
+def drop_album(key):
+	entry = bot_albums.pop(key, None)
+	if entry and entry.get('task') and not entry['task'].done():
+		entry['task'].cancel()
+	return entry
+
+
+async def flush_album(key):
+	await asyncio.sleep(BOT_ALBUM_DELAY)
+	entry = bot_albums.pop(key, None)
+	if not entry:
+		return
+	parts = sorted(entry['parts'], key=lambda part: getattr(part.message, 'id', 0) or 0)
+	group = SimpleNamespace(client=entry['client'], sender_id=parts[0].sender_id,
+		chat_id=getattr(parts[0], 'chat_id', None), parts=parts, message=parts[0].message)
+	await add_album(group, entry['client'], entry['data'])
+
+
+async def add_album(event, client, data):
+	task = draft_downloads.enqueue(event, data, download_album)
+	if task is None:
+		return await show_count(event, client, data, 'failed', draft_downloads.count(data, 0))
+	set_state(event.sender_id, 'list_ask_content', data)
+	await asyncio.sleep(0)
+	if task.done() and not task.cancelled() and not task.result():
+		return await show_count(event, client, data, 'failed', draft_downloads.count(data, 0))
+	await show_count(event, client, data, 'media_added', draft_downloads.count(data, 0))
+
+
 async def add_content(event, client, data, text):
 	uid = event.sender_id
 	media = event.message.media
+	grouped = getattr(event.message, 'grouped_id', None)
+	if grouped is not None and not getattr(event, 'parts', None):
+		return buffer_album_part(event, client, data, grouped)
 	album = bool(getattr(event, 'parts', None))
 	if album or (media and not isinstance(media, types.MessageMediaWebPage)):
 		task = draft_downloads.enqueue(event, data, download_album if album else download)

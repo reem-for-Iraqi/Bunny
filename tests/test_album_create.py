@@ -43,6 +43,31 @@ class AlbumCreate(Case):
 				await list_editor.download_album(event, data)
 		unlink.assert_called_once_with(missing_ok=True)
 
+	async def test_bot_grouped_parts_buffer_into_one_album(self):
+		# R11: مدخل البوت يستقبل NewMessage مجمّعة، فتُحجز خانة واحدة والأجزاء مرتبة بلا تكرار.
+		data = {'items': []}
+		client = AsyncMock()
+		events = []
+		for mid in (3, 1, 2, 1):
+			message = Record(media=f'm{mid}', grouped_id=99, id=mid)
+			events.append(Record(sender_id=2, chat_id=5, message=message, delete=AsyncMock()))
+
+		async def fake_download(part, data):
+			return [media_part(part.message.media)]
+
+		with patch.object(list_editor, 'download', fake_download), patch.object(list_editor, 'show_count', AsyncMock()):
+			for event in events:
+				await list_editor.add_content(event, client, data, '')
+			self.assertEqual(len(list_editor.bot_albums[(2, 5, 99)]['parts']), 3)
+			await list_editor.bot_albums[(2, 5, 99)]['task']
+			for task in list(data.get('downloads', ())):
+				await task
+		self.assertNotIn((2, 5, 99), list_editor.bot_albums)
+		self.assertEqual(len(data['items']), 1)
+		self.assertEqual(data['items'][0]['type'], 'album')
+		self.assertEqual([part['file_path'] for part in data['items'][0]['parts']],
+			['/tmp/m1.jpg', '/tmp/m2.jpg', '/tmp/m3.jpg'])
+
 	async def test_album_sent_as_one_media_group(self):
 		client = AsyncMock()
 		item = {"type": "album", "parts": [media_part('a', 'one'), media_part('b'), media_part('c', 'three')]}
