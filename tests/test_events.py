@@ -31,6 +31,20 @@ class Events(Case):
 		msg.fwd_from = True
 		self.assertFalse(transfers.original(msg))
 
+	async def test_classify_reads_the_event_once(self):
+		# البند 92: تصنيف واحد للحدث يحمل الهوية والمحادثة والتحويل والبوت والألبوم.
+		msg = notice()
+		msg.grouped_id = 71
+		msg.fwd_from = object()
+		event = Record(message=msg, chat_id=7, sender_id=5, out=False, is_group=True)
+		inbound = client_events.classify(event)
+		self.assertEqual((inbound.sender_id, inbound.chat_id), (5, 7))
+		self.assertTrue(inbound.forwarded)
+		self.assertEqual(inbound.grouped_id, 71)
+		self.assertTrue(inbound.is_group)
+		self.assertFalse(inbound.outgoing)
+		self.assertFalse(inbound.bot)
+
 	async def test_process_for_reads_through_manager(self):
 		# البند 127: حالة العملية تُقرأ من مدير العمليات نفسه، وسلوك القراءة كما كان.
 		from handlers.user.interaction_reply import InteractionState

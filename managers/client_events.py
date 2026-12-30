@@ -78,6 +78,24 @@ def identity(event):
 	return getattr(event, 'sender_id', None) or getattr(getattr(event, 'sender_chat', None), 'id', None)
 
 
+class Inbound:
+	# البند 92: استخراج واحد لبيانات الحدث، وكل ميزة تطبّق سياستها على هذه القيم بلا قراءة ثانية.
+	def __init__(self, event):
+		self.sender_id = getattr(event, 'sender_id', None)
+		self.chat_id = event.chat_id
+		self.identity = identity(event)
+		self.outgoing = bool(getattr(event, 'out', False))
+		self.forwarded = bool(getattr(event.message, 'fwd_from', None))
+		self.grouped_id = getattr(event.message, 'grouped_id', None)
+		self.is_group = bool(getattr(event, 'is_group', False))
+		self.bot = bot_message(event)
+		self.album = bool(getattr(event, 'parts', None))
+
+
+def classify(event):
+	return Inbound(event)
+
+
 def bot_message(event):
 	# البند 50: رسائل البوت المضمّن تُعامل كعضو عادي، فلا تُسقط هنا؛ يُستثنى فقط الخاص بالبوت نفسه.
 	return ((bot_id is not None and event.chat_id == bot_id)
@@ -138,28 +156,30 @@ async def _handle_message(event, db_user_id: int):
 		refresh_hooks()
 	hooks = owner_hooks if db_user_id == config.OWNER_ID else member_hooks
 	# البند 89: أجزاء الألبوم تُجمَّع قبل قرار الرد والاستهلاك؛ الوسائط المستقلة لا تُجمَّع.
-	if getattr(event.message, 'grouped_id', None) is not None:
-		await buffer_album(event, db_user_id, event.message.grouped_id)
+	inbound = classify(event)
+	if inbound.grouped_id is not None:
+		await buffer_album(event, db_user_id, inbound.grouped_id)
 		return
 	await route_message(event, db_user_id, hooks)
 
 
 async def route_message(event, db_user_id: int, hooks: dict):
 	chat_id = event.chat_id
-	if getattr(event.message, 'fwd_from', None):
-		if not getattr(event, 'out', False) and 'mute' in hooks:
+	inbound = classify(event)
+	if inbound.forwarded:
+		if not inbound.outgoing and 'mute' in hooks:
 			await dispatch(db_user_id, 'mute', hooks['mute'], event, db_user_id)
 		return
 
 	# البند 99: وصول رسالة جديدة من الشخص يعيد مسار الرد بعد التحول إلى المنشن.
 	from handlers.user import reply_target
-	reply_target.arrived(chat_id, identity(event))
+	reply_target.arrived(chat_id, inbound.identity)
 	if 'transfer' in hooks and await dispatch(db_user_id, 'transfer', hooks['transfer'], event, db_user_id):
 		return
 	if 'monitor' in hooks:
 		await dispatch(db_user_id, 'monitor', hooks['monitor'], event, db_user_id)
 
-	if getattr(event, 'out', False) or event.sender_id == db_user_id:
+	if inbound.outgoing or inbound.sender_id == db_user_id:
 		await outgoing(event, db_user_id)
 		return
 	if 'mute' in hooks and await dispatch(db_user_id, 'mute', hooks['mute'], event, db_user_id):
