@@ -47,6 +47,11 @@ async def cancel_handlers(user_id):
 		await asyncio.gather(*tasks, return_exceptions=True)
 
 async def dispatch(uid, feature, handler, *args):
+	# R04: السياسة الفعّالة للحساب نفسه عند الإرسال، لا عضوية الجدول المركزي وحدها؛
+	# والمنع لا يُرسل رسالة لكل حدث، فيُفحص allowed لا require.
+	from managers import permissions
+	if uid != config.OWNER_ID and not permissions.allowed(uid, feature):
+		return False
 	task = asyncio.current_task()
 	in_flight[task] = uid, feature
 	try:

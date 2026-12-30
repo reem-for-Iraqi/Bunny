@@ -73,6 +73,14 @@ def refresh_hooks():
 		member_hooks['mute'] = partial(process_mute_incoming, reply_enabled=False)
 
 
+def mute_hook(uid: int, hooks: dict):
+	# R04: منع mute_reply فردياً لا يوقف الحذف المصرّح؛ يُطفأ الرد وحده لهذا الحساب.
+	handler = hooks['mute']
+	if uid != config.OWNER_ID and not permissions.allowed(uid, 'mute_reply'):
+		return partial(handler, reply_enabled=False)
+	return handler
+
+
 def identity(event):
 	# البند 85: هوية القناة هوية مستقلة، لا تُنسب إلى شخص ولا تُستبدل بمعرّف مرسل آخر.
 	return getattr(event, 'sender_id', None) or getattr(getattr(event, 'sender_chat', None), 'id', None)
@@ -168,7 +176,7 @@ async def route_message(event, db_user_id: int, hooks: dict):
 	inbound = classify(event)
 	if inbound.forwarded:
 		if not inbound.outgoing and 'mute' in hooks:
-			await dispatch(db_user_id, 'mute', hooks['mute'], event, db_user_id)
+			await dispatch(db_user_id, 'mute', mute_hook(db_user_id, hooks), event, db_user_id)
 		return
 
 	# البند 99: وصول رسالة جديدة من الشخص يعيد مسار الرد بعد التحول إلى المنشن.
@@ -184,7 +192,7 @@ async def route_message(event, db_user_id: int, hooks: dict):
 	if inbound.outgoing or inbound.sender_id == db_user_id:
 		await outgoing(event, db_user_id)
 		return
-	if 'mute' in hooks and await dispatch(db_user_id, 'mute', hooks['mute'], event, db_user_id):
+	if 'mute' in hooks and await dispatch(db_user_id, 'mute', mute_hook(db_user_id, hooks), event, db_user_id):
 		return
 	from handlers.user.interaction_reply import process_interaction_reply, InteractionState
 	if isinstance(process_manager.process_for(db_user_id, chat_id), InteractionState):

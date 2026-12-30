@@ -168,6 +168,30 @@ class Permissions(Case):
 				await policy.clear_member(2)
 		self.assertIn((2, 'mute'), policy.member_restricted)
 
+	async def test_dispatch_uses_individual_policy(self):
+		# R04: الحجب الفردي يمنع التنفيذ عند الإرسال ولو بقي الخطّاف في الجدول المشترك.
+		from managers import process_manager, permissions as policy
+		self.enterContext(patch.object(policy, 'member_restricted', {(2, 'mute')}))
+		handler = AsyncMock(return_value=True)
+		with patch.object(policy, 'require', AsyncMock()) as require:
+			self.assertFalse(await process_manager.dispatch(2, 'mute', handler, object(), 2))
+		handler.assert_not_called()
+		require.assert_not_called()
+		self.assertTrue(await process_manager.dispatch(config.OWNER_ID, 'mute', handler, object(), 2))
+		self.assertEqual(handler.await_count, 1)
+
+	async def test_member_mute_reply_denial_keeps_deletion(self):
+		# R04: سحب mute_reply فردياً يترك الحذف المصرّح ويعطّل الرد وحده.
+		from managers import client_events, permissions as policy
+		from handlers.user import mute_incoming
+		self.enterContext(patch.object(policy, 'member_restricted', {(2, 'mute_reply')}))
+		hooks = {'mute': mute_incoming.process_mute_incoming}
+		self.assertIs(client_events.mute_hook(config.OWNER_ID, hooks), mute_incoming.process_mute_incoming)
+		bound = client_events.mute_hook(2, hooks)
+		self.assertEqual(bound.keywords.get('reply_enabled'), False)
+		self.enterContext(patch.object(policy, 'member_restricted', set()))
+		self.assertIs(client_events.mute_hook(2, hooks), mute_incoming.process_mute_incoming)
+
 	async def test_central_panel_colored(self):
 		from managers import permissions as policy
 		policy.restricted.add('send')
