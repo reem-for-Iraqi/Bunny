@@ -106,13 +106,13 @@ class Controls(Case):
 		from handlers.user import reply_target
 		reply_target.known.clear()
 		client = AsyncMock()
-		reply_target.remember(7, 11, 5)
-		self.assertEqual(await reply_target.resolve(client, 7, 11, 5), (11, None))
+		reply_target.remember(2, 7, 11, 5)
+		self.assertEqual(await reply_target.resolve(client, 2, 7, 11, 5), (11, None))
 		client.get_messages.assert_not_awaited()
-		reply_target.forget(7, [11])
+		reply_target.forget(2, 7, [11])
 		client.get_messages.return_value = None
 		client.get_messages.side_effect = [None, None]
-		self.assertEqual(await reply_target.resolve(client, 7, 11, 5), (None, 5))
+		self.assertEqual(await reply_target.resolve(client, 2, 7, 11, 5), (None, 5))
 		self.assertTrue(client.get_messages.await_count >= 1)
 
 	async def test_upgrade_moves_mute_records_once(self):

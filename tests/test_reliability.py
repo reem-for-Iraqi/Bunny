@@ -166,27 +166,38 @@ class Reliability(Case):
 		client = AsyncMock()
 		msg = Record(sender_id=5, id=22, chat_id=3)
 		client.get_messages.side_effect = [None, [msg], None, [], msg]
-		self.assertEqual(await reply_target.resolve(client,3,11,5), (22,None))
-		self.assertEqual(await reply_target.resolve(client,3,22,5), (None,5))
-		self.assertEqual(await reply_target.resolve(client,3,22,5), (22,None))
+		self.assertEqual(await reply_target.resolve(client,2,3,11,5), (22,None))
+		self.assertEqual(await reply_target.resolve(client,2,3,22,5), (None,5))
+		self.assertEqual(await reply_target.resolve(client,2,3,22,5), (22,None))
 
 	async def test_new_message_reenables_reply_after_fallback(self):
 		# R12: وصول رسالة موثّقة بعد السقوط إلى المنشن يعيد محاولة الرد بمرجع جديد بلا جلب.
 		client = AsyncMock()
 		client.get_messages.side_effect = [None, []]
 		with patch.multiple(reply_target, known={}, restored={}, fresh={}):
-			self.assertEqual(await reply_target.resolve(client, 77, 11, 5), (None, 5))
-			self.assertTrue(reply_target.retry(77, 5))
-			self.assertIsNone(reply_target.anchor(77, 5))
-			reply_target.remember(77, 44, 5)
-			reply_target.arrived(77, 5, 44)
-			self.assertEqual(reply_target.anchor(77, 5), 44)
+			self.assertEqual(await reply_target.resolve(client, 2, 77, 11, 5), (None, 5))
+			self.assertTrue(reply_target.retry(2, 77, 5))
+			self.assertIsNone(reply_target.anchor(2, 77, 5))
+			reply_target.remember(2, 77, 44, 5)
+			reply_target.arrived(2, 77, 5, 44)
+			self.assertEqual(reply_target.anchor(2, 77, 5), 44)
 			client.reset_mock()
-			self.assertEqual(await reply_target.resolve(client, 77, reply_target.anchor(77, 5), 5), (44, None))
+			self.assertEqual(await reply_target.resolve(client, 2, 77, reply_target.anchor(2, 77, 5), 5), (44, None))
 			client.get_messages.assert_not_awaited()
-			self.assertFalse(reply_target.retry(77, 5))
-			reply_target.arrived(77, 7, 99)
-			self.assertIsNone(reply_target.anchor(77, 5))
+			self.assertFalse(reply_target.retry(2, 77, 5))
+			reply_target.arrived(2, 77, 7, 99)
+			self.assertIsNone(reply_target.anchor(2, 77, 5))
+
+	async def test_reply_state_is_scoped_per_account(self):
+		# R12: مرجع حساب لا يصلح لحساب آخر على المحادثة والهدف نفسيهما.
+		client = AsyncMock()
+		with patch.multiple(reply_target, known={}, restored={}, fresh={}):
+			reply_target.remember(2, 7, 11, 5)
+			self.assertEqual(await reply_target.resolve(client, 2, 7, 11, 5), (11, None))
+			client.get_messages.side_effect = [None, []]
+			self.assertEqual(await reply_target.resolve(client, 3, 7, 11, 5), (None, 5))
+			reply_target.forget(3, 7, [11])
+			self.assertEqual(await reply_target.resolve(client, 2, 7, 11, 5), (11, None))
 
 	async def test_unknown_sender(self):
 		event = Record(message=Record(reply_to_msg_id=1), get_reply_message=AsyncMock(return_value=None))

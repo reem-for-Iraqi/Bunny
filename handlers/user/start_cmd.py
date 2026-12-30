@@ -58,7 +58,7 @@ async def process_start_command(event, db_user_id, clean_text, text, start_kw, p
 			if settings['random_send']:
 				import random
 				random.shuffle(items)
-			state = InteractionState(items, prefix, suffix, target_user_id, settings['active_list_id'])
+			state = InteractionState(items, prefix, suffix, target_user_id, settings['active_list_id'], db_user_id)
 			await process_manager.start(db_user_id, event.chat_id, 'interaction', state)
 		return True
 	return False

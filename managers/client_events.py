@@ -191,9 +191,9 @@ async def route_message(event, db_user_id: int, hooks: dict):
 
 	# البند 99: وصول رسالة جديدة من الشخص يعيد مسار الرد بعد التحول إلى المنشن.
 	from handlers.user import reply_target
-	reply_target.arrived(chat_id, inbound.identity, getattr(event.message, 'id', None))
+	reply_target.arrived(db_user_id, chat_id, inbound.identity, getattr(event.message, 'id', None))
 	# البند 98: مرجع الرد يُسجَّل من الحدث نفسه، فلا جلب عند كل إرسال.
-	reply_target.remember(chat_id, getattr(event.message, 'id', None), inbound.identity)
+	reply_target.remember(db_user_id, chat_id, getattr(event.message, 'id', None), inbound.identity)
 	if 'transfer' in hooks and await dispatch(db_user_id, 'transfer', hooks['transfer'], event, db_user_id):
 		return
 	if 'monitor' in hooks:
@@ -313,7 +313,7 @@ def register_user_client_handlers(client, db_user_id):
 async def deleted_handler(event, db_user_id: int):
 	# البند 98: حذف الرسالة الأصلية يُبطل مرجع الرد المخزَّن، فيرجع الإرسال إلى المنشن.
 	from handlers.user import reply_target
-	reply_target.forget(event.chat_id, getattr(event, 'deleted_ids', None))
+	reply_target.forget(db_user_id, event.chat_id, getattr(event, 'deleted_ids', None))
 
 
 async def migration_handler(update, db_user_id: int):

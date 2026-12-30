@@ -6,12 +6,13 @@ from handlers.user import reply_target
 from handlers.user.sending_task import drop_unavailable, send_from
 
 class InteractionState:
-	def __init__(self, items, prefix, suffix, target_id, list_id):
+	def __init__(self, items, prefix, suffix, target_id, list_id, account=None):
 		self.items = deque(items)
 		self.prefix = prefix
 		self.suffix = suffix
 		self.target_user_id = target_id
 		self.list_id = list_id
+		self.account = account
 		self.pending = set()
 		self.lock = asyncio.Lock()
 
@@ -23,7 +24,7 @@ class InteractionState:
 async def deliver(event, state):
 	reply, mention = event.id, None
 	if state.target_user_id:
-		reply, mention = await reply_target.resolve(event.client, event.chat_id, reply, state.target_user_id)
+		reply, mention = await reply_target.resolve(event.client, state.account, event.chat_id, reply, state.target_user_id)
 	if not asyncio.current_task().cancelling():
 		await send_from(state.items, event.client, event.chat_id, state.prefix, state.suffix, reply_to=reply, mention_id=mention)
 

@@ -252,10 +252,10 @@ async def start_sending_task(event, reply_to, user_id, settings, items, prefix="
 					if index in rejected or not available(item, client):
 						continue
 					# البنود 99 و102: الرد رابط بصري والمنشن هو المرجع، ويُعاد الرد عند وصول رسالة جديدة من الشخص.
-					if fallback_mention_id and (reply_to or reply_target.retry(chat_id, fallback_mention_id)):
+					if fallback_mention_id and (reply_to or reply_target.retry(user_id, chat_id, fallback_mention_id)):
 						try:
-							reply_to, mention_id = await reply_target.resolve(client, chat_id,
-								reply_to or reply_target.anchor(chat_id, fallback_mention_id) or origin, fallback_mention_id)
+							reply_to, mention_id = await reply_target.resolve(client, user_id, chat_id,
+								reply_to or reply_target.anchor(user_id, chat_id, fallback_mention_id) or origin, fallback_mention_id)
 						except Exception:
 							reply_to, mention_id = None, fallback_mention_id
 						if asyncio.current_task().cancelling():

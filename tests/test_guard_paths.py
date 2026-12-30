@@ -23,10 +23,10 @@ class GuardPaths(screens.ScreenCase):
 		for result in (Row(chat_id=7, id=15, sender_id=10), Row(chat_id=8, id=15, sender_id=9)):
 			self.bot.get_messages.side_effect = [None, [result]]
 			with self.assertRaises(ValueError):
-				await reply_target.resolve(self.bot, 7, 12, 9)
+				await reply_target.resolve(self.bot, 2, 7, 12, 9)
 		self.bot.get_messages.side_effect = [Row(chat_id=7, id=12, sender_id=10)]
 		with self.assertRaises(ValueError):
-			await reply_target.resolve(self.bot, 7, 12, 9)
+			await reply_target.resolve(self.bot, 2, 7, 12, 9)
 		self.bot.send_message.assert_not_awaited()
 
 	async def test_repeat_requires_message_and_known_reply_target(self):
