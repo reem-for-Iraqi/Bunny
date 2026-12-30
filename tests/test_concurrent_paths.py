@@ -105,9 +105,11 @@ class InFlight(screens.ScreenCase):
 			self.assertTrue(await mute.process_mute_incoming(event, 2))
 			self.assertTrue(await mute.process_mute_incoming(event, 2))
 			self.bot.send_message.assert_awaited_once()
-			record = mute.take_confirm(2)
+			call = self.bot.send_message.await_args
+			token = call.kwargs['buttons'][0][0].type.data.decode().rsplit('_', 1)[-1]
+			record = mute.take_confirm(token)
 			self.assertEqual((record['chat_id'], record['target_id']), (7, 7))
-			self.assertIsNone(mute.take_confirm(2))
+			self.assertIsNone(mute.take_confirm(token))
 		event.delete.assert_not_awaited()
 		call = self.bot.send_message.await_args
 		self.assertEqual(call.args[0], 2)
@@ -120,6 +122,38 @@ class InFlight(screens.ScreenCase):
 		private.delete.assert_awaited_once()
 		self.assertFalse(mute.confirm)
 
+	async def test_older_prompt_cannot_touch_newer_group(self):
+		# R06: لكل حالة رمزها؛ ضغط التنبيه الأقدم ينفّذ حالته هو ولا يمسّ المجموعة الأحدث.
+		from handlers.user import mute as mute_panel
+		events_ = {}
+		for chat_id in (7, 8):
+			await models.add_muted_user(2, chat_id, 'g', chat_id, 'group')
+			event = Row(client=AsyncMock(), chat_id=chat_id, sender_id=chat_id, is_group=True, delete=AsyncMock(), id=chat_id, message=Row(date=None, id=chat_id))
+			with patch.multiple(mute, checking={}, pending={}, queues={}, since={}, confirm={}):
+				self.assertTrue(await mute.process_mute_incoming(event, 2))
+				events_[chat_id] = (event, dict(mute.confirm))
+		confirm = {}
+		for chat_id, (_, snapshot) in events_.items():
+			confirm.update(snapshot)
+		oldest = min(confirm, key=lambda token: confirm[token]['message_id'])
+		with patch.multiple(mute, checking={}, pending={}, queues={}, since={}, confirm=confirm):
+			callback = Row(sender_id=2, delete=AsyncMock(), data=f'mute_group_yes_{oldest}'.encode())
+			await mute_panel.group_confirm(callback, self.bot, True)
+			events_[7][0].client.delete_messages.assert_awaited_once_with(7, [7])
+			events_[8][0].client.delete_messages.assert_not_awaited()
+			self.assertEqual([record['chat_id'] for record in mute.confirm.values()], [8])
+
+	async def test_expired_and_cleaned_confirmations(self):
+		# R06: التأكيد ينتهي بوقته، ويُمسح عند إلغاء الكتم مع بقاء تأكيد حساب آخر.
+		from handlers.user import mute_incoming as mute
+		record = dict(user_id=2, chat_id=7, target_id=7, expires=1.0)
+		with patch.multiple(mute, confirm={'a': record, 'b': dict(record, user_id=3, expires=float('inf'))}):
+			self.assertIsNone(mute.take_confirm('a'))
+			await mute.unmuted(2)
+			self.assertEqual(list(mute.confirm), ['b'])
+			mute.clear_confirms(3)
+			self.assertFalse(mute.confirm)
+
 	async def test_group_confirmation_yes_and_no(self):
 		from handlers.user import mute as mute_panel
 		client = AsyncMock()
@@ -130,12 +164,19 @@ class InFlight(screens.ScreenCase):
 		client.delete_messages.assert_awaited_once_with(7, [40])
 		client.send_message.assert_awaited_once()
 		client.reset_mock()
-		callback = Row(sender_id=2, delete=AsyncMock())
-		with patch.multiple(mute, checking={}, pending={}, queues={}, since={}, confirm={2: record}):
+		callback = Row(sender_id=2, delete=AsyncMock(), data=b'mute_group_no_tok1')
+		with patch.multiple(mute, checking={}, pending={}, queues={}, since={}, confirm={'tok1': dict(record, expires=float('inf'))}):
 			await mute_panel.group_confirm(callback, self.bot, False)
 		callback.delete.assert_awaited_once()
 		client.delete_messages.assert_not_awaited()
 		self.assertFalse(mute.confirm)
+		# R06: رمز قديم لحالة أخرى لا ينفّذ على الحالة الجديدة.
+		other = dict(record, chat_id=8, message_id=50, expires=float('inf'))
+		callback = Row(sender_id=2, delete=AsyncMock(), data=b'mute_group_yes_old')
+		with patch.multiple(mute, checking={}, pending={}, queues={}, since={}, confirm={'new': other}):
+			await mute_panel.group_confirm(callback, self.bot, True)
+			self.assertIn('new', mute.confirm)
+		client.delete_messages.assert_not_awaited()
 
 	async def test_mute_starts_at_execution(self):
 		from datetime import datetime, timedelta, timezone

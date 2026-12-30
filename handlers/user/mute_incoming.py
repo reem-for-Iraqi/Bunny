@@ -1,6 +1,8 @@
 import asyncio
 import json
 import random
+import secrets
+import time
 import logging
 from collections import deque
 from types import SimpleNamespace
@@ -16,6 +18,8 @@ pending = {}
 checking = {}
 since = {}
 confirm = {}
+# R06: تأكيد المجهولة مؤقّت ومحدود، وكل تأكيد مربوط برمز فريد لحالته.
+CONFIRM_TTL = 600
 
 class ReplyQueue(deque):
 	def __init__(self, items, ready):
@@ -30,6 +34,9 @@ def revoke(feature, only=None):
 		for ticket, peer in list(checking.items()):
 			if peer[0] != config.OWNER_ID and (only is None or peer[0] == only):
 				checking.pop(ticket)
+		for token in [key for key, record in confirm.items()
+				if record['user_id'] != config.OWNER_ID and (only is None or record['user_id'] == only)]:
+			confirm.pop(token, None)
 	for key, queue in list(queues.items()):
 		if key[0] != config.OWNER_ID and (only is None or key[0] == only) and (feature != 'ready' or queue.ready):
 			queues.pop(key)
@@ -54,6 +61,7 @@ def drop_since(user_id, chat_id=None, target_id=None):
 
 async def unmuted(user_id, chat_id=None, target_id=None):
 	drop_since(user_id, chat_id, target_id)
+	clear_confirms(user_id, chat_id, target_id)
 	def matches(peer):
 		return peer[0] == user_id and (chat_id is None or peer[1:] == (chat_id, target_id))
 	for ticket, peer in list(checking.items()):
@@ -72,6 +80,8 @@ async def clear_queues(user_id=None, list_id=None):
 	for key in list(queues):
 		if matches(key):
 			queues.pop(key, None)
+	if user_id is not None:
+		clear_confirms(user_id)
 	await cancel_pending(lambda task, key: matches(key))
 
 async def cancel_pending(matches):
@@ -134,30 +144,47 @@ async def deliver(event, key, settings):
 	if not queues.get(key):
 		queues.pop(key, None)
 
-def take_confirm(user_id):
-	return confirm.pop(user_id, None)
+def take_confirm(token):
+	# R06: الاستهلاك ذرّي بالرمز نفسه؛ الرمز القديم أو المنتهي لا يُرجع شيئاً.
+	record = confirm.pop(token, None)
+	if not record or record['expires'] < time.monotonic():
+		return None
+	return record
+
+
+def clear_confirms(user_id, chat_id=None, target_id=None):
+	# R06: التنظيف يخص الحساب (أو حالته بعينها) ولا يمسّ تأكيدات غيره.
+	for token in [key for key, record in confirm.items()
+			if record['user_id'] == user_id and (chat_id is None or (record['chat_id'], record['target_id']) == (chat_id, target_id))]:
+		confirm.pop(token, None)
 
 
 async def ask_group(db_user_id, event, target_id):
 	# البند 86: هوية مجموعة قد تكون عدة مشرفين، فلا حذف قبل موافقة صريحة، وتنبيه واحد لكل حالة.
-	record = confirm.get(db_user_id)
-	if record and (record['chat_id'], record['target_id']) == (event.chat_id, target_id):
-		return True
+	# R06: تنبيه واحد لكل حالة، ولا يُعاد السؤال لكل رسالة بعد قبول الكتم.
+	for record in confirm.values():
+		if record['user_id'] == db_user_id and record['expires'] >= time.monotonic() \
+			and (record['chat_id'], record['target_id']) == (event.chat_id, target_id):
+			return True
 	from managers import session_manager
 	from telethon import Button
 	from utils import localization as i18n
 	bot = session_manager.bot_client
 	if not bot:
 		return True
-	buttons = [[Button.inline(i18n.text(db_user_id, 'mute.confirm_yes'), b'mute_group_yes'),
-		Button.inline(i18n.text(db_user_id, 'mute.confirm_no'), b'mute_group_no')]]
+	token = secrets.token_hex(8)
+	record = dict(user_id=db_user_id, client=event.client, chat_id=event.chat_id, target_id=target_id,
+		message_id=getattr(getattr(event, 'message', None), 'id', None), settings=await models.get_settings(db_user_id),
+		expires=time.monotonic() + CONFIRM_TTL)
+	buttons = [[Button.inline(i18n.text(db_user_id, 'mute.confirm_yes'), f'mute_group_yes_{token}'.encode()),
+		Button.inline(i18n.text(db_user_id, 'mute.confirm_no'), f'mute_group_no_{token}'.encode())]]
+	confirm[token] = record
 	try:
 		await bot.send_message(db_user_id, i18n.text(db_user_id, 'mute.confirm_group'), buttons=buttons)
 	except Exception as e:
+		confirm.pop(token, None)
 		logging.warning("Mute confirm failed: %s", type(e).__name__)
 		return True
-	confirm[db_user_id] = dict(user_id=db_user_id, client=event.client, chat_id=event.chat_id, target_id=target_id,
-		message_id=getattr(getattr(event, 'message', None), 'id', None), settings=await models.get_settings(db_user_id))
 	return True
 
 

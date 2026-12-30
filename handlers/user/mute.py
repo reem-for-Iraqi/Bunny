@@ -95,11 +95,15 @@ async def clear_all_muted(event, client):
 
 async def group_confirm(event, client, yes):
 	from handlers.user import mute_incoming
-	record = mute_incoming.take_confirm(event.sender_id)
+	data = event.data.decode() if isinstance(event.data, bytes) else str(event.data)
+	record = mute_incoming.take_confirm(data.rsplit('_', 1)[-1])
 	try:
 		await event.delete()
 	except Exception:
 		pass
+	# R06: الرمز يخص حالته؛ رمز حساب آخر أو قديم لا ينفّذ شيئاً.
+	if record and record['user_id'] != event.sender_id:
+		return
 	if record and yes:
 		await mute_incoming.confirm_group(record)
 
@@ -108,5 +112,5 @@ def register_mute_handlers(bot):
 	bot.add_event_handler(lambda e: mute_dashboard(e, bot), events.CallbackQuery(data=b'mute_dashboard'))
 	bot.add_event_handler(lambda e: clear_all_muted(e, bot), events.CallbackQuery(data=b'mute_clear_all'))
 	bot.add_event_handler(lambda e: remove_muted(e, bot), events.CallbackQuery(pattern=b'mute_remove_.*'))
-	bot.add_event_handler(lambda e: group_confirm(e, bot, True), events.CallbackQuery(data=b'mute_group_yes'))
-	bot.add_event_handler(lambda e: group_confirm(e, bot, False), events.CallbackQuery(data=b'mute_group_no'))
+	bot.add_event_handler(lambda e: group_confirm(e, bot, True), events.CallbackQuery(pattern=b'mute_group_yes_.*'))
+	bot.add_event_handler(lambda e: group_confirm(e, bot, False), events.CallbackQuery(pattern=b'mute_group_no_.*'))
