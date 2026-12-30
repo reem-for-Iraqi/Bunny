@@ -119,6 +119,9 @@ class Routes(screens.ScreenCase):
 			client_events.seen.clear()
 			chat.username = name
 			await client_events.user_message_handler(e, 2)
+			# البند 88: الإشعار مهمة مستقلة، فننتظرها قبل الفحص.
+			if monitor.notify_tasks:
+				await asyncio.gather(*monitor.notify_tasks)
 			call = self.bot.send_message.await_args
 			self.assertEqual(call.args[0], 2)
 			for word in ('Dana', 'Team', 'meeting'):
@@ -129,6 +132,8 @@ class Routes(screens.ScreenCase):
 		e.get_chat = AsyncMock(return_value=chat)
 		client_events.seen.clear()
 		await client_events.user_message_handler(e, 2)
+		if monitor.notify_tasks:
+			await asyncio.gather(*monitor.notify_tasks)
 		call = self.bot.send_message.await_args
 		self.assertEqual(len(call.kwargs['buttons'][0]), 1)
 		self.assertEqual(call.kwargs['buttons'][0][0].type.data, b'delnotif')
@@ -142,14 +147,73 @@ class Routes(screens.ScreenCase):
 		]:
 			with patch.object(obj, attr, value):
 				await monitor.check_and_notify_monitored_message(e, 2)
+			if monitor.notify_tasks:
+				await asyncio.gather(*monitor.notify_tasks)
 		await models.update_monitor_status(2, 42, True)
 		await monitor.check_and_notify_monitored_message(e, 2)
+		if monitor.notify_tasks:
+			await asyncio.gather(*monitor.notify_tasks)
 		self.bot.send_message.assert_not_awaited()
 		await models.update_monitor_status(2, 42, False)
 		self.bot.send_message.side_effect = OSError
-		with self.assertLogs(level='ERROR'):
+		with self.assertLogs(level='WARNING'):
 			await monitor.check_and_notify_monitored_message(e, 2)
+			if monitor.notify_tasks:
+				await asyncio.gather(*monitor.notify_tasks)
 		self.assertTrue(await models.get_monitored_user(2, 42))
+
+	async def test_monitor_notification_is_detached(self):
+		from managers import process_manager as jobs
+		await models.add_monitored_user(2, 42, 'Dana')
+		chat = types.Channel(id=-1001234567890, title='Team', photo=None, date=None)
+		e = Row(client=self.client, chat_id=-1001234567890, is_group=True, sender_id=42, out=False,
+			message=Row(id=56, message='hi', fwd_from=None), get_sender=AsyncMock(return_value=Row(first_name='Dana')),
+			get_chat=AsyncMock(return_value=chat))
+		monitor.notify_tasks.clear()
+		await monitor.check_and_notify_monitored_message(e, 2)
+		# البند 88: الإشعار مهمة مستقلة، وسحب صلاحية المراقبة يلغيها وحدها.
+		self.assertEqual(len(monitor.notify_tasks), 1)
+		jobs.cancel_feature('monitor')
+		await asyncio.gather(*list(monitor.notify_tasks), return_exceptions=True)
+		self.bot.send_message.assert_not_awaited()
+		monitor.notify_tasks.clear()
+
+	async def test_monitor_names_refresh(self):
+		from managers import session_manager
+		client = AsyncMock()
+		client.get_entity.return_value = Row(first_name='New')
+		rounds = []
+		async def stop(_):
+			rounds.append(1)
+			if len(rounds) > 1:
+				raise asyncio.CancelledError
+		with patch.dict(session_manager.clients, {2: client}), \
+			patch.object(monitor.models, 'all_monitored_users', AsyncMock(return_value=[dict(db_user_id=2, target_id=42, target_name='Old')])), \
+			patch.object(monitor.models, 'update_monitor_name', AsyncMock()) as update, \
+			patch.object(monitor.asyncio, 'sleep', stop):
+			with self.assertRaises(asyncio.CancelledError):
+				await monitor.names(None)
+		# البند 58: الاسم يُحدَّث بصمت عند تغيّره.
+		update.assert_awaited_once_with(2, 42, 'New')
+
+	async def test_logger_counts_dropped_records(self):
+		import logging, queue
+		from utils import logger
+		q = queue.Queue(maxsize=2)
+		handler = logger.Background(q)
+		logger.Background.dropped = 0
+		record = logging.LogRecord('t', logging.INFO, __file__, 1, 'x', (), None)
+		q.put_nowait(record)
+		q.put_nowait(record)
+		handler.enqueue(record)
+		self.assertEqual(logger.Background.dropped, 1)
+		q.get_nowait()
+		q.get_nowait()
+		handler.enqueue(record)
+		summary = q.get_nowait()
+		# البند 158: عدّاد واحد للسجلات الساقطة بدل سجل لكل إسقاط.
+		self.assertEqual(summary.msg, 'Log records dropped: %d')
+		self.assertEqual(summary.args, (1,))
 
 	async def test_online_setting_and_report_cancel(self):
 		with patch.object(keep_online, 'start') as start, patch.object(keep_online, 'stop') as stop:

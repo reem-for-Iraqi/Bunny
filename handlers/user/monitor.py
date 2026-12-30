@@ -3,6 +3,8 @@ from telethon import events, Button, types
 from utils import localization as i18n
 from utils.ui import send_or_edit, set_state, get_state, get_back_button
 from database import models
+import asyncio
+import logging
 
 async def monitor_dashboard(event, client):
 	user_id = event.sender_id
@@ -123,6 +125,9 @@ async def delete_notification(event, client):
 		pass
 
 MEDIA_KINDS = ('photo', 'video', 'sticker', 'voice', 'audio', 'gif', 'document')
+NAME_PERIOD = 21600
+notify_tasks = set()
+NOTIFY_LIMIT = 32
 EXCERPT_LIMIT = 350
 
 
@@ -154,39 +159,80 @@ def message_link(chat, chat_id, message_id):
 	return None
 
 
+async def deliver_notification(db_user_id, event):
+	# البند 88: الإشعار في مهمة مستقلة قابلة للإلغاء، فلا يُلغي سحبُ صلاحية المراقبة حذفَ الرسالة المكتومة.
+	from managers import process_manager, session_manager
+	try:
+		sender = await event.get_sender()
+		user_name = getattr(sender, "first_name", "") or getattr(sender, "title", str(event.sender_id))
+		chat = await event.get_chat()
+		chat_name = getattr(chat, "title", str(event.chat_id)) if chat else str(event.chat_id)
+		message_text = excerpt(db_user_id, event)
+		notification_text = i18n.text(db_user_id, "monitor.notification", user_name=user_name, chat_name=chat_name, message=message_text)
+		# البند 54: زر القراءة فقط لرابط رسالة صالح.
+		link = message_link(chat, event.chat_id, event.message.id)
+		close = Button.inline(i18n.text(db_user_id, "monitor.delete_notif_btn"), b"delnotif")
+		buttons = [[Button.url(i18n.text(db_user_id, "monitor.read_btn"), link), close] if link else [close]]
+		await session_manager.bot_client.send_message(db_user_id, notification_text, buttons=buttons)
+	except asyncio.CancelledError:
+		raise
+	except Exception as exc:
+		# البند 158: نوع الخطأ وحده بلا نصه ولا بيانات المستخدم.
+		logging.warning("Monitor notify failed: %s", type(exc).__name__)
+
+
 async def check_and_notify_monitored_message(event, db_user_id):
-	if getattr(event.message, 'fwd_from', None):
+	if getattr(event.message, "fwd_from", None):
 		return
 	if not event.is_group or not event.sender_id or event.out:
 		return
-		
 	try:
 		monitored = await models.get_monitored_user(db_user_id, event.sender_id)
-		if monitored and not monitored['is_paused']:
-			from managers import session_manager
-			import logging
-			
-			sender = await event.get_sender()
-			user_name = getattr(sender, 'first_name', '') or getattr(sender, 'title', str(event.sender_id))
-			
-			chat = await event.get_chat()
-			chat_name = getattr(chat, 'title', str(event.chat_id)) if chat else str(event.chat_id)
-			message_text = excerpt(db_user_id, event)
-			
-			notification_text = i18n.text(db_user_id, 'monitor.notification', user_name=user_name, chat_name=chat_name, message=message_text)
-			
-			# البند 54: زر القراءة فقط لرابط رسالة صالح: قناة باسم عام أو قناة بمعرّف -100.
-			link = message_link(chat, event.chat_id, event.message.id)
-			close = Button.inline(i18n.text(db_user_id, 'monitor.delete_notif_btn'), b'delnotif')
-			
-			buttons = [[Button.url(i18n.text(db_user_id, 'monitor.read_btn'), link), close] if link else [close]]
-			
-			from managers import process_manager
-			if session_manager.bot_client and db_user_id not in process_manager.blocked and session_manager.clients.get(db_user_id) is event.client:
-				await session_manager.bot_client.send_message(db_user_id, notification_text, buttons=buttons)
-	except Exception as e:
-		import logging
-		logging.error(f"Error in monitor message handling for {db_user_id}: {e}")
+	except Exception as exc:
+		logging.warning("Monitor check failed: %s", type(exc).__name__)
+		return
+	if not monitored or monitored["is_paused"]:
+		return
+	# شروط الإرسال تُفحص قبل إنشاء المهمة، فلا تُجهَّز إشعارات لا يمكن إرسالها.
+	from managers import process_manager, session_manager
+	if not session_manager.bot_client or db_user_id in process_manager.blocked:
+		return
+	if session_manager.clients.get(db_user_id) is not event.client:
+		return
+	if len(notify_tasks) >= NOTIFY_LIMIT:
+		logging.warning("Monitor notify skipped: too many tasks")
+		return
+	task = asyncio.create_task(deliver_notification(db_user_id, event))
+	# يُوسم عند الإنشاء ليجده سحب صلاحية المراقبة قبل أن يبدأ.
+	process_manager.features_by_task[task] = ('monitor',)
+	process_manager.task_owners[task] = db_user_id
+	notify_tasks.add(task)
+	task.add_done_callback(notify_tasks.discard)
+
+
+async def names(bot):
+	# البند 58: فحص أسماء المراقَبين كل ست ساعات، صامت، ويُحدَّث الاسم المحفوظ عند تغيّره.
+	while True:
+		await asyncio.sleep(NAME_PERIOD)
+		from managers import session_manager
+		try:
+			rows = await models.all_monitored_users()
+		except Exception as exc:
+			logging.warning("Monitor names read failed: %s", type(exc).__name__)
+			continue
+		for row in rows:
+			client = session_manager.clients.get(row["db_user_id"])
+			if client is None:
+				continue
+			try:
+				entity = await client.get_entity(row["target_id"])
+			except Exception as exc:
+				logging.warning("Monitor name check failed: %s", type(exc).__name__)
+				continue
+			name = getattr(entity, "first_name", "") or getattr(entity, "title", "")
+			if name and name != row["target_name"]:
+				await models.update_monitor_name(row["db_user_id"], row["target_id"], name)
+
 
 def register_monitor_handlers(bot):
 	bot.add_event_handler(lambda e: monitor_dashboard(e, bot), events.CallbackQuery(data=b'monitor_dashboard'))

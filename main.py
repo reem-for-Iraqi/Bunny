@@ -30,6 +30,7 @@ from handlers.owner.members import register_owner_handlers
 from handlers.owner.commands import register_commands_handlers
 from handlers.user.mute import register_mute_handlers
 from handlers.user.block_transfer import register_block_transfer_handlers
+from handlers.user import monitor
 from handlers.user.report.handlers import register_report_handlers
 from handlers.user.monitor import register_monitor_handlers
 
@@ -75,7 +76,7 @@ async def main():
 			if not bot.is_connected():
 				raise ConnectionError
 			await incident.recovered()
-			jobs.extend(asyncio.create_task(job) for job in (health.monitor(), health.network(bot), backups.scheduler(bot), profile.sync(bot)))
+			jobs.extend(asyncio.create_task(job) for job in (health.monitor(), health.network(bot), backups.scheduler(bot), profile.sync(bot), monitor.names(bot)))
 		logging.info("Bunny is running")
 		await serve(bot)
 	finally:

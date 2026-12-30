@@ -128,6 +128,15 @@ async def get_monitored_users(db_user_id):
 async def get_monitored_user(db_user_id, target_id):
 	return await db.cached("SELECT * FROM monitored_users WHERE db_user_id = ? AND target_id = ?", (db_user_id, target_id))
 
+async def update_monitor_name(db_user_id, target_id, target_name):
+	# البند 58: تحديث الاسم المحفوظ بعد الفحص الدوري الصامت.
+	await db.execute("UPDATE monitored_users SET target_name = ? WHERE db_user_id = ? AND target_id = ?", (target_name, db_user_id, target_id))
+
+
+async def all_monitored_users():
+	return await db.fetchall("SELECT db_user_id, target_id, target_name FROM monitored_users")
+
+
 async def update_monitor_status(db_user_id, target_id, is_paused):
 	await db.execute("UPDATE monitored_users SET is_paused = ? WHERE db_user_id = ? AND target_id = ?", (1 if is_paused else 0, db_user_id, target_id))
 

@@ -13,6 +13,7 @@ limit = 5
 silent = WeakSet()
 stopping = WeakSet()
 features_by_task = WeakKeyDictionary()
+task_owners = WeakKeyDictionary()
 handlers = {}
 in_flight = {}
 
@@ -107,6 +108,13 @@ def cancel_feature(feature, only=None):
 	for uid, chat, task in member_tasks():
 		if (only is None or uid == only) and feature in features_by_task.get(task, ()):
 			cancel(uid, chat, task, quiet=True)
+	# مهام مستقلة موسومة بميزة ولا تتبع محادثة، مثل إشعار المراقبة.
+	for task, names in list(features_by_task.items()):
+		owner = task_owners.get(task)
+		if owner is None or owner == config.OWNER_ID:
+			continue
+		if feature in names and not task.done() and not task.cancelling() and (only is None or owner == only):
+			task.cancel()
 
 def unavailable(user_id, chat_id):
 	if user_id in blocked:

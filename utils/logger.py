@@ -35,11 +35,22 @@ class Filter(logging.Filter):
 		return True
 
 class Background(QueueHandler):
+	dropped = 0
+
 	def enqueue(self, record):
+		# البند 158: عدّاد واحد للسجلات الساقطة بدل سجل لكل إسقاط.
+		if Background.dropped:
+			count, Background.dropped = Background.dropped, 0
+			summary = logging.LogRecord(record.name, logging.WARNING, record.pathname, record.lineno,
+				'Log records dropped: %d', (count,), None)
+			try:
+				self.queue.put_nowait(summary)
+			except queue.Full:
+				Background.dropped += count
 		try:
 			self.queue.put_nowait(record)
 		except queue.Full:
-			pass
+			Background.dropped += 1
 
 def close():
 	global listener
