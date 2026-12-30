@@ -40,6 +40,10 @@ def build_entities(item, mention_text, prefix, content, suffix, mention_id=None)
 		if offset < head or length <= 0 or offset + length > end:
 			return None
 		extra = {'url': entry['url']} if entry.get('url') else {}
+		if cls is types.MessageEntityPre:
+			# R13: لغة الكتلة جزء من الكيان؛ القديم بلا لغة يُبنى بلغة فارغة صالحة.
+			language = entry.get('language')
+			extra['language'] = language if isinstance(language, str) else ''
 		built.append(cls(offset=offset, length=length, **extra))
 	if mention_id:
 		built.insert(0, types.MessageEntityMentionName(0, utf16_len(mention_text) - 1, mention_id))

@@ -341,6 +341,17 @@ class InFlight(screens.ScreenCase):
 		self.assertEqual(rows[1]['entities'][0], dict(type='bold', offset=0, length=5))
 		self.assertNotIn('entities', rows[0])
 
+	async def test_pre_entity_keeps_language(self):
+		# R13: لغة كتلة pre تُحفظ، والقديم بلا لغة يُبنى بلغة فارغة صالحة بلا انهيار.
+		from telethon import types as tg_types
+		item = dict(type='text', content='print(1)', entities=[dict(type='pre', offset=0, length=8, language='python')])
+		built = sending_task.build_entities(item, '', '', 'print(1)', '')
+		self.assertIsInstance(built[0], tg_types.MessageEntityPre)
+		self.assertEqual(built[0].language, 'python')
+		legacy = dict(type='text', content='print(1)', entities=[dict(type='pre', offset=0, length=8)])
+		built = sending_task.build_entities(legacy, '', '', 'print(1)', '')
+		self.assertEqual(built[0].language, '')
+
 	async def test_keep_online_honours_flood_wait(self):
 		from managers import health, keep_online
 		# البند 146: الانتظار = المدة المطلوبة + هامش 4 ثوانٍ، وقابل للإلغاء.
