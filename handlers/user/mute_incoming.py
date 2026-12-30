@@ -87,7 +87,7 @@ async def reply(event, key, settings):
 		queues.setdefault(key, ReplyQueue(items, row['is_ready']))
 	if not valid():
 		return
-	while queues[key] and not available(queues[key][0]):
+	while queues[key] and not available(queues[key][0], event.client):
 		queues[key].popleft()
 	if not queues[key]:
 		queues.pop(key)

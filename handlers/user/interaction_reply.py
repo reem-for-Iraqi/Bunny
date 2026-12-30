@@ -34,7 +34,7 @@ async def process_interaction_reply(event, db_user_id):
 	if state.target_user_id and event.sender_id != state.target_user_id:
 		return True
 	async with state.lock:
-		while state.items and not available(state.items[0]):
+		while state.items and not available(state.items[0], event.client):
 			state.items.popleft()
 		if not state.items:
 			process_manager.remove_process(db_user_id, event.chat_id, state)

@@ -76,6 +76,8 @@ async def install():
 		if not rescue:
 			await asyncio.gather(*(session_manager.stop_session(uid) for uid in session_manager.tracked_users()))
 			await list_notices.close()
+			from handlers.user import draft_downloads
+			await draft_downloads.stop_all()
 			for uid in list(ui.user_states):
 				ui.set_state(uid, None)
 			exclusions.cache.clear()

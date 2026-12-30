@@ -2,7 +2,10 @@ import asyncio
 from database import media
 import random
 import logging
-from telethon.tl.types import DocumentAttributeSticker, InputStickerSetEmpty, MessageEntityMentionName
+from telethon import errors, types
+from telethon.tl.types import MessageEntityMentionName
+from managers import media_cache
+from handlers.user.media_attributes import upload_options
 from managers import process_manager
 from handlers.user import reply_target
 
@@ -11,11 +14,13 @@ def parse_item(item):
 		return item
 	return {"type": "text", "content": str(item)}
 
-def available(item):
+def available(item, client=None):
 	if not isinstance(item, dict) or item.get('type') not in ('voice', 'media', 'sticker'):
 		return True
 	try:
 		path = media.resolve(item.get('file_path', ''))
+		if client is not None and media_cache.lookup(client, path)[1]:
+			return True
 		return path.is_file() and path.stat().st_size > 0
 	except (OSError, ValueError, TypeError):
 		return False
@@ -42,37 +47,67 @@ async def send_item(client, chat_id, item, prefix="", suffix="", reply_to=None, 
 	content = parsed.get("content", "")
 	final_msg = f"{mention_text}{prefix}{content}{suffix}"
 
-	if parsed["type"] == "voice":
-		caption_text = parsed.get("caption", "")
-		final_caption = f"{mention_text}{prefix}{caption_text}{suffix}".strip()
-		await client.send_file(
-			chat_id,
-			str(media.resolve(parsed["file_path"])),
-			reply_to=reply_to,
-			voice_note=True,
-			parse_mode=parse_mode,
-			caption=final_caption if final_caption else None
-		)
-	elif parsed["type"] == "sticker":
-		alt = parsed.get("alt", "")
-		await client.send_file(
-			chat_id,
-			str(media.resolve(parsed["file_path"])),
-			reply_to=reply_to,
-			attributes=[DocumentAttributeSticker(alt=alt, stickerset=InputStickerSetEmpty())]
-		)
-	elif parsed["type"] == "media":
-		caption_text = parsed.get("caption", "")
-		final_caption = f"{mention_text}{prefix}{caption_text}{suffix}".strip()
-		await client.send_file(
-			chat_id,
-			str(media.resolve(parsed["file_path"])),
-			reply_to=reply_to,
-			parse_mode=parse_mode,
-			caption=final_caption if final_caption else None
-		)
-	else:
-		await client.send_message(chat_id, final_msg, reply_to=reply_to, parse_mode=parse_mode)
+	if parsed['type'] not in ('media', 'voice', 'sticker'):
+		return await client.send_message(chat_id, final_msg, reply_to=reply_to, parse_mode=parse_mode)
+	options = dict(reply_to=reply_to)
+	if parsed['type'] != 'sticker':
+		caption = parsed.get('caption', '')
+		options.update(parse_mode=parse_mode, caption=f"{mention_text}{prefix}{caption}{suffix}".strip() or None)
+	await send_media(client, chat_id, parsed, options, valid)
+
+
+STALE = (errors.FileReferenceExpiredError, errors.FileReferenceInvalidError, errors.FileReferenceEmptyError)
+REJECTED = STALE + (
+	errors.MediaInvalidError, errors.MediaEmptyError, errors.DocumentInvalidError,
+	errors.PhotoInvalidError, errors.PhotoInvalidDimensionsError, errors.ImageProcessFailedError,
+	errors.PhotoContentTypeInvalidError, errors.PhotoExtInvalidError, errors.PhotoSaveFileInvalidError,
+	errors.VideoContentTypeInvalidError, errors.StickerFileInvalidError, errors.StickerInvalidError,
+	errors.StickerVideoBigError, errors.StickerVideoNowebmError, errors.StickerGifDimensionsError,
+	errors.StickerPngDimensionsError, errors.StickerPngNopngError, errors.StickerTgsNotgsError,
+	errors.MediaCaptionTooLongError, errors.SendMessageMediaInvalidError,
+	errors.StickerMimeInvalidError, errors.StickerDocumentInvalidError, errors.StickersetInvalidError,
+)
+
+
+async def send_media(client, chat_id, item, options, valid):
+	path = media.resolve(item['file_path'])
+	key, handle = media_cache.lookup(client, path)
+	if handle:
+		try:
+			return await client.send_file(chat_id, handle, **options)
+		except STALE:
+			media_cache.forget(key)
+			if valid and not valid():
+				return
+			if not available(item):
+				raise
+	upload = upload_options(item)
+	try:
+		message = await client.send_file(chat_id, str(path), **upload, **options)
+	except errors.StickersetInvalidError:
+		if item['type'] != 'sticker' or (valid and not valid()):
+			raise
+		if isinstance(upload['attributes'][-1].stickerset, types.InputStickerSetEmpty):
+			raise
+		upload['attributes'][-1].stickerset = types.InputStickerSetEmpty()
+		message = await client.send_file(chat_id, str(path), **upload, **options)
+	media_cache.remember(key, message)
+
+
+async def try_item(client, chat_id, item, *args, **kwargs):
+	try:
+		await send_item(client, chat_id, item, *args, **kwargs)
+	except REJECTED as exc:
+		if parse_item(item)['type'] not in ('media', 'sticker', 'voice'):
+			raise
+		logging.warning('Media skipped: %s', type(exc).__name__)
+		return False
+	except (OSError, ValueError):
+		if available(item):
+			raise
+		return False
+	return True
+
 
 async def start_sending_task(event, reply_to, user_id, settings, items, prefix="", suffix="", loop_forever=False, mention_id=None, fallback_mention_id=None, use_list=True):
 	if not items: return
@@ -88,21 +123,19 @@ async def start_sending_task(event, reply_to, user_id, settings, items, prefix="
 			if is_random:
 				random.shuffle(send_list)
 				
+			rejected = set()
 			while True:
 				sent = False
-				for item in send_list:
-					if not available(item):
+				for index, item in enumerate(send_list):
+					if index in rejected or not available(item, client):
 						continue
 					if reply_to and fallback_mention_id:
 						reply_to, mention_id = await reply_target.resolve(client, chat_id, reply_to, fallback_mention_id)
 						if asyncio.current_task().cancelling():
 							return
-					try:
-						await send_item(client, chat_id, item, prefix, suffix, reply_to=reply_to, mention_id=mention_id)
-					except (OSError, ValueError):
-						if not available(item):
-							continue
-						raise
+					if not await try_item(client, chat_id, item, prefix, suffix, reply_to=reply_to, mention_id=mention_id):
+						rejected.add(index)
+						continue
 					sent = True
 					
 					await asyncio.sleep(interval)

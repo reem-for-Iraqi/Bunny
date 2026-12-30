@@ -100,6 +100,7 @@
 		"back": "Back",
 		"add_items": "Add to list",
 		"count": "Current items: {count}",
+		"incomplete": "Some files failed to download. Final count is {count}. Resend missing items or press Save to keep the rest.",
 		"failed": "Could not add the file. Try again.",
 		"removed": "The owner deleted the list “{name}”.",
 		"expired": "This page expired. Open Manage lists again."

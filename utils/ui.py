@@ -13,6 +13,9 @@ user_data: typing.Dict[int, dict] = {}
 
 def set_state(user_id: int, state: str, data: dict = None):
 	old = user_data.get(user_id)
+	if old and old is not data:
+		for task in old.get('downloads', ()):
+			task.cancel()
 	if old and old is not data and old.get('drafts'):
 		from database.media import cleanup
 		from pathlib import Path

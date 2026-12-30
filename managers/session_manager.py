@@ -28,6 +28,8 @@ temporary = (OSError, EOFError, errors.TimedOutError, errors.ServerError, errors
 
 async def disconnect(client):
 	if client:
+		from managers import media_cache
+		media_cache.discard_client(client)
 		try:
 			await client.disconnect()
 		except Exception as e:

@@ -36,6 +36,8 @@ def drop_lists(conn, user_id, list_id=None):
 	return files, notify
 
 def cleanup(files, user_id):
+	from managers import media_cache
+	media_cache.discard_files(files)
 	root = Path('data/media').resolve()
 	for path in files:
 		if path.is_relative_to(root / str(user_id)) and path.is_file():

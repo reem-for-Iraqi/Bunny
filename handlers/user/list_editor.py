@@ -7,6 +7,9 @@ import asyncio
 import unicodedata
 import config
 import uuid
+import re
+from handlers.user import draft_downloads
+from handlers.user.media_attributes import describe
 from functools import wraps
 
 editing = set()
@@ -44,21 +47,43 @@ def list_name(text):
 def lines(text):
 	return [{"type": "text", "content": line.strip()} for line in text.splitlines() if line.strip()]
 
+def expected_size(message):
+	document = message.document
+	if isinstance(document, types.Document):
+		return document.size
+	photo = getattr(message, 'photo', None)
+	if isinstance(photo, types.Photo) and not photo.video_sizes:
+		# Only use a trustworthy byte count for the actual Telegram rendition.
+		sizes = [size.size for size in photo.sizes if isinstance(size, types.PhotoSize)]
+		if sizes and all(isinstance(size, (types.PhotoSize, types.PhotoSizeEmpty)) for size in photo.sizes):
+			return max(sizes)
+
+
+def check_size(actual, message):
+	expected = expected_size(message)
+	if not actual or (expected and expected > 0 and expected != actual):
+		raise ValueError('Incomplete media download')
+
+
 async def download(event, data):
 	message = event.message
 	ext = getattr(message.file, 'ext', '') or ''
 	if message.document and (ext.lower() == '.txt' or getattr(message.file, 'mime_type', '') == 'text/plain'):
 		content = await event.client.download_media(message, file=bytes)
-		return lines(content.decode('utf-8', errors='ignore')) if content else []
+		check_size(len(content or b''), message)
+		return lines(content.decode('utf-8', errors='ignore'))
 
 	folder = Path('data', 'media', str(event.sender_id))
 	folder.mkdir(parents=True, exist_ok=True)
+	if not re.fullmatch(r'\.[A-Za-z0-9]{1,16}', ext):
+		ext = '.bin'
 	path = folder / (uuid.uuid4().hex + ext)
 	try:
 		saved = await event.client.download_media(message, file=str(path))
-		if not saved or not path.is_file() or not path.stat().st_size:
+		if not saved or not path.is_file():
 			raise ValueError
-		item = {"type": "media", "file_path": path.as_posix()}
+		check_size(path.stat().st_size, message)
+		item = {"type": "media", "file_path": path.as_posix(), **describe(message)}
 		if message.sticker:
 			item.update(type='sticker', alt=getattr(message.file, 'emoji', '') or '')
 		else:
@@ -83,11 +108,10 @@ async def create_list_process(event, client):
 		return
 		
 	text = event.message.text or getattr(event.message, "message", "") or ""
-	await event.delete()
-	
 	data = get_data(user_id)
 	back_action = list_back(data)
 	if state == 'list_ask_name':
+		await event.delete()
 		name = list_name(text)
 		if not name:
 			buttons = [get_back_button(i18n.text(user_id, 'lists.cancel'), back_action)]
@@ -100,31 +124,46 @@ async def create_list_process(event, client):
 		]
 		await send_or_edit(event, client, i18n.text(user_id, 'lists.ask_content'), buttons)
 		
-	elif state == 'list_ask_content':
-		if event.message.media and not isinstance(event.message.media, types.MessageMediaWebPage):
-			try:
-				new_items = await download(event, data)
-			except Exception:
-				new_items = []
-		else:
-			new_items = lines(text)
-		if new_items:
-			data['items'].extend(new_items)
-			set_state(user_id, 'list_ask_content', data)
-			if new_items[0]['type'] != 'text':
-				msg = i18n.text(user_id, 'lists.media_added')
-			else:
-				msg = i18n.text(user_id, 'lists.added_success')
-			msg = msg.replace('{count}', str(len(data['items'])))
-		else:
-			msg = i18n.text(user_id, 'lists.failed')
-		buttons = []
-		if len(data['items']) > 0:
-			data['save_button'] = b'list_save_' + uuid.uuid4().hex.encode()
-			buttons.append([Button.inline(i18n.text(user_id, 'lists.save'), data['save_button'])])
-		buttons.append(get_back_button(i18n.text(user_id, 'lists.cancel'), back_action))
-		
-		await send_or_edit(event, client, msg, buttons)
+	else:
+		await add_content(event, client, data, text)
+
+
+async def add_content(event, client, data, text):
+	uid = event.sender_id
+	media = event.message.media
+	if media and not isinstance(media, types.MessageMediaWebPage):
+		task = draft_downloads.enqueue(event, data, download)
+		if task is None:
+			return await show_count(event, client, data, 'failed', draft_downloads.count(data, 0))
+		added, key = 1, 'media_added'
+	else:
+		task = None
+		items = lines(text)
+		data['items'].extend(items)
+		added, key = len(items), 'added_success' if items else 'failed'
+	set_state(uid, 'list_ask_content', data)
+	await event.delete()
+	# Yield to ready downloads without waiting on network I/O.
+	if task:
+		await asyncio.sleep(0)
+		if task.done() and not task.cancelled() and not task.result():
+			key = 'failed'
+	if get_data(uid) is data:
+		await show_count(event, client, data, key, draft_downloads.count(data, added))
+
+
+async def show_count(event, client, data, key, count):
+	uid = event.sender_id
+	msg = i18n.text(uid, 'lists.' + key).replace('{count}', str(count))
+	buttons = []
+	if count > 0:
+		data['save_button'] = b'list_save_' + uuid.uuid4().hex.encode()
+		buttons.append([Button.inline(i18n.text(uid, 'lists.save'), data['save_button'])])
+	else:
+		data.pop('save_button', None)
+	buttons.append(get_back_button(i18n.text(uid, 'lists.cancel'), list_back(data)))
+	await send_or_edit(event, client, msg, buttons)
+
 
 async def commit_list(write, data):
 	await write
@@ -140,6 +179,11 @@ async def save_list(event, client):
 		await event.answer(i18n.text(user_id, 'lists.expired'))
 		return
 	if data.get('is_ready') and user_id != config.OWNER_ID: return
+	await draft_downloads.finish(data)
+	if get_data(user_id) is not data:
+		return
+	if data.pop('failed', False):
+		return await show_count(event, client, data, 'incomplete', len(data['items']))
 	is_ready = False
 	if data and 'name' in data and data['items']:
 		is_ready = data.get('is_ready', False)

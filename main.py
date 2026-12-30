@@ -122,6 +122,8 @@ async def phase(name, work, deadline):
 		logging.error('Shutdown %s: %s', name, type(exc).__name__)
 
 async def cleanup_sessions():
+	from handlers.user import draft_downloads
+	await draft_downloads.stop_all()
 	await asyncio.gather(linking.close(), list_notices.close(),
 		*(session_manager.stop_session(uid) for uid in session_manager.tracked_users()),
 		return_exceptions=True)
