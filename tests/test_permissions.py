@@ -192,6 +192,22 @@ class Permissions(Case):
 		self.enterContext(patch.object(policy, 'member_restricted', set()))
 		self.assertIs(client_events.mute_hook(2, hooks), mute_incoming.process_mute_incoming)
 
+	async def test_individual_denial_enforces_only_that_member(self):
+		# R04: سحب صلاحية فردياً يفرض على العضو نفسه وحده ويترك غيره.
+		from managers import permissions as policy, keep_online
+		from handlers.user import mute_incoming
+		self.enterContext(patch.object(policy, 'member_restricted', set()))
+		self.enterContext(patch.object(policy, 'store_write', lambda *a: None))
+		self.enterContext(patch.object(mute_incoming, 'queues', {(2, 1, 9): object(), (3, 1, 9): object()}))
+		await policy.set_member(2, 'mute', True)
+		self.assertNotIn((2, 1, 9), mute_incoming.queues)
+		self.assertIn((3, 1, 9), mute_incoming.queues)
+		self.assertIn((2, 'mute'), policy.member_restricted)
+		self.assertNotIn((3, 'mute'), policy.member_restricted)
+		with patch.object(keep_online, 'stop', AsyncMock()) as stop:
+			await policy.set_member(2, 'online', True)
+		stop.assert_awaited_once_with(2)
+
 	async def test_central_panel_colored(self):
 		from managers import permissions as policy
 		policy.restricted.add('send')

@@ -134,9 +134,21 @@ async def set_member(uid, feature, restricted_state):
 
 async def _apply_member(uid, feature, restricted_state):
 	# R03: الكتابة صارت قبل نشر الحالة في الذاكرة؛ هنا يبقى فرض القيد فقط.
-	if restricted_state:
-		from managers import process_manager
-		process_manager.cancel_feature(feature, only=uid)
+	# R04: نفس مسار الفرض بعد كل تغيير مُلتزم، مقصوراً على هذا العضو وحده.
+	if not restricted_state:
+		return
+	from managers import keep_online, process_manager
+	process_manager.cancel_feature(feature, only=uid)
+	if feature == 'online':
+		await keep_online.stop(uid)
+	elif feature == 'delete_range':
+		from handlers.user.delete.commands import range_starts, forget
+		for key in list(range_starts):
+			if key[0] == uid:
+				forget(key)
+	if feature in ('mute', 'mute_reply', 'ready'):
+		from handlers.user import mute_incoming
+		mute_incoming.revoke(feature, only=uid)
 
 
 async def _apply(feature):

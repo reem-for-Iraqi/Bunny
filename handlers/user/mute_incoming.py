@@ -23,18 +23,18 @@ class ReplyQueue(deque):
 		self.ready = ready
 
 
-def revoke(feature):
+def revoke(feature, only=None):
 	# A reply may be waiting on the database and not yet have a pending task.
 	# البند 48: سحب الكتم نفسه يلغي فحص الكتم؛ وسحب الرد وحده يترك الفحص والحذف يكتملان.
 	if feature == 'mute':
 		for ticket, peer in list(checking.items()):
-			if peer[0] != config.OWNER_ID:
+			if peer[0] != config.OWNER_ID and (only is None or peer[0] == only):
 				checking.pop(ticket)
 	for key, queue in list(queues.items()):
-		if key[0] != config.OWNER_ID and (feature != 'ready' or queue.ready):
+		if key[0] != config.OWNER_ID and (only is None or key[0] == only) and (feature != 'ready' or queue.ready):
 			queues.pop(key)
 	for task, key in list(pending.items()):
-		if key[0] != config.OWNER_ID and (feature != 'ready' or getattr(task, 'ready', False)):
+		if key[0] != config.OWNER_ID and (only is None or key[0] == only) and (feature != 'ready' or getattr(task, 'ready', False)):
 			pending.pop(task)
 			if not task.cancelling():
 				task.cancel()
