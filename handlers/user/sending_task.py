@@ -197,7 +197,8 @@ async def try_item(client, chat_id, item, *args, **kwargs):
 
 
 async def start_sending_task(event, reply_to, user_id, settings, items, prefix="", suffix="", loop_forever=False, mention_id=None, fallback_mention_id=None, use_list=True):
-	if not items: return
+	if not items:
+		return
 	interval = max(100, settings['interval_ms']) / 1000.0
 	is_random = settings['random_send']
 	chat_id = event.chat_id
