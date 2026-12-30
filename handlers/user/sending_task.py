@@ -56,6 +56,12 @@ def parse_item(item) -> dict:
 		return item
 	return {"type": "text", "content": str(item)}
 
+def drop_unavailable(items, client=None):
+	# البند 126: تخطّي العناصر غير المتاحة من مقدمة الطابور منطق واحد يشاركه الإرسال والتفاعل ورد الكتم.
+	while items and not available(items[0], client):
+		items.popleft()
+
+
 def album_parts(item):
 	# البند 89: الألبوم عنصر واحد يحمل أجزاءه بترتيبها، وكل جزء ملف مستقل.
 	return [part for part in item.get('parts') or [] if isinstance(part, dict)]

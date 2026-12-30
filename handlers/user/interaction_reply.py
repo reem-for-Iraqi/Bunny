@@ -3,7 +3,7 @@ import logging
 from collections import deque
 from managers import process_manager
 from handlers.user import reply_target
-from handlers.user.sending_task import available, send_item
+from handlers.user.sending_task import available, drop_unavailable, send_item
 
 class InteractionState:
 	def __init__(self, items, prefix, suffix, target_id, list_id):
@@ -34,8 +34,7 @@ async def process_interaction_reply(event, db_user_id: int) -> bool:
 	if state.target_user_id and event.sender_id != state.target_user_id:
 		return True
 	async with state.lock:
-		while state.items and not available(state.items[0], event.client):
-			state.items.popleft()
+		drop_unavailable(state.items, event.client)
 		if not state.items:
 			process_manager.remove_process(db_user_id, event.chat_id, state)
 			return True

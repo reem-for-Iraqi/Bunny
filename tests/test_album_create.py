@@ -56,6 +56,18 @@ class AlbumCreate(Case):
 		self.assertEqual(captions[1], None)
 		self.assertEqual(captions[2], 'three>')
 
+	async def test_drop_unavailable_keeps_order(self):
+		from collections import deque
+		from pathlib import Path
+		import tempfile
+		folder = Path(tempfile.mkdtemp())
+		kept = folder / 'kept.jpg'
+		kept.write_bytes(b'x')
+		items = deque([media_part('missing'), {"type": "media", "file_path": str(kept)}])
+		with patch.object(sending_task.media, 'resolve', lambda path: Path(path)):
+			sending_task.drop_unavailable(items)
+		self.assertEqual([item['file_path'] for item in items], [str(kept)])
+
 	async def test_album_unavailable_when_a_part_is_missing(self):
 		item = {"type": "album", "parts": [media_part('a'), media_part('missing')]}
 		with patch.object(sending_task.media, 'resolve', lambda path: list_editor.Path(path)):

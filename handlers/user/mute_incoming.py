@@ -7,7 +7,7 @@ from types import SimpleNamespace
 from database import models
 from managers import client_events, process_manager, permissions
 import config
-from handlers.user.sending_task import available, send_item
+from handlers.user.sending_task import available, drop_unavailable, send_item
 
 queues = {}
 pending = {}
@@ -123,8 +123,7 @@ async def deliver(event, key, settings):
 		queues.setdefault(key, ReplyQueue(items, row['is_ready']))
 	if not valid():
 		return
-	while queues[key] and not available(queues[key][0], event.client):
-		queues[key].popleft()
+	drop_unavailable(queues[key], event.client)
 	if not queues[key]:
 		queues.pop(key)
 		return
