@@ -91,19 +91,33 @@ async def verified_count(client, chat):
 			return total
 	return None
 
-async def resolve_transfer(client, peer, msg, user_id, match):
+async def search(client, msg, user_id, match):
+	kind, name, _ = match
+	if not recent(msg):
+		return None
+	chat = await target(client, msg, kind, name)
+	if not chat:
+		return None
+	proof = await identify(client, chat, user_id, msg.date)
+	if not proof:
+		return None
+	return chat, proof
+
+async def resolve_transfer(client, peer, msg, user_id, match, found=None):
 	if not recent(msg) or not await enabled(user_id):
 		return False
 	kind, name, _ = match
-	chat = await target(client, msg, kind, name)
-	if not chat:
-		return False
+	if found:
+		chat, proof = found
+	else:
+		chat = await target(client, msg, kind, name)
+		if not chat:
+			return False
+		proof = await identify(client, chat, user_id, msg.date)
 	channel = utils.get_input_channel(chat)
 	async with asyncio.TaskGroup() as tasks:
-		history = tasks.create_task(identify(client, chat, user_id, msg.date))
 		role = tasks.create_task(client(functions.channels.GetParticipantRequest(channel, types.InputPeerSelf())))
 		participants = tasks.create_task(verified_count(client, chat))
-	proof = history.result()
 	initial = participants.result()
 	if not proof or not proof[0] or (initial is not None and initial >= 7):
 		return False

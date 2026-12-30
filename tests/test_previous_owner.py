@@ -85,29 +85,23 @@ class Owner(Case):
 		self.bot.send_message.assert_not_awaited()
 
 	async def test_lost_access(self):
-		with patch.object(previous_owner, 'target', AsyncMock(side_effect=PermissionError)):
+		with patch.object(previous_owner, 'search', AsyncMock(side_effect=PermissionError)):
 			await self.run_notice()
 		self.bot.send_message.assert_not_awaited()
 
-	async def test_no_wait_before_rejection(self):
-		async def target(*args):
-			await asyncio.sleep(0)
-			self.assertTrue(self.client.calls)
-			return self.client.chat
-		with patch.object(previous_owner, 'target', target):
+	async def test_search_before_press(self):
+		original = previous_owner.search
+		async def search(*args):
+			self.assertFalse(self.client.calls)
+			return await original(*args)
+		with patch.object(previous_owner, 'search', search):
 			await self.run_notice()
 		self.bot.send_message.assert_awaited_once()
 
-	async def test_no_wait_before_fallback(self):
-		done = asyncio.Event()
-		async def lookup(*args):
-			await done.wait()
-		async def fallback(*args):
-			done.set()
-			return True
-		with patch.object(previous_owner, 'lookup', lookup), patch.object(block_transfer, 'resolve_transfer', fallback):
-			await asyncio.wait_for(block_transfer.check_block_transfer(self.event, 2), 1)
-		self.assertTrue(done.is_set())
+	async def test_lookup_none_still_rejects(self):
+		with patch.object(previous_owner, 'lookup', AsyncMock(return_value=None)):
+			await self.run_notice()
+		self.bot.send_message.assert_not_awaited()
 
 	async def test_different_actor(self):
 		self.rows[1].original.user_id = 42

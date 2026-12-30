@@ -277,6 +277,23 @@ class Fallback(Case):
 		self.assertIn('تجربة', text)
 		self.assertIn('تم رفض الملكية تلقائياً', text)
 
+	async def test_search_runs_once(self):
+		await self.prepare()
+		dialogs, log = self.client.iter_dialogs, self.client.iter_admin_log
+		seen = {'dialogs': 0, 'log': 0}
+		async def counted_dialogs():
+			seen['dialogs'] += 1
+			async for item in dialogs():
+				yield item
+		async def counted_log(*args, **kwargs):
+			seen['log'] += 1
+			async for item in log(*args, **kwargs):
+				yield item
+		self.client.iter_dialogs = counted_dialogs
+		self.client.iter_admin_log = counted_log
+		self.assertIn(functions.channels.DeleteChannelRequest, await self.run_event())
+		self.assertEqual(seen, {'dialogs': 1, 'log': 1})
+
 	async def test_count_without_evidence(self):
 		await self.prepare()
 		self.client.log = None

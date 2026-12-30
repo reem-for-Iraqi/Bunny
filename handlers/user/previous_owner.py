@@ -3,16 +3,12 @@ import asyncio
 import logging
 import re
 from telethon import Button, errors, types, utils
-from handlers.user.transfer_delete import target, recent, enabled, identify
+from handlers.user.transfer_delete import search, enabled
 
 async def lookup(client, msg, owner, match):
 	try:
-		if not recent(msg):
-			return None
 		async with asyncio.timeout(4):
-			chat = await target(client, msg, match[0], match[1])
-			if chat:
-				return await identify(client, chat, owner, msg.date)
+			return await search(client, msg, owner, match)
 	except Exception as exc:
 		logging.debug('Previous owner unavailable: %s', type(exc).__name__)
 	return None

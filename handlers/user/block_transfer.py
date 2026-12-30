@@ -81,29 +81,26 @@ async def check_block_transfer(event, db_user_id):
 		await critical('owner.transfer_fault', db_user_id)
 		return True
 	await db.run(mark(RUNNING))
-	async with asyncio.TaskGroup() as tasks:
-		if bot:
-			info = tasks.create_task(previous_owner.lookup(client, msg, db_user_id, match))
-		rejected = tasks.create_task(reject(client, peer, msg, db_user_id, match))
-	settled = rejected.result()
+	found = await previous_owner.lookup(client, msg, db_user_id, match)
+	settled = await reject(client, peer, msg, db_user_id, match, found)
 	await db.run(mark(DONE if settled else RUNNING))
-	if settled and bot:
-		await previous_owner.notify(bot, client, db_user_id, match[1], info.result())
+	if settled and bot and found:
+		await previous_owner.notify(bot, client, db_user_id, match[1], found[1])
 	return True
 
-async def reject(client, peer, msg, db_user_id, match):
+async def reject(client, peer, msg, db_user_id, match, found=None):
 	kind, name, data = match
 	try:
 		await client(functions.messages.GetBotCallbackAnswerRequest(peer, msg.id, data=data))
 	except Exception:
 		pass
-	settled = await verify(client, peer, msg, db_user_id, match)
+	settled = await verify(client, peer, msg, db_user_id, match, found)
 	if not settled:
 		await send_notification(db_user_id, i18n.text(db_user_id, 'block_transfer.unknown'), urgent=True)
 		await critical('owner.transfer_fault', db_user_id)
 	return settled
 
-async def verify(client, peer, msg, db_user_id, match):
+async def verify(client, peer, msg, db_user_id, match, found=None):
 	kind, name, data = match
 	try:
 		updated = await client.get_messages(peer, ids=msg.id)
@@ -116,7 +113,7 @@ async def verify(client, peer, msg, db_user_id, match):
 		return True
 	if state == match:
 		try:
-			return bool(await resolve_transfer(client, peer, msg, db_user_id, match))
+			return bool(await resolve_transfer(client, peer, msg, db_user_id, match, found))
 		except Exception:
 			return False
 	return False
