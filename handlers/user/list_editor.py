@@ -228,6 +228,15 @@ async def flush_album(key):
 	await add_album(group, entry['client'], entry['data'])
 
 
+async def flush_pending(user_id):
+	# R11: لا يُحفظ شيء قبل تفريغ المجموعات المعلّقة، فلا يضيع جزء وصل قبل الحفظ بلحظة.
+	tasks = [entry['task'] for key, entry in list(bot_albums.items())
+		if key[0] == user_id and entry.get('task') is not None]
+	for task in tasks:
+		if not task.done():
+			await asyncio.gather(task, return_exceptions=True)
+
+
 async def add_album(event, client, data):
 	task = draft_downloads.enqueue(event, data, download_album)
 	if task is None:
@@ -301,6 +310,7 @@ async def save_list(event, client):
 		await event.answer(i18n.text(user_id, 'lists.expired'))
 		return
 	if data.get('is_ready') and user_id != config.OWNER_ID: return
+	await flush_pending(user_id)
 	await draft_downloads.finish(data)
 	if get_data(user_id) is not data:
 		return

@@ -68,6 +68,24 @@ class AlbumCreate(Case):
 		self.assertEqual([part['file_path'] for part in data['items'][0]['parts']],
 			['/tmp/m1.jpg', '/tmp/m2.jpg', '/tmp/m3.jpg'])
 
+	async def test_save_flushes_pending_group(self):
+		# R11: الحفظ يفرّغ المجموعة المعلّقة أولاً، فلا يُحفظ الألبوم ناقصاً.
+		data = {'items': []}
+		client = AsyncMock()
+		event = Record(sender_id=2, chat_id=5, message=Record(media='m1', grouped_id=77, id=1), delete=AsyncMock())
+
+		async def fake_download(part, data):
+			return [media_part(part.message.media)]
+
+		with patch.object(list_editor, 'download', fake_download), patch.object(list_editor, 'show_count', AsyncMock()):
+			await list_editor.add_content(event, client, data, '')
+			self.assertIn((2, 5, 77), list_editor.bot_albums)
+			await list_editor.flush_pending(2)
+			for task in list(data.get('downloads', ())):
+				await task
+		self.assertNotIn((2, 5, 77), list_editor.bot_albums)
+		self.assertEqual(len(data['items']), 1)
+
 	async def test_album_sent_as_one_media_group(self):
 		client = AsyncMock()
 		item = {"type": "album", "parts": [media_part('a', 'one'), media_part('b'), media_part('c', 'three')]}
