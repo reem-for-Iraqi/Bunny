@@ -85,6 +85,25 @@ class Storage(Case):
 		await db.init_db()
 		self.assertFalse(path.exists())
 
+	async def test_query_plans(self):
+		# البنود 59 و138: قياس خطة الاستعلام أولاً، ثم فهرس القوائم منفصلاً عن فهرس المراقبة.
+		import sqlite3
+		from database import schema
+		conn = sqlite3.connect(":memory:")
+		self.addCleanup(conn.close)
+		for name, fields in schema.tables.items():
+			conn.execute(f"CREATE TABLE {name} ({fields})")
+		conn.execute("CREATE UNIQUE INDEX unique_monitor ON monitored_users(db_user_id,target_id)")
+		conn.execute("CREATE INDEX lists_owner ON lists(user_id,is_ready)")
+		conn.executemany("INSERT INTO monitored_users (db_user_id,target_id) VALUES (?,?)", [(i % 50, i) for i in range(20000)])
+		conn.executemany("INSERT INTO lists (user_id,name,content,is_ready) VALUES (?,?,?,0)", [(i % 50, "n", "x") for i in range(5000)])
+		monitor = " ".join(row[3] for row in conn.execute(
+			"EXPLAIN QUERY PLAN SELECT id FROM monitored_users WHERE db_user_id = ? AND target_id = ?", (3, 1003)))
+		private = " ".join(row[3] for row in conn.execute(
+			"EXPLAIN QUERY PLAN SELECT * FROM lists WHERE user_id = ? AND is_ready = 0", (3,)))
+		self.assertIn("unique_monitor", monitor)
+		self.assertIn("lists_owner", private)
+
 	async def test_key(self):
 		await models.save_session(2, 'demo')
 		key = vault.key_path().read_bytes()

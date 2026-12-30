@@ -87,6 +87,8 @@ def ensure_mutes(conn):
 		(SELECT MIN(id) FROM monitored_users GROUP BY db_user_id, target_id)''')
 	conn.execute('CREATE UNIQUE INDEX IF NOT EXISTS unique_mute ON muted_users(db_user_id,chat_id,target_user_id)')
 	conn.execute('CREATE UNIQUE INDEX IF NOT EXISTS unique_monitor ON monitored_users(db_user_id,target_id)')
+	# البند 138: فهرس القوائم الخاصة منفصل عن فهرس المراقبة، وأُضيف بعد قياس خطة الاستعلام.
+	conn.execute('CREATE INDEX IF NOT EXISTS lists_owner ON lists(user_id,is_ready)')
 
 def counts(conn):
 	# البند 11: أعداد للمقارنة المحلية فقط، بلا أسرار.
