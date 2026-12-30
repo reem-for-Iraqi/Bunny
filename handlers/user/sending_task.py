@@ -242,5 +242,5 @@ async def start_sending_task(event, reply_to, user_id, settings, items, prefix="
 			logging.error("Send failed: %s", type(e).__name__)
 
 	if await process_manager.start(user_id, chat_id, 'send', task_loop()):
-		task = process_manager.active_processes[user_id][chat_id]
+		task = process_manager.process_for(user_id, chat_id)
 		task.list_id = settings['active_list_id'] if use_list else None

@@ -53,7 +53,7 @@ async def start_handler(event, client):
 		buttons.append([Button.inline(i18n.text(user_id, 'start.manage_members_btn'), b'owner_members')])
 		buttons.append([Button.inline(i18n.text(user_id, 'advanced.title'), b'advanced_menu')])
 
-	if process_manager.active_processes.get(user_id):
+	if process_manager.has_processes(user_id):
 		stop_text = i18n.text(user_id, 'advanced.mine' if user_id == config.OWNER_ID else 'start.stop_all_btn')
 		buttons.append([styled_button(stop_text, b'stop_all_processes', bg_danger=True)])
 		

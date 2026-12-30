@@ -60,6 +60,11 @@ def process_for(user_id, chat_id):
 	# البند 127: قراءة حالة العملية تمرّ من مدير العمليات، لا من بنيته الداخلية.
 	return active_processes.get(user_id, {}).get(chat_id)
 
+
+def has_processes(user_id):
+	# البند 127: هل لهذا الحساب عمليات قائمة.
+	return bool(active_processes.get(user_id))
+
 def remove_process(user_id, chat_id, expected=None):
 	tasks = active_processes.get(user_id)
 	if not tasks or tasks.get(chat_id) is not (expected or asyncio.current_task()):
