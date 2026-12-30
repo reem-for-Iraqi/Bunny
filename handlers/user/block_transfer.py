@@ -1,6 +1,7 @@
 from utils import localization as i18n
 from managers.alerts import critical
 import asyncio
+import time
 from handlers.user import previous_owner
 from handlers.user.transfer_delete import resolve_transfer
 import json
@@ -27,16 +28,39 @@ RESERVED = 'reserved'
 RUNNING = 'running'
 DONE = 'done'
 
+# R07: الحجز الحيّ يمنع محاولة ثانية، والحجز المهجور قبل الإرسال يُستعاد بعد مهلة.
+RESERVATION_TTL = 300
+
+
 def load_states(raw):
 	try:
 		value = json.loads(raw)
 	except (TypeError, ValueError):
 		return {}
 	if isinstance(value, list):
-		return {str(mid): DONE for mid in value}
+		return {str(mid): dict(state=DONE, at=None) for mid in value}
 	if not isinstance(value, dict):
 		return {}
-	return {str(mid): state for mid, state in value.items() if state in (RESERVED, RUNNING, DONE)}
+	states = {}
+	for mid, entry in value.items():
+		if isinstance(entry, str) and entry in (RESERVED, RUNNING, DONE):
+			states[str(mid)] = dict(state=entry, at=None)
+		elif isinstance(entry, dict) and entry.get('state') in (RESERVED, RUNNING, DONE):
+			at = entry.get('at')
+			states[str(mid)] = dict(state=entry['state'], at=at if isinstance(at, (int, float)) else None)
+	return states
+
+
+def take_reservation(states, mid, now):
+	# R07: RESERVED حيّ لا يُحجز مرتين؛ والمهجور (RESERVED بلا إرسال) يُستعاد بعد المهلة وحدها.
+	current = states.get(str(mid))
+	if current:
+		if current['state'] in (RUNNING, DONE):
+			return False
+		if current['at'] is not None and now - current['at'] < RESERVATION_TTL:
+			return False
+	states[str(mid)] = dict(state=RESERVED, at=now)
+	return True
 
 def save_states(conn, user_id, states):
 	keep = sorted(states.items(), key=lambda item: int(item[0]) if str(item[0]).isdigit() else 0)[-128:]
@@ -55,9 +79,8 @@ async def check_block_transfer(event, db_user_id):
 		if not row:
 			return False
 		states = load_states(row[0])
-		if states.get(str(msg.id)) in (RUNNING, DONE):
+		if not take_reservation(states, msg.id, time.time()):
 			return False
-		states[str(msg.id)] = RESERVED
 		save_states(conn, db_user_id, states)
 		return True
 
@@ -65,10 +88,19 @@ async def check_block_transfer(event, db_user_id):
 		def update(conn):
 			row = conn.execute("SELECT recent_transfers FROM settings WHERE user_id = ?", (db_user_id,)).fetchone()
 			states = load_states(row[0]) if row else {}
-			states[str(msg.id)] = state
+			states[str(msg.id)] = dict(state=state, at=time.time())
 			save_states(conn, db_user_id, states)
 			return True
 		return update
+
+	def release(conn):
+		# R07: فشل محلي قبل أي إرسال يُحرّر الحجز، فيُعاد فوراً بلا انتظار مهلة.
+		row = conn.execute("SELECT recent_transfers FROM settings WHERE user_id = ?", (db_user_id,)).fetchone()
+		states = load_states(row[0]) if row else {}
+		if states.get(str(msg.id), {}).get('state') == RESERVED:
+			states.pop(str(msg.id), None)
+			save_states(conn, db_user_id, states)
+		return True
 
 	if not await db.run(reserve):
 		return True
@@ -77,6 +109,7 @@ async def check_block_transfer(event, db_user_id):
 	try:
 		peer = await event.get_input_chat()
 	except Exception:
+		await db.run(release)
 		await send_notification(db_user_id, i18n.text(db_user_id, 'block_transfer.inspect'), urgent=True)
 		await critical('owner.transfer_fault', db_user_id)
 		return True

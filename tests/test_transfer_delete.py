@@ -203,6 +203,20 @@ class Fallback(Case):
 		self.client.get_messages = get
 		self.assertIn(functions.channels.DeleteChannelRequest, await self.run_event())
 
+	async def test_reservation_blocks_concurrent_and_recovers_abandoned(self):
+		# R07: الحجز الحيّ يمنع محاولة ثانية، والمهجور قبل الإرسال يُستعاد بعد المهلة.
+		from handlers.user import block_transfer as guard
+		states = {}
+		self.assertTrue(guard.take_reservation(states, 11, 1000.0))
+		self.assertEqual(states['11']['state'], guard.RESERVED)
+		self.assertFalse(guard.take_reservation(states, 11, 1001.0))
+		self.assertTrue(guard.take_reservation(states, 11, 1000.0 + guard.RESERVATION_TTL + 1))
+		states['11'] = dict(state=guard.RUNNING, at=1000.0)
+		self.assertFalse(guard.take_reservation(states, 11, 99999.0))
+		states['11'] = dict(state=guard.DONE, at=1000.0)
+		self.assertFalse(guard.take_reservation(states, 11, 99999.0))
+		self.assertEqual(guard.load_states('["11"]'), {'11': dict(state=guard.DONE, at=None)})
+
 	async def test_count_unavailable(self):
 		await self.prepare()
 		self.client.get_participants = AsyncMock(side_effect=TimeoutError)
