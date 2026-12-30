@@ -42,6 +42,11 @@ def store_read():
 		return {(row[0], row[1]) for row in conn.execute('SELECT db_user_id, feature FROM member_restrictions')}
 
 
+def store_clear(uid):
+	with closing(store_connect()) as conn, conn:
+		conn.execute('DELETE FROM member_restrictions WHERE db_user_id = ?', (uid,))
+
+
 def store_write(uid, feature, restricted_state):
 	with closing(store_connect()) as conn, conn:
 		if restricted_state:
@@ -98,6 +103,17 @@ async def toggle(feature):
 	async with changes:
 		# Keep the lock until both the write and enforcement have completed.
 		await db.finish(asyncio.create_task(_apply(feature)))
+
+
+async def clear_member(uid):
+	# البند 19: الحذف مع البيانات يصفّر قيود العضو الفردية، ولا تعيدها نسخة قديمة لأنها خارج الأرشيف.
+	async with changes:
+		keys = [key for key in member_restricted if key[0] == uid]
+		for key in keys:
+			member_restricted.discard(key)
+		if keys:
+			await asyncio.to_thread(store_clear, uid)
+		return len(keys)
 
 
 async def set_member(uid, feature, restricted_state):

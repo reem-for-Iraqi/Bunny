@@ -204,7 +204,9 @@ async def policy_panel(event, bot, action):
 		mode = 'short_owner' if feature in permissions.restricted else 'short_all'
 		name = i18n.text(uid, 'permissions.' + feature)
 		state = i18n.text(uid, 'permissions.' + mode)
-		rows.append([Button.inline(f'{name} · {state}', ('advanced_restrict_' + feature).encode())])
+		# البند 24: توحيد التلوين — أحمر للممنوع وأخضر للمسموح.
+		style = dict(bg_danger=True) if feature in permissions.restricted else dict(bg_success=True)
+		rows.append([ui.styled_button(f'{name} · {state}', ('advanced_restrict_' + feature).encode(), **style)])
 	return await show(event, bot, f"**{label('permissions')}**", rows)
 
 async def stop_panel(event, bot, action):

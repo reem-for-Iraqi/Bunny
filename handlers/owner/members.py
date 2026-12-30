@@ -17,9 +17,15 @@ async def members_dashboard(event, client):
 	users = [u for u in await models.get_all_users() if str(u['user_id']) != str(config.OWNER_ID)]
 	
 	buttons = []
+	from managers import permissions
 	for i, u in enumerate(users, 1):
 		name = u['username'] if u['username'] else str(u['user_id'])
-		buttons.append([Button.inline(f"{i} - {name}", f"member_show_{u['user_id']}".encode('utf-8'))])
+		data = f"member_show_{u['user_id']}".encode('utf-8')
+		# البند 24: العضو الممنوع فردياً يظهر بلون على زرّه، بلا زر جديد، حتى مع المنع المركزي.
+		if any(key[0] == u['user_id'] for key in permissions.member_restricted):
+			buttons.append([styled_button(f"{i} - {name}", data, bg_danger=True)])
+		else:
+			buttons.append([Button.inline(f"{i} - {name}", data)])
 		
 	buttons.append([Button.inline(i18n.text(user_id, 'owner.add_member_btn'), b'member_add')])
 	buttons.append(get_back_button(i18n.text(user_id, 'settings.back'), b'main_menu'))
@@ -106,6 +112,8 @@ async def confirm_purge(event, client, target, token):
 			or target != data.get('target') or time.monotonic() >= data['expires']):
 		return await event.answer(i18n.text(uid, 'owner.purge_expired'))
 	set_state(uid, None)
+	from managers import permissions
+	await permissions.clear_member(target)
 	async with client.gate(target):
 		removed = await purge_member(target)
 	if not removed:
@@ -155,6 +163,11 @@ async def member_manage(event, client):
 			await permissions.set_member(target, feature, (target, feature) not in permissions.member_restricted)
 		return await member_permissions(event, client, target)
 	if action == 'show':
+		from managers import permissions
+		if any(key[0] == target for key in permissions.member_restricted):
+			# البند 24: الضغط على الزر الملوّن يرجّع العضو للافتراضي بدل فتح صفحته.
+			await permissions.clear_member(target)
+			return await members_dashboard(event, client)
 		toggle = (i18n.text(event.sender_id, 'owner.resume'), 'resume') if row['is_paused'] else (i18n.text(event.sender_id, 'owner.pause'), 'pause')
 		buttons = [
 			[styled_button(i18n.text(event.sender_id, 'owner.remove'), f'member_remove_{target}'.encode(), bg_danger=True)],

@@ -88,6 +88,52 @@ class Permissions(Case):
 			self.assertIn(b"member_perm_2_send", [item[0].type.data for item in rows])
 			self.assertEqual(buttons[-1][0].text, i18n.text(config.OWNER_ID, "settings.back"))
 
+	async def test_member_lifecycle_and_reset(self):
+		from managers import permissions as policy
+		self.enterContext(patch.object(policy, 'member_restricted', set()))
+		await policy.set_member(2, 'mute', True)
+		await policy.set_member(2, 'send', True)
+		await policy.set_member(3, 'kick', True)
+		# البند 19: الإيقاف والإزالة وإعادة الإضافة لا تمسّ المنع الفردي.
+		await db.execute('UPDATE users SET is_paused = 1 WHERE user_id = ?', (2,))
+		self.assertIn((2, 'mute'), policy.member_restricted)
+		self.assertEqual(await policy.clear_member(2), 2)
+		self.assertNotIn((2, 'mute'), policy.member_restricted)
+		self.assertNotIn((2, 'send'), policy.member_restricted)
+		self.assertIn((3, 'kick'), policy.member_restricted)
+		self.assertNotIn((2, 'mute'), policy.store_read())
+		self.assertTrue(policy.allowed(2, 'mute'))
+
+	async def test_member_colored_and_reset_by_press(self):
+		from handlers.owner import members
+		from managers import permissions as policy
+		self.enterContext(patch.object(policy, 'member_restricted', {(2, 'mute')}))
+		users = [dict(user_id=2, username='member', is_paused=0, is_approved=1)]
+		e = Record(sender_id=config.OWNER_ID, data=b'owner_members', answer=AsyncMock())
+		with patch.object(members.models, 'get_all_users', AsyncMock(return_value=users)), patch.object(members, 'send_or_edit', AsyncMock()) as show:
+			await members.members_dashboard(e, self.bot)
+			row = show.await_args.args[3][0][0]
+			self.assertIsNotNone(row.style)
+			self.assertIn('bg_danger', str(row.style.to_dict()))
+		show.reset_mock()
+		press = Record(sender_id=config.OWNER_ID, data=b'member_show_2', answer=AsyncMock())
+		row = dict(username='member', is_paused=0, is_approved=1)
+		with patch.object(members.models, 'get_user', AsyncMock(return_value=row)), patch.object(members.models, 'get_all_users', AsyncMock(return_value=users)), patch.object(members, 'send_or_edit', AsyncMock()) as show:
+			await members.member_manage(press, self.bot)
+		self.assertFalse(policy.member_restricted)
+		self.assertNotIn((2, 'mute'), policy.store_read())
+
+	async def test_central_panel_colored(self):
+		from managers import permissions as policy
+		policy.restricted.add('send')
+		e = Record(sender_id=config.OWNER_ID, is_private=True, answer=AsyncMock(), data=b'advanced_permissions')
+		with patch.object(advanced, 'show', AsyncMock()) as show:
+			await advanced.handle(e, self.bot)
+			rows = show.await_args.args[3]
+			styles = {row[0].text.split(' · ')[0]: row[0].style.to_dict() for row in rows}
+			self.assertIn('bg_danger', str(styles[i18n.text(config.OWNER_ID, 'permissions.send')]))
+			self.assertIn('bg_success', str(styles[i18n.text(config.OWNER_ID, 'permissions.kick')]))
+
 	async def test_owner_panel_and_persistence(self):
 		e = Record(sender_id=2, is_private=True, answer=AsyncMock(), data=b'advanced_restrict_send')
 		await advanced.handle(e, self.bot)
