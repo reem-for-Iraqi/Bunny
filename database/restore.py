@@ -138,7 +138,7 @@ def apply(path, digest, recovery=False):
 					if dest.exists():
 						rollback.pop_all()
 			except BaseException:
-				clear_marker()
+				# R09: لا يُمحى الدليل عند الفشل؛ تُترك العلامة حتى تُسوّى الحالة عند الإقلاع.
 				raise
 			clear_marker()
 			return
@@ -156,7 +156,7 @@ def apply(path, digest, recovery=False):
 				source.backup(current)
 				rollback.pop_all()
 			except BaseException:
-				clear_marker()
+				# R09: التراجع يجري عند الخروج؛ العلامة تبقى دليلاً حتى التحقق من الحالة.
 				raise
 			clear_marker()
 		try:

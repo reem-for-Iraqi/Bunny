@@ -59,6 +59,18 @@ class Recovery(Case):
 				self.assertEqual(restore.read_marker()['mode'], 'merge')
 				self.assertEqual(restore.read_marker()['digest'], 'a' * 64)
 
+	async def test_failed_install_keeps_evidence_marker(self):
+		# R09: فشل التثبيت لا يمحو العلامة؛ تبقى دليلاً حتى تسوية الإقلاع.
+		digest = await self.create()
+		with patch.object(restore, 'install_files', side_effect=OSError('disk')):
+			with self.assertRaises(OSError):
+				await db.complete(restore.apply, self.file, digest)
+		self.assertTrue(restore.marker_path().is_file())
+		self.assertEqual(restore.read_marker()['mode'], 'merge')
+		# الحالة بعد التراجع سليمة، فتغلق التسوية العلامة عند الإقلاع.
+		self.assertEqual(restore.reconcile(), 'finished')
+		self.assertFalse(restore.marker_path().is_file())
+
 	async def test_snapshot(self):
 		digest = await self.create()
 		content = self.path.read_bytes()
