@@ -208,6 +208,17 @@ class Permissions(Case):
 			await policy.set_member(2, 'online', True)
 		stop.assert_awaited_once_with(2)
 
+	async def test_logout_drops_buffered_album(self):
+		# R04: ألبوم مجمّع أثناء الخروج لا يُكمل ولا يُوجَّه بعد إيقاف الجلسة.
+		self.enterContext(patch.object(client_events, 'albums', {(2, 5): [object()], (3, 5): [object()]}))
+		self.enterContext(patch.object(client_events, 'seen', {(2, 5, 1): 0.0, (3, 5, 1): 0.0}))
+		with patch.object(client_events, 'cancel_handlers', AsyncMock()), patch.object(keep_online, 'stop', AsyncMock()), patch.object(pm, 'stop', AsyncMock()), patch.object(mute_incoming, 'clear_queues', AsyncMock()):
+			await session_manager.clear_tasks(2)
+		self.assertNotIn((2, 5), client_events.albums)
+		self.assertIn((3, 5), client_events.albums)
+		self.assertNotIn((2, 5, 1), client_events.seen)
+		self.assertIn((3, 5, 1), client_events.seen)
+
 	async def test_central_panel_colored(self):
 		from managers import permissions as policy
 		policy.restricted.add('send')

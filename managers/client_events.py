@@ -19,6 +19,16 @@ bot_id = None
 # ويُنظّفها بنفسه عند التجاوز؛ ولا يملك طوابير الكتم ولا مهام الحساب.
 seen = OrderedDict()
 
+def forget_account(uid: int):
+	# R04: لا يكمل ألبوم مؤجل ولا حارس تكرار بعد إيقاف الجلسة أو إزالة الحساب.
+	for key in list(albums):
+		if key[0] == uid:
+			albums.pop(key, None)
+	for key in list(seen):
+		if key[0] == uid:
+			seen.pop(key, None)
+
+
 def duplicate(event, uid):
 	# البند 139: حارس بالمعرّف للوارد والصادر معاً، فلا يُعاد معالجة الحدث نفسه بعد إعادة الاتصال.
 	mid = getattr(getattr(event, 'message', None), 'id', None)

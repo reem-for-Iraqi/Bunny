@@ -75,7 +75,8 @@ def cleanup(user_id, task):
 async def clear_tasks(user_id):
 	from handlers.user.mute_incoming import clear_queues
 	from handlers.user.delete.commands import range_starts, forget
-	from managers.client_events import cancel_handlers
+	from managers.client_events import cancel_handlers, forget_account
+	forget_account(user_id)
 	await asyncio.gather(cancel_handlers(user_id), keep_online.stop(user_id), clear_queues(user_id), process_manager.stop(user_id))
 	for key in list(range_starts):
 		if key[0] == user_id:
