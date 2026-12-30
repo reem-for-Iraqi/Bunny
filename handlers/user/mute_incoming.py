@@ -3,6 +3,7 @@ import json
 import random
 import logging
 from collections import deque
+from types import SimpleNamespace
 from database import models
 from managers import client_events, process_manager, permissions
 import config
@@ -12,6 +13,7 @@ queues = {}
 pending = {}
 checking = {}
 since = {}
+confirm = {}
 
 class ReplyQueue(deque):
 	def __init__(self, items, ready):
@@ -132,6 +134,60 @@ async def deliver(event, key, settings):
 		queues.pop(key)
 	await send_item(event.client, chat_id, item, mention_id=event.sender_id, valid=valid)
 
+def take_confirm(user_id):
+	return confirm.pop(user_id, None)
+
+
+async def ask_group(db_user_id, event, target_id):
+	# البند 86: هوية مجموعة قد تكون عدة مشرفين، فلا حذف قبل موافقة صريحة، وتنبيه واحد لكل حالة.
+	record = confirm.get(db_user_id)
+	if record and (record['chat_id'], record['target_id']) == (event.chat_id, target_id):
+		return True
+	from managers import session_manager
+	from telethon import Button
+	from utils import localization as i18n
+	bot = session_manager.bot_client
+	if not bot:
+		return True
+	buttons = [[Button.inline(i18n.text(db_user_id, 'mute.confirm_yes'), b'mute_group_yes'),
+		Button.inline(i18n.text(db_user_id, 'mute.confirm_no'), b'mute_group_no')]]
+	try:
+		await bot.send_message(db_user_id, i18n.text(db_user_id, 'mute.confirm_group'), buttons=buttons)
+	except Exception as e:
+		logging.warning("Mute confirm failed: %s", type(e).__name__)
+		return True
+	confirm[db_user_id] = dict(user_id=db_user_id, client=event.client, chat_id=event.chat_id, target_id=target_id,
+		message_id=getattr(getattr(event, 'message', None), 'id', None), settings=await models.get_settings(db_user_id))
+	return True
+
+
+async def confirm_group(record):
+	# البند 86: بعد «نعم» تُحذف الرسالة وتُعالج كالمسار العادي، وبفشل الحذف لا رد (البند 45).
+	try:
+		await record['client'].delete_messages(record['chat_id'], [record['message_id']])
+	except Exception as e:
+		logging.warning("Mute delete failed: %s", type(e).__name__)
+		return
+	settings = record['settings']
+	if not settings or not settings['mute_reply'] or not settings['active_list_id'] or record['user_id'] in process_manager.blocked:
+		return
+	event = SimpleNamespace(client=record['client'], chat_id=record['chat_id'], sender_id=None,
+		message=SimpleNamespace(id=record['message_id']))
+	key = (record['user_id'], record['chat_id'], settings['active_list_id'])
+	task = asyncio.create_task(reply(event, key, settings, record['target_id']))
+	task.target_id = record['target_id']
+	pending[task] = key
+	try:
+		await task
+	except asyncio.CancelledError:
+		if asyncio.current_task().cancelling():
+			raise
+	except Exception as e:
+		logging.warning("Mute reply failed: %s", type(e).__name__)
+	finally:
+		pending.pop(task, None)
+
+
 async def process_mute_incoming(event, db_user_id, *, reply_enabled=True):
 	ticket = object()
 	target_id = client_events.identity(event)
@@ -152,6 +208,8 @@ async def handle_muted(event, db_user_id, ticket, reply_enabled, target_id):
 	date = getattr(getattr(event, 'message', None), 'date', None)
 	if start is not None and date is not None and date <= start:
 		return True
+	if target_id == chat_id and getattr(event, 'is_group', False) and reply_enabled:
+		return await ask_group(db_user_id, event, target_id)
 	try:
 		await event.delete()
 	except Exception as e:

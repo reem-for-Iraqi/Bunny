@@ -163,7 +163,7 @@
 		"no_muted": "ما عندك أحد مكتوم.",
 		"btn": "قائمة المكتومين",
 		"deleted": "انفك الكتم.",
-		"private": "خاص"
+		"private": "خاص", "confirm_group": "أنت راح تكتم المجموعة كاملة — تبي المتابعة؟", "confirm_yes": "نعم", "confirm_no": "لا"
 	},
 	"block_transfer": {
 		"title": "رفض نقل الملكية",

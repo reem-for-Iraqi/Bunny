@@ -63,6 +63,14 @@ class Operations(Case):
 			await tasks.handle_delete_range(Record(client=client,chat_id=10), 2, 20011, 2)
 		self.assertEqual(client.targets(), list(range(20011, 1, -1)))
 
+	async def test_range_all_senders(self):
+		client = History(20012)
+		with patch.object(engine, 'send_notification', AsyncMock()):
+			await tasks.handle_delete_range(Record(client=client, chat_id=10), 2, 20011, 2)
+		# قرار المالك: النطاق بعلامتين بلا ردّ يحذف كل الرسائل بينهما أياً كان مرسلها.
+		self.assertNotIn('from_user', client.options)
+		self.assertEqual({client.data[i].sender_id for i in client.targets()}, {1, 2})
+
 	async def test_range_person(self):
 		client = History(20012)
 		with patch.object(engine, 'send_notification', AsyncMock()):

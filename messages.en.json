@@ -163,7 +163,7 @@
 		"no_muted": "No users are muted.",
 		"btn": "Muted users",
 		"deleted": "Unmuted.",
-		"private": "Private"
+		"private": "Private", "confirm_group": "You are about to mute the whole group — continue?", "confirm_yes": "Yes", "confirm_no": "No"
 	},
 	"block_transfer": {
 		"title": "Reject transfers",

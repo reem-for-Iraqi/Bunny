@@ -97,6 +97,46 @@ class InFlight(screens.ScreenCase):
 		mute.revoke('mute')
 		self.assertNotIn(ticket, mute.checking)
 
+	async def test_anonymous_group_mute_needs_confirmation(self):
+		from handlers.user import mute as mute_panel
+		await models.add_muted_user(2, 7, 'test', 7, 'group')
+		event = Row(client=AsyncMock(), chat_id=7, sender_id=7, is_group=True, delete=AsyncMock(), id=40, message=Row(date=None))
+		with patch.multiple(mute, checking={}, pending={}, queues={}, since={}, confirm={}):
+			self.assertTrue(await mute.process_mute_incoming(event, 2))
+			self.assertTrue(await mute.process_mute_incoming(event, 2))
+			self.bot.send_message.assert_awaited_once()
+			record = mute.take_confirm(2)
+			self.assertEqual((record['chat_id'], record['target_id']), (7, 7))
+			self.assertIsNone(mute.take_confirm(2))
+		event.delete.assert_not_awaited()
+		call = self.bot.send_message.await_args
+		self.assertEqual(call.args[0], 2)
+		self.assertEqual(len(call.kwargs['buttons'][0]), 2)
+		# الخاص ليس مجموعة: الكتم الشخصي يبقى فورياً بلا تنبيه.
+		await models.add_muted_user(2, 9, 'private', 9, 'person')
+		private = Row(client=AsyncMock(), chat_id=9, sender_id=9, is_private=True, delete=AsyncMock(), id=41, message=Row(date=None))
+		with patch.multiple(mute, checking={}, pending={}, queues={}, since={}, confirm={}):
+			self.assertTrue(await mute.process_mute_incoming(private, 2))
+		private.delete.assert_awaited_once()
+		self.assertFalse(mute.confirm)
+
+	async def test_group_confirmation_yes_and_no(self):
+		from handlers.user import mute as mute_panel
+		client = AsyncMock()
+		record = dict(user_id=2, client=client, chat_id=7, target_id=7, message_id=40,
+			settings=dict(mute_reply=1, active_list_id=1, random_send=0))
+		with patch.multiple(mute, checking={}, pending={}, queues={}, since={}, confirm={}):
+			await mute.confirm_group(record)
+		client.delete_messages.assert_awaited_once_with(7, [40])
+		client.send_message.assert_awaited_once()
+		client.reset_mock()
+		callback = Row(sender_id=2, delete=AsyncMock())
+		with patch.multiple(mute, checking={}, pending={}, queues={}, since={}, confirm={2: record}):
+			await mute_panel.group_confirm(callback, self.bot, False)
+		callback.delete.assert_awaited_once()
+		client.delete_messages.assert_not_awaited()
+		self.assertFalse(mute.confirm)
+
 	async def test_mute_starts_at_execution(self):
 		from datetime import datetime, timedelta, timezone
 		from handlers.user import mute_cmd
