@@ -53,10 +53,11 @@ async def run_delete(event, user_id, count, cmd_id, own=False, edges=None, start
 		if cmd_id:
 			if not await has_delete_permission(client, chat, chat_id, own):
 				return await send_notification(user_id, i18n.text(user_id, 'delete.permission'))
+			# البند 129: فشل حذف رسالة الأمر تجميلي وله بديل، ويُسجَّل بدل ابتلاعه.
 			try:
 				await event.delete()
-			except Exception:
-				pass
+			except Exception as e:
+				logging.warning("Command message delete failed: %s", type(e).__name__)
 		low, high = 0, cmd_id or 0
 		if start:
 			high = start

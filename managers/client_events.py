@@ -204,10 +204,11 @@ async def run_command(event, db_user_id, cmds, text, clean_text):
 	from handlers.user.kick_all import handle_kickall
 	if clean_text == kickall_kw:
 		async def kick():
+			# البند 129: حذف رسالة الأمر تجميلي (kickall يعمل بعدها)، ويُسجَّل فشله.
 			try:
 				await event.delete()
-			except Exception:
-				pass
+			except Exception as e:
+				logging.warning("Command message delete failed: %s", type(e).__name__)
 			await handle_kickall(event, db_user_id)
 		await process_manager.start(db_user_id, chat_id, 'kick', kick())
 		return

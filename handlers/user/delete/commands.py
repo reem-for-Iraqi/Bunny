@@ -1,4 +1,5 @@
 import asyncio
+import logging
 from telethon import utils
 from managers.keywords import parse_count_arg
 from managers import process_manager, permissions, client_events
@@ -56,10 +57,11 @@ def external_reply(event):
 		return True
 
 async def _delete_cmd_msg(event):
+	# البند 129: فشل حذف رسالة الأمر تجميلي وله بديل (الأمر يُنفَّذ)، لكنه يُسجَّل ولا يُبتلع صامتاً.
 	try:
 		await event.delete()
-	except Exception:
-		pass
+	except Exception as e:
+		logging.warning("Command message delete failed: %s", type(e).__name__)
 
 async def _start_delete_task(db_user_id, chat_id, coro, feature):
 	return await process_manager.start(db_user_id, chat_id, 'delete', coro, feature=feature)
