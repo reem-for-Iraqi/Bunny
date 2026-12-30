@@ -47,10 +47,11 @@ def revoke(feature, only=None):
 				task.cancel()
 
 
-def mark_muted(db_user_id, chat_id, target_id, when):
+def mark_muted(db_user_id, chat_id, target_id, when, message_id=None):
 	# البند 84: الكتم يسري من لحظة التنفيذ وحدها؛ ما سبقها من رسائل أو تعديلات أو تفاعل لا يُمسّ.
+	# R06: يُحفظ مع الوقت ترتيب الرسالة داخل المحادثة، للفصل داخل الثانية نفسها.
 	if target_id:
-		since[(db_user_id, chat_id, target_id)] = when
+		since[(db_user_id, chat_id, target_id)] = (when, message_id)
 
 
 def drop_since(user_id, chat_id=None, target_id=None):
@@ -233,8 +234,14 @@ async def handle_muted(event, db_user_id: int, ticket, reply_enabled: bool, targ
 	# البند 84: رسالة سابقة للحظة تنفيذ الكتم لا تُحذف ولا تستهلك عنصراً من القائمة.
 	start = since.get((db_user_id, chat_id, target_id))
 	date = getattr(getattr(event, 'message', None), 'date', None)
-	if start is not None and date is not None and date <= start:
-		return True
+	mid = getattr(getattr(event, 'message', None), 'id', None)
+	if start is not None and date is not None:
+		start_date, start_id = start if isinstance(start, tuple) else (start, None)
+		if start_date is not None and date < start_date:
+			return True
+		# R06: الرسالة الأقدم في الثانية نفسها تُعرف بترتيب المعرّف داخل المحادثة، لا بالوقت وحده.
+		if start_date is not None and date == start_date and start_id is not None and mid is not None and mid <= start_id:
+			return True
 	if target_id == chat_id and getattr(event, 'is_group', False) and reply_enabled:
 		return await ask_group(db_user_id, event, target_id)
 	try:

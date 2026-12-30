@@ -20,7 +20,8 @@ async def process_mute_command(event, db_user_id, clean_text, mute_kw, unmute_kw
 				
 				if clean_text == mute_kw:
 					await models.add_muted_user(db_user_id, event.chat_id, chat_name, target_id, target_name)
-					mark_muted(db_user_id, event.chat_id, target_id, getattr(getattr(event, 'message', None), 'date', None))
+					mark_muted(db_user_id, event.chat_id, target_id, getattr(getattr(event, 'message', None), 'date', None),
+						getattr(getattr(event, 'message', None), 'id', None))
 				else:
 					await models.remove_muted_user_by_target(db_user_id, event.chat_id, target_id)
 					await unmuted(db_user_id, event.chat_id, target_id)

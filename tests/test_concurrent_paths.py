@@ -178,6 +178,19 @@ class InFlight(screens.ScreenCase):
 			self.assertIn('new', mute.confirm)
 		client.delete_messages.assert_not_awaited()
 
+	async def test_same_second_uses_message_order(self):
+		# R06: داخل الثانية نفسها يفصل ترتيب الرسالة في المحادثة، فلا تُحذف رسالة أقدم من الكتم.
+		from datetime import datetime, timezone
+		command = datetime.now(timezone.utc)
+		self.event.message = Row(date=command, id=99)
+		with patch.multiple(mute, checking={}, pending={}, queues={}, since={}):
+			mute.mark_muted(2, 7, 9, command, 100)
+			self.assertTrue(await mute.process_mute_incoming(self.event, 2))
+			self.event.delete.assert_not_awaited()
+			self.event.message = Row(date=command, id=101)
+			self.assertTrue(await mute.process_mute_incoming(self.event, 2))
+		self.event.delete.assert_awaited_once()
+
 	async def test_mute_starts_at_execution(self):
 		from datetime import datetime, timedelta, timezone
 		from handlers.user import mute_cmd
@@ -191,11 +204,12 @@ class InFlight(screens.ScreenCase):
 		self.event.delete.assert_awaited_once()
 		self.event.client.send_message.assert_awaited_once()
 		replied = Row(sender_id=None, sender_chat=Row(id=-1001234), sender=Row(title='قناة'))
-		cmd = Row(chat_id=7, chat=Row(title='مجموعة'), delete=AsyncMock(), message=Row(reply_to_msg_id=5, date=command),
+		cmd = Row(chat_id=7, chat=Row(title='مجموعة'), delete=AsyncMock(), message=Row(reply_to_msg_id=5, date=command, id=42),
 			get_reply_message=AsyncMock(return_value=replied))
 		with patch.multiple(mute, checking={}, pending={}, queues={}, since={}):
 			self.assertTrue(await mute_cmd.process_mute_command(cmd, 2, 'mute', 'mute', 'unmute'))
-			self.assertEqual(mute.since[(2, 7, -1001234)], command)
+			# R06: البداية تحمل الوقت وترتيب الرسالة معاً.
+			self.assertEqual(mute.since[(2, 7, -1001234)], (command, 42))
 		self.assertTrue(await models.is_user_muted(2, 7, -1001234))
 
 	async def test_channel_identity_muted_independently(self):
