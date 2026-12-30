@@ -1,3 +1,5 @@
+import asyncio
+import config
 from telethon import events, types
 from utils import localization as i18n
 
@@ -61,6 +63,14 @@ class Progress:
 				self.pending[block] = mask | bit
 		self.unknown = len(self.unit_members)
 
+	async def settle(self, seconds=None):
+		seconds = config.DELETE_CONFIRM_WAIT if seconds is None else seconds
+		if seconds <= 0:
+			return
+		end = asyncio.get_running_loop().time() + seconds
+		while self.unknown and asyncio.get_running_loop().time() < end:
+			await asyncio.sleep(0.1)
+
 	def attach(self, client, chat):
 		self.channel = isinstance(chat, types.Channel)
 		if hasattr(client, 'add_event_handler'):
@@ -75,6 +85,8 @@ class Progress:
 		if stopped:
 			key = 'delete.stopped'
 		elif self.reason:
+			if self.reason == 'delete.refused':
+				return i18n.text(user_id, 'delete.refused')
 			if self.reason == 'delete.permission' and not self.deleted and not unknown:
 				return i18n.text(user_id, self.reason)
 			key = 'delete.unverified' if self.reason == 'delete.permission' else self.reason

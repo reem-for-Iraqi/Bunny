@@ -1,7 +1,7 @@
 import asyncio
 import logging
 from contextlib import aclosing
-from telethon.errors import ChatAdminRequiredError, FloodWaitError
+from telethon.errors import ChatAdminRequiredError, FloodWaitError, MessageDeleteForbiddenError
 import config
 from database import exclusions
 from utils.ui import send_notification
@@ -52,6 +52,11 @@ async def send_batch(client, chat, chat_id, batch, entry, progress, own):
 			progress.discard(selected)
 			progress.reason = 'delete.lost'
 			return False
+		except MessageDeleteForbiddenError:
+			# البند 115: الرفض الصريح من تيليجرام يُصنَّف رفضاً، لا «غير مؤكد».
+			progress.discard(selected)
+			progress.reason = 'delete.refused'
+			return False
 		except FloodWaitError as exc:
 			progress.discard(selected)
 			if attempt:
@@ -77,6 +82,8 @@ async def execute_delete_units(client, chat, chat_id, user_id, progress, message
 		logging.warning("Deletion stopped: %s", type(exc).__name__)
 		progress.reason = 'delete.incomplete'
 	finally:
+		# البند 116: مهلة قصيرة قابلة للإلغاء للتأكيدات المتأخرة قبل فصل المستمع.
+		await progress.settle()
 		progress.detach(client)
 	progress.sent = True
 	notice = asyncio.create_task(send_notification(user_id, progress.summary(user_id=user_id)))

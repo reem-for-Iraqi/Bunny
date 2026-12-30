@@ -94,6 +94,29 @@ class Deletion(Case):
 		self.assertGreaterEqual(min(targets), 106)
 		self.assertLessEqual(max(targets), 108)
 
+	async def test_forbidden_is_refusal(self):
+		from handlers.user.delete.progress import Progress
+		progress = Progress('Team', 42)
+		self.client.delete_messages = AsyncMock(side_effect=errors.MessageDeleteForbiddenError(None))
+		with patch.object(engine, 'has_delete_permission', AsyncMock(return_value=True)):
+			ok = await engine.send_batch(self.client, types.Chat(42,'Team',types.ChatPhotoEmpty(),2,None,1), 42, [(None, [7])], (0, set(), set()), progress, False)
+		self.assertFalse(ok)
+		self.assertEqual(progress.reason, 'delete.refused')
+		self.assertIn('رفض تيليجرام', progress.summary(user_id=1))
+
+	async def test_late_confirmation_counted(self):
+		from handlers.user.delete.progress import Progress
+		progress = Progress('Team', 42)
+		progress.begin([7], {7: ('m', 7)})
+		async def late():
+			await asyncio.sleep(0.05)
+			await progress.update(Record(chat_id=42, deleted_ids=[7]))
+		task = asyncio.create_task(late())
+		await progress.settle(seconds=1)
+		await task
+		self.assertEqual(progress.deleted, 1)
+		self.assertEqual(progress.unknown, 0)
+
 	async def test_own_uses_server_filter(self):
 		chat = types.Channel(10, 'group', types.ChatPhotoEmpty(), None, megagroup=True, access_hash=1)
 		self.event.message = self.client.data[105]
