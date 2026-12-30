@@ -47,9 +47,13 @@ async def add_member_start(event, client):
 async def lookup_target(client, target_user):
 	# البند 51: البحث يبدأ بحساب البوت، وإن فشل ينتقل تلقائياً إلى جلسة المالك، وإن فشل الاثنان تُعرض رسالة تعذّرت الإضافة.
 	from managers import session_manager
-	for candidate in (session_manager.bot_client, client):
-		if candidate is None:
+	# R15: البوت أولاً، ثم جلسة المالك المصرّح لها عند الحاجة، بلا تكرار العميل نفسه.
+	owner_session = await session_manager.get_client(config.OWNER_ID) if config.OWNER_ID else None
+	tried = []
+	for candidate in (session_manager.bot_client, owner_session, client):
+		if candidate is None or any(candidate is seen for seen in tried):
 			continue
+		tried.append(candidate)
 		try:
 			return await candidate.get_entity(target_user)
 		except Exception:

@@ -265,6 +265,18 @@ class Controls(Case):
 			owner.get_entity.return_value = Record(id=9)
 			self.assertEqual((await members.lookup_target(owner, 9)).id, 9)
 
+	async def test_member_lookup_does_not_repeat_the_same_client(self):
+		# R15: الخطّاف يمرّر البوت نفسه، فلا يُنادى مرتين، وتُستخدم جلسة المالك عند الحاجة.
+		from managers import session_manager
+		bot, owner = AsyncMock(), AsyncMock()
+		bot.get_entity.side_effect = ValueError('bot cannot resolve')
+		owner.get_entity.return_value = Record(id=9, first_name='عضو')
+		with patch.object(session_manager, 'bot_client', bot), \
+				patch.object(session_manager, 'get_client', AsyncMock(return_value=owner)):
+			self.assertEqual((await members.lookup_target(bot, 9)).id, 9)
+		self.assertEqual(bot.get_entity.await_count, 1)
+		self.assertEqual(owner.get_entity.await_count, 1)
+
 	async def test_resolve_name_caches_per_run(self):
 		# البند 100: الاسم يُجلب مرة واحدة داخل العملية، والخطأ في الكيان يُسقط الذاكرة مرة واحدة.
 		client = AsyncMock()
