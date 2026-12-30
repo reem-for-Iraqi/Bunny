@@ -76,7 +76,9 @@ async def clear_tasks(user_id):
 	from handlers.user.mute_incoming import clear_queues
 	from handlers.user.delete.commands import range_starts, forget
 	from managers.client_events import cancel_handlers, forget_account
+	from handlers.user import list_editor
 	forget_account(user_id)
+	list_editor.drop_account(user_id)
 	keep_online.stop_recheck(user_id)
 	await asyncio.gather(cancel_handlers(user_id), keep_online.stop(user_id), clear_queues(user_id), process_manager.stop(user_id))
 	for key in list(range_starts):

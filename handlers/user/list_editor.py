@@ -228,6 +228,12 @@ async def flush_album(key):
 	await add_album(group, entry['client'], entry['data'])
 
 
+def drop_account(user_id):
+	# R11: لا يبقى جزء مجمّع ولا مهمة تفريغ بعد خروج الحساب أو إزالته.
+	for key in [key for key in bot_albums if key[0] == user_id]:
+		drop_album(key)
+
+
 async def flush_pending(user_id):
 	# R11: لا يُحفظ شيء قبل تفريغ المجموعات المعلّقة، فلا يضيع جزء وصل قبل الحفظ بلحظة.
 	tasks = [entry['task'] for key, entry in list(bot_albums.items())

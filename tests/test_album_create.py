@@ -1,4 +1,5 @@
 """البند 89 (الشق الثاني): الألبوم الصادر عنصر واحد يُحفظ ويُرسل وحدة واحدة."""
+import asyncio
 from types import SimpleNamespace as Record
 from unittest.mock import AsyncMock, patch
 
@@ -94,6 +95,20 @@ class AlbumCreate(Case):
 			with self.assertRaises(ValueError):
 				await sending_task.send_item(client, 7, item)
 		client.send_file.assert_not_awaited()
+
+	async def test_logout_drops_buffered_parts(self):
+		# R11: خروج الحساب يُسقط أجزاءه المجمّعة ويلغي مهمة التفريغ.
+		from managers import session_manager
+		data = {'items': []}
+		client = AsyncMock()
+		event = Record(sender_id=2, chat_id=5, message=Record(media='m1', grouped_id=88, id=1), delete=AsyncMock())
+		with patch.object(list_editor, 'show_count', AsyncMock()):
+			await list_editor.add_content(event, client, data, '')
+		task = list_editor.bot_albums[(2, 5, 88)]['task']
+		list_editor.drop_account(2)
+		self.assertNotIn((2, 5, 88), list_editor.bot_albums)
+		with self.assertRaises(asyncio.CancelledError):
+			await task
 
 	async def test_album_sent_as_one_media_group(self):
 		client = AsyncMock()
