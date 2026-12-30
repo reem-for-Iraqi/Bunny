@@ -222,6 +222,27 @@ class Messaging(Case):
 			self.assertEqual(self.client.send_message.await_args.args[1], expected)
 			await jobs.stop(2)
 
+	async def test_symbol_edges(self):
+		from managers import keywords
+		# البنود 103 و104 و148: الرابط والهروب والتداخل وحالة الأحرف.
+		self.assertEqual(keywords.find_symbol(' https://example.org', '/'), -1)
+		self.assertEqual(keywords.find_symbol('a//b/c', '/'), 4)
+		self.assertTrue(keywords.overlap(dict(prefix_symbol='__', suffix_symbol='_')))
+		self.assertFalse(keywords.overlap(dict(prefix_symbol='_', suffix_symbol='/')))
+		for cmd, start, prefix, suffix, expected in [
+			('start__abc', 'start', '__', '_', 'abchello'),
+			('startX【Y】', 'start', 'X', 'Y', '【hello】'),
+			('start_ https://example.org', 'start', '_', '/', 'https://example.org hello'),
+			('start_//', 'start', '_', '/', '/hello'),
+		]:
+			await start_cmd.process_start_command(
+				self.event(cmd), 2, cmd.lower(), cmd, start, prefix, suffix, dict(self.settings)
+			)
+			await interaction_reply.process_interaction_reply(self.event('hello', False), 2)
+			self.assertEqual(self.client.send_message.await_args.args[1], expected)
+			await jobs.stop(2)
+			self.client.send_message.reset_mock()
+
 	async def test_mute_and_unmute_from_commands(self):
 		await self.route('mute', reply=23)
 		self.assertTrue(await models.is_user_muted(2, 7, 9))

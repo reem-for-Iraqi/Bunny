@@ -16,6 +16,52 @@ def parse_count_arg(clean_text, keyword):
 	val = int(arg)
 	return val if val > 0 else None
 
+def in_url(text, index):
+	# البند 103: أي / داخل رابط ليس فاصلاً للاحقة.
+	start = index
+	while start > 0 and not text[start - 1].isspace():
+		start -= 1
+	return text[start:index].lower().startswith('http')
+
+
+def find_symbol(text, symbol, start=0):
+	# البند 103: // تعني / حرفياً، والرابط لا يُقرأ فاصلاً؛ البند 148: البحث يبدأ بعد البادئة كاملة.
+	if not symbol:
+		return -1
+	index = start
+	while True:
+		index = text.find(symbol, index)
+		if index == -1:
+			return -1
+		if text.startswith(symbol * 2, index):
+			index += len(symbol) * 2
+			continue
+		if symbol == '/' and in_url(text, index):
+			index += 1
+			continue
+		return index
+
+
+def unescape(text):
+	# البند 103: // تعني / حرفياً خارج الروابط فقط، فالرابط يبقى كما هو.
+	result, index = [], 0
+	while index < len(text):
+		if text.startswith('//', index) and not in_url(text, index):
+			result.append('/')
+			index += 2
+			continue
+		result.append(text[index])
+		index += 1
+	return ''.join(result)
+
+
+def overlap(cmds):
+	# البند 148: رموز البداية والنهاية المتداخلة تُنبَّه عند الحفظ دون منعها.
+	prefix = (cmds.get('prefix_symbol') or '').strip()
+	suffix = (cmds.get('suffix_symbol') or '').strip()
+	return bool(prefix and suffix and (prefix.startswith(suffix) or suffix.startswith(prefix)))
+
+
 def accepts(cmds, key, text):
 	word = cmds.get(key)
 	if not word:

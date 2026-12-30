@@ -3,7 +3,7 @@ from utils import localization as i18n
 from utils.ui import send_or_edit, set_state, get_state, get_back_button
 from database import models
 import config
-from managers.keywords import conflicts
+from managers.keywords import conflicts, overlap
 
 COMMANDS = {
 	'lists': ('start_keyword', 'stop_keyword'),
@@ -72,6 +72,9 @@ async def commands_process(event, client):
 			return
 		await models.update_commands(**kwargs)
 		set_state(user_id, None)
+		if overlap({**cmds, **kwargs}):
+			await send_or_edit(event, client, i18n.text(user_id, 'owner.overlap'), buttons=[get_back_button(i18n.text(user_id, 'settings.back'), b'owner_commands')])
+			return
 		
 		await commands_dashboard(event, client)
 	else:

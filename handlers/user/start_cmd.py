@@ -2,11 +2,14 @@ import json
 from database import models
 from managers import permissions
 from managers import process_manager
+from managers import keywords
 from handlers.user import reply_target
 from handlers.user.sending_task import start_sending_task
 
 async def process_start_command(event, db_user_id, clean_text, text, start_kw, prefix_sym, suffix_sym, settings):
-	if clean_text == start_kw or clean_text.startswith(f"{start_kw}{prefix_sym}") or clean_text.startswith(f"{start_kw}{suffix_sym}"):
+	lower = clean_text.lower()
+	# البند 104: مطابقة موحدة لحالة الأحرف في الاكتشاف والاستخراج معاً.
+	if lower == start_kw.lower() or lower.startswith(f"{start_kw}{prefix_sym}".lower()) or lower.startswith(f"{start_kw}{suffix_sym}".lower()):
 		reply_to = event.message.reply_to_msg_id
 		target_user_id = await reply_target.sender(event) if reply_to else None
 		if reply_to and not target_user_id:
@@ -24,20 +27,22 @@ async def process_start_command(event, db_user_id, clean_text, text, start_kw, p
 		items = json.loads(list_data['content'])
 		if not items: return True
 
-		idx = text.lower().find(start_kw)
+		idx = text.lower().find(start_kw.lower())
 		remainder = text[idx + len(start_kw):] if idx != -1 else ""
 		prefix = ""
 		suffix = ""
 		
-		if prefix_sym and remainder.startswith(prefix_sym):
-			slash_idx = remainder.find(suffix_sym)
+		if prefix_sym and remainder[:len(prefix_sym)].lower() == prefix_sym.lower():
+			body = remainder[len(prefix_sym):]
+			# البند 148: اللاحقة تُبحث بعد استهلاك البادئة كاملة؛ البند 103: الرابط والهروب لا يُقرآن فاصلين.
+			slash_idx = keywords.find_symbol(body, suffix_sym)
 			if slash_idx != -1:
-				prefix = remainder[len(prefix_sym):slash_idx]
-				suffix = remainder[slash_idx+len(suffix_sym):]
+				prefix = keywords.unescape(body[:slash_idx])
+				suffix = keywords.unescape(body[slash_idx+len(suffix_sym):])
 			else:
-				prefix = remainder[len(prefix_sym):]
-		elif suffix_sym and remainder.startswith(suffix_sym):
-			suffix = remainder[len(suffix_sym):]
+				prefix = keywords.unescape(body)
+		elif suffix_sym and remainder[:len(suffix_sym)].lower() == suffix_sym.lower():
+			suffix = keywords.unescape(remainder[len(suffix_sym):])
 			
 		if prefix.startswith(' '):
 			prefix = prefix[1:] + ' '

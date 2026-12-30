@@ -111,6 +111,7 @@
 		"ask_member": "Send a username or numeric user ID.",
 		"member_added": "Member added. They can now use the bot.",
 		"add_member_btn": "Add member", "perms_btn": "Edit permissions", "perms_title": "Permissions for member {target}, tap a feature to toggle it:", "perms_central": "central",
+		"overlap": "Note: the prefix and suffix symbols overlap. The suffix is searched after the full prefix, so check the guide examples.",
 		"member_exists": "This member already has access.",
 		"commands_title": "Manage commands. Choose a category.",
 		"cmd_btn_lists": "Send and stop",
