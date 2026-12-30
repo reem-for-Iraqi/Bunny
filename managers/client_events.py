@@ -163,7 +163,7 @@ async def route_message(event, db_user_id, hooks):
 	if 'mute' in hooks and await dispatch(db_user_id, 'mute', hooks['mute'], event, db_user_id):
 		return
 	from handlers.user.interaction_reply import process_interaction_reply, InteractionState
-	if isinstance(process_manager.active_processes.get(db_user_id, {}).get(chat_id), InteractionState):
+	if isinstance(process_manager.process_for(db_user_id, chat_id), InteractionState):
 		await process_interaction_reply(event, db_user_id)
 
 

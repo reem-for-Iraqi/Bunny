@@ -28,7 +28,7 @@ async def deliver(event, state):
 		await send_item(event.client, event.chat_id, state.items.popleft(), state.prefix, state.suffix, reply, mention)
 
 async def process_interaction_reply(event, db_user_id):
-	state = process_manager.active_processes.get(db_user_id, {}).get(event.chat_id)
+	state = process_manager.process_for(db_user_id, event.chat_id)
 	if not isinstance(state, InteractionState):
 		return False
 	if state.target_user_id and event.sender_id != state.target_user_id:

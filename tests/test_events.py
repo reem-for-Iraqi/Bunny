@@ -6,7 +6,7 @@ from telethon import types, Button, errors
 from database import models, db
 from handlers.user import block_transfer as transfers
 from handlers.user.report import REPORT_COMMENT, flow
-from managers import session_manager as sessions, client_events
+from managers import session_manager as sessions, client_events, process_manager
 from utils import localization as i18n
 from utils import ui
 from tests.support import Case
@@ -30,6 +30,16 @@ class Events(Case):
 		msg = notice()
 		msg.fwd_from = True
 		self.assertFalse(transfers.original(msg))
+
+	async def test_process_for_reads_through_manager(self):
+		# البند 127: حالة العملية تُقرأ من مدير العمليات نفسه، وسلوك القراءة كما كان.
+		from handlers.user.interaction_reply import InteractionState
+		state = InteractionState([], '', '', None, 1)
+		process_manager.active_processes.setdefault(2, {})[7] = state
+		self.addCleanup(process_manager.active_processes.pop, 2, None)
+		self.assertIs(process_manager.process_for(2, 7), state)
+		self.assertIsNone(process_manager.process_for(2, 8))
+		self.assertIsNone(process_manager.process_for(3, 7))
 
 	async def test_unclassified_alert(self):
 		from handlers.user import transfer_checks as checks
