@@ -100,6 +100,26 @@ async def toggle(feature):
 		await db.finish(asyncio.create_task(_apply(feature)))
 
 
+async def set_member(uid, feature, restricted_state):
+	# البنود 17 و22: قيد فردي دائم لا يتجاوز المنع المركزي، ولا يمحو تفضيل العضو عند المنع المركزي.
+	if feature not in FEATURES:
+		raise ValueError('Unknown feature')
+	async with changes:
+		key = (uid, feature)
+		if restricted_state:
+			member_restricted.add(key)
+		else:
+			member_restricted.discard(key)
+		await db.finish(asyncio.create_task(_apply_member(uid, feature, restricted_state)))
+
+
+async def _apply_member(uid, feature, restricted_state):
+	await asyncio.to_thread(store_write, uid, feature, restricted_state)
+	if restricted_state:
+		from managers import process_manager
+		process_manager.cancel_feature(feature, only=uid)
+
+
 async def _apply(feature):
 	from managers import client_events, keep_online, process_manager
 	if feature in restricted:

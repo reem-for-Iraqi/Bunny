@@ -99,12 +99,13 @@ def member_tasks():
 	return [(uid, chat, task) for uid, items in active_processes.items()
 		if uid != config.OWNER_ID for chat, task in items.items()]
 
-def cancel_feature(feature):
+def cancel_feature(feature, only=None):
+	# البند 26: سحب صلاحية من عضو واحد يلغي عملياته هو وحدها، والمنع المركزي يلغي للجميع.
 	for task, (uid, name) in list(in_flight.items()):
-		if uid != config.OWNER_ID and name == feature and not task.cancelling():
+		if uid != config.OWNER_ID and name == feature and not task.cancelling() and (only is None or uid == only):
 			task.cancel()
 	for uid, chat, task in member_tasks():
-		if feature in features_by_task.get(task, ()):
+		if (only is None or uid == only) and feature in features_by_task.get(task, ()):
 			cancel(uid, chat, task, quiet=True)
 
 def unavailable(user_id, chat_id):

@@ -38,6 +38,56 @@ class Permissions(Case):
 		client_events.refresh_hooks()
 		await super().asyncTearDown()
 
+	async def test_member_toggle_and_central(self):
+		from managers import permissions as policy
+		self.enterContext(patch.object(policy, 'member_restricted', set()))
+		await policy.set_member(2, 'send', True)
+		self.assertFalse(policy.allowed(2, 'send'))
+		self.assertTrue(policy.allowed(2, 'kick'))
+		self.assertTrue(policy.allowed(config.OWNER_ID, 'send'))
+		self.assertIn((2, 'send'), policy.store_read())
+		await policy.set_member(2, 'send', False)
+		self.assertTrue(policy.allowed(2, 'send'))
+		self.assertNotIn((2, 'send'), policy.store_read())
+		# المنع المركزي أسبق من التفضيل الفردي، والتفضيل يبقى محفوظاً
+		policy.restricted.add('send')
+		await policy.set_member(2, 'send', False)
+		self.assertFalse(policy.allowed(2, 'send'))
+		policy.restricted.discard('send')
+		self.assertTrue(policy.allowed(2, 'send'))
+
+	async def test_member_restriction_cancels_only_target(self):
+		from managers import permissions as policy
+		self.enterContext(patch.object(policy, 'member_restricted', set()))
+		mine = asyncio.create_task(asyncio.sleep(30))
+		other = asyncio.create_task(asyncio.sleep(30))
+		pm.active_processes.setdefault(2, {})[11] = mine
+		pm.active_processes.setdefault(3, {})[11] = other
+		pm.features_by_task[mine] = ('send',)
+		pm.features_by_task[other] = ('send',)
+		try:
+			await policy.set_member(2, 'send', True)
+			await asyncio.sleep(0)
+			self.assertTrue(mine.cancelled())
+			self.assertFalse(other.cancelled())
+		finally:
+			other.cancel()
+			pm.active_processes.pop(2, None)
+			pm.active_processes.pop(3, None)
+
+	async def test_member_permissions_page(self):
+		from handlers.owner import members
+		row = dict(username="member", is_paused=0, is_approved=1)
+		e = Record(sender_id=config.OWNER_ID, data=b"member_perms_2", answer=AsyncMock())
+		with patch.object(members.models, "get_user", AsyncMock(return_value=row)), patch.object(members, "send_or_edit", AsyncMock()) as show:
+			await members.member_manage(e, self.bot)
+			buttons = show.await_args.args[3]
+			rows = buttons[:-1]
+			self.assertEqual(sum(len(item) for item in rows), len(policy.FEATURES))
+			self.assertTrue(all(item[0].type.data.startswith(b"member_perm_2_") for item in rows))
+			self.assertIn(b"member_perm_2_send", [item[0].type.data for item in rows])
+			self.assertEqual(buttons[-1][0].text, i18n.text(config.OWNER_ID, "settings.back"))
+
 	async def test_owner_panel_and_persistence(self):
 		e = Record(sender_id=2, is_private=True, answer=AsyncMock(), data=b'advanced_restrict_send')
 		await advanced.handle(e, self.bot)

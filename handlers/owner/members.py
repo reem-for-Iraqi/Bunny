@@ -114,6 +114,24 @@ async def confirm_purge(event, client, target, token):
 	await members_dashboard(event, client)
 
 
+async def member_permissions(event, client, target):
+	# البند 22: تعديل صلاحيات العضو من صفحته، بأسماء البوت وترتيبها وترجماتها.
+	uid = event.sender_id
+	if uid != config.OWNER_ID:
+		return
+	from managers import permissions
+	rows = []
+	for feature in permissions.FEATURES:
+		mark = '\u2717' if (target, feature) in permissions.member_restricted else '\u2713'
+		label = f"{i18n.text(uid, 'permissions.' + feature)} {mark}"
+		if feature in permissions.restricted:
+			label += ' \u00b7 ' + i18n.text(uid, 'owner.perms_central')
+		rows.append(Button.inline(label, f'member_perm_{target}_{feature}'.encode()))
+	buttons = [rows[i:i+2] for i in range(0, len(rows), 2)]
+	buttons.append(get_back_button(i18n.text(uid, 'settings.back'), f'member_show_{target}'.encode()))
+	await send_or_edit(event, client, i18n.text(uid, 'owner.perms_title', target=target), buttons, parse_mode=None)
+
+
 async def member_manage(event, client):
 	if event.sender_id != config.OWNER_ID:
 		return
@@ -128,12 +146,21 @@ async def member_manage(event, client):
 	if action == 'confirm':
 		return await confirm_purge(event, client, target, tokens[0] if tokens else None)
 	set_state(event.sender_id, None)
+	if action == 'perms':
+		return await member_permissions(event, client, target)
+	if action == 'perm':
+		from managers import permissions
+		feature = '_'.join(tokens)
+		if feature in permissions.FEATURES:
+			await permissions.set_member(target, feature, (target, feature) not in permissions.member_restricted)
+		return await member_permissions(event, client, target)
 	if action == 'show':
 		toggle = (i18n.text(event.sender_id, 'owner.resume'), 'resume') if row['is_paused'] else (i18n.text(event.sender_id, 'owner.pause'), 'pause')
 		buttons = [
 			[styled_button(i18n.text(event.sender_id, 'owner.remove'), f'member_remove_{target}'.encode(), bg_danger=True)],
 			[styled_button(i18n.text(event.sender_id, 'owner.purge'), f'member_purge_{target}'.encode(), bg_danger=True)],
 			[Button.inline(toggle[0], f'member_{toggle[1]}_{target}'.encode())],
+			[Button.inline(i18n.text(event.sender_id, 'owner.perms_btn'), f'member_perms_{target}'.encode())],
 			get_back_button(i18n.text(event.sender_id, 'settings.return'), b'owner_members')
 		]
 		return await send_or_edit(event, client, f"{row['username'] or ''} · {target}", buttons, parse_mode=None)
@@ -155,6 +182,6 @@ async def member_manage(event, client):
 def register_owner_handlers(bot):
 	bot.add_event_handler(lambda e: members_dashboard(e, bot), events.CallbackQuery(data=b'owner_members'))
 	bot.add_event_handler(lambda e: add_member_start(e, bot), events.CallbackQuery(data=b'member_add'))
-	bot.add_event_handler(lambda e: member_manage(e, bot), events.CallbackQuery(pattern=b'^member_(?:(?:show|remove|pause|resume|purge)_[0-9]+|confirm_[0-9]+(?:_[0-9a-f]{24})?)$'))
+	bot.add_event_handler(lambda e: member_manage(e, bot), events.CallbackQuery(pattern=b'^member_(?:(?:show|perms|remove|pause|resume|purge)_[0-9]+|perm_[0-9]+_[a-z_]+|confirm_[0-9]+(?:_[0-9a-f]{24})?)$'))
 	bot.add_event_handler(lambda e: add_member_process(e, bot), events.NewMessage(func=lambda e: get_state(e.sender_id) == 'member_add'))
 
