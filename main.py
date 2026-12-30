@@ -108,7 +108,11 @@ async def shutdown(bot, jobs, *, grace=15, budget=35):
 			_, unfinished = await asyncio.wait(late, timeout=max(0, started + budget * .9 - clock()))
 			for task in unfinished:
 				task.cancel()
-			await asyncio.gather(*late, return_exceptions=True)
+			# البند 152: حد أعلى صريح لانتظار المهام المتأخرة، ويُسجَّل اسم ما لم ينته.
+			_, stubborn = await asyncio.wait(late, timeout=max(0, min(2, started + budget - clock())))
+			for task in stubborn:
+				logging.error('Shutdown unfinished: %s', task.get_name())
+			await asyncio.gather(*(late - stubborn), return_exceptions=True)
 		recovery.discard()
 	finally:
 		session_manager.bot_client = None

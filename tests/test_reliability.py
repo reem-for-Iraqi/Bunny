@@ -59,6 +59,30 @@ class Reliability(Case):
 		with self.assertRaises(RuntimeError):
 			await backups.save(bot)
 
+	async def test_shutdown_logs_stubborn_task(self):
+		# البند 152: مهمة تتجاهل الإلغاء لا تعلّق الإغلاق؛ يُسجَّل اسمها وينتهي بحد أقصى.
+		bot = Record(active={}, disconnect=AsyncMock(), closing=False)
+		release = asyncio.Event()
+		async def stubborn():
+			while not release.is_set():
+				try:
+					await asyncio.shield(release.wait())
+				except asyncio.CancelledError:
+					continue
+		job = asyncio.create_task(stubborn())
+		job.set_name("stubborn-job")
+		try:
+			with patch.object(main, "drain", AsyncMock(return_value={job})), \
+					patch.object(main, "cleanup_sessions", AsyncMock()), \
+					patch.object(main, "phase", AsyncMock()):
+				with self.assertLogs(level="ERROR") as logs:
+					await asyncio.wait_for(main.shutdown(bot, [], budget=1, grace=.01), 8)
+			self.assertIn("stubborn-job", "\n".join(logs.output))
+		finally:
+			release.set()
+			job.cancel()
+			await asyncio.gather(job, return_exceptions=True)
+
 	async def test_late_archive(self):
 		bot = Record(active={}, disconnect=AsyncMock())
 		started = asyncio.Event()
