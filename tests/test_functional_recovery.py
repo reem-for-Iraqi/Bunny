@@ -203,6 +203,22 @@ class Diagnostics(Case):
 				self.assertEqual(call.args[0], 1)
 				self.assertTrue(call.kwargs['urgent'])
 
+	async def test_new_alert_window_resets_the_count(self):
+		# R15: نافذة 900 ثانية جديدة تبدأ بعدّاد جديد ولا ترث حسابات النافذة السابقة.
+		from managers import alerts
+		self.enterContext(patch.multiple(alerts, next_alert={}, affected_accounts={}, messages={}))
+		sent = AsyncMock()
+		with patch.object(alerts, 'time') as clock, patch.object(alerts, 'send_notification', AsyncMock(return_value=sent)) as send:
+			clock.monotonic.return_value = 100
+			await alerts.critical('owner.session_fault', 2)
+			clock.monotonic.return_value = 120
+			await alerts.critical('owner.session_fault', 3)
+			clock.monotonic.return_value = 1100
+			await alerts.critical('owner.session_fault', 4)
+		self.assertEqual(send.await_count, 2)
+		self.assertEqual(send.await_args_list[-1].args[1], i18n.text(1, 'owner.session_fault'))
+		self.assertEqual(alerts.affected_accounts['owner.session_fault'], {4})
+
 	async def test_f05_resume_active_only(self):
 		await models.add_user(3)
 		await models.add_user(4)

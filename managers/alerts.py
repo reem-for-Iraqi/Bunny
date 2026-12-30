@@ -19,9 +19,14 @@ async def critical(key, affected):
 		return
 	now = time.monotonic()
 	accounts = affected_accounts.setdefault(key, set())
+	window_open = next_alert.get(key, 0) > now
+	if not window_open:
+		# R15: نافذة جديدة (900 ثانية) تبدأ بعدّاد ومرجع جديدين، ولا ترث عدّ الحسابات السابقة.
+		accounts.clear()
+		messages.pop(key, None)
 	accounts.add(affected)
 	count = len(accounts)
-	if next_alert.get(key, 0) > now:
+	if window_open:
 		message = messages.get(key)
 		if count > 1 and message is not None and hasattr(message, 'edit'):
 			try:
