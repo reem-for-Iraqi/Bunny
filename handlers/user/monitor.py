@@ -78,34 +78,42 @@ async def add_monitor_start(event, client):
 
 async def add_monitor_process(event, client):
 	user_id = event.sender_id
-	if get_state(user_id) != 'monitor_add':
+	if get_state(user_id) != "monitor_add":
 		return
-		
-	text = event.message.text.strip().replace('@', '')
+	
+	text = event.message.text.strip().replace("@", "")
 	await event.delete()
 	
 	try:
-		if text.isdigit() or (text.startswith('-') and text[1:].isdigit()):
+		if text.isdigit() or (text.startswith("-") and text[1:].isdigit()):
 			target_id = numeric_id(text, signed=True)
 		else:
 			target_id = text
-			
+		
 		entity = await client.get_entity(target_id)
 		if not isinstance(entity, types.User) or entity.deleted or entity.bot:
-			raise ValueError('Expected a person')
+			raise ValueError("Expected a person")
 		
 		target_actual_id = entity.id
-		target_name = getattr(entity, 'first_name', getattr(entity, 'title', str(target_actual_id)))
+		target_name = getattr(entity, "first_name", getattr(entity, "title", str(target_actual_id)))
 		
 		await models.add_monitored_user(user_id, target_actual_id, target_name)
-		set_state(user_id, None)
-		
+	except Exception:
+		# البند 52: فشل البحث أو الحفظ وحده يُظهر «لم يتم العثور».
+		return await send_or_edit(
+			event, client,
+			i18n.text(user_id, "monitor.not_found"),
+			buttons=[get_back_button(i18n.text(user_id, "settings.back"), b"monitor_dashboard")]
+		)
+	set_state(user_id, None)
+	try:
 		await monitor_dashboard(event, client)
 	except Exception:
+		# البند 52: الحفظ تم؛ فشل اللوحة له رسالته ولا يُعاد الإدخال.
 		await send_or_edit(
 			event, client,
-			i18n.text(user_id, 'monitor.not_found'),
-			buttons=[get_back_button(i18n.text(user_id, 'settings.back'), b'monitor_dashboard')]
+			i18n.text(user_id, "monitor.saved_no_panel"),
+			buttons=[get_back_button(i18n.text(user_id, "settings.back"), b"monitor_dashboard")]
 		)
 
 async def delete_notification(event, client):
@@ -113,6 +121,38 @@ async def delete_notification(event, client):
 		await event.delete()
 	except Exception:
 		pass
+
+MEDIA_KINDS = ('photo', 'video', 'sticker', 'voice', 'audio', 'gif', 'document')
+EXCERPT_LIMIT = 350
+
+
+def media_kind(message):
+	# البند 53: عند غياب الوصف يُعرض نوع الوسيط، بلا تحميل أو حفظ للملف.
+	for kind in MEDIA_KINDS:
+		if getattr(message, kind, None):
+			return kind
+	return None
+
+
+def excerpt(user_id, event):
+	# البند 55: 350 حرفاً كحد أقصى مع إشارة واضحة، ولا سلسلة إشعارات.
+	text = event.message.message or ""
+	kind = media_kind(event.message)
+	if not text:
+		return i18n.text(user_id, 'monitor.media_' + kind) if kind else text
+	if len(text) > EXCERPT_LIMIT:
+		return text[:EXCERPT_LIMIT] + '…' + chr(10) + i18n.text(user_id, 'monitor.too_long')
+	return text
+
+
+def message_link(chat, chat_id, message_id):
+	username = getattr(chat, 'username', None)
+	if username:
+		return f"https://t.me/{username}/{message_id}"
+	if isinstance(chat, types.Channel) and str(chat_id).startswith('-100'):
+		return f"https://t.me/c/{str(chat_id)[4:]}/{message_id}"
+	return None
+
 
 async def check_and_notify_monitored_message(event, db_user_id):
 	if getattr(event.message, 'fwd_from', None):
@@ -131,23 +171,15 @@ async def check_and_notify_monitored_message(event, db_user_id):
 			
 			chat = await event.get_chat()
 			chat_name = getattr(chat, 'title', str(event.chat_id)) if chat else str(event.chat_id)
-			message_text = event.message.message or ""
+			message_text = excerpt(db_user_id, event)
 			
 			notification_text = i18n.text(db_user_id, 'monitor.notification', user_name=user_name, chat_name=chat_name, message=message_text)
 			
-			chat_username = getattr(chat, 'username', None)
-			if chat_username:
-				msg_link = f"https://t.me/{chat_username}/{event.message.id}"
-			else:
-				c_id = str(event.chat_id).replace("-100", "")
-				msg_link = f"https://t.me/c/{c_id}/{event.message.id}"
+			# البند 54: زر القراءة فقط لرابط رسالة صالح: قناة باسم عام أو قناة بمعرّف -100.
+			link = message_link(chat, event.chat_id, event.message.id)
+			close = Button.inline(i18n.text(db_user_id, 'monitor.delete_notif_btn'), b'delnotif')
 			
-			buttons = [
-				[
-					Button.url(i18n.text(db_user_id, 'monitor.read_btn'), msg_link),
-					Button.inline(i18n.text(db_user_id, 'monitor.delete_notif_btn'), b'delnotif')
-				]
-			]
+			buttons = [[Button.url(i18n.text(db_user_id, 'monitor.read_btn'), link), close] if link else [close]]
 			
 			from managers import process_manager
 			if session_manager.bot_client and db_user_id not in process_manager.blocked and session_manager.clients.get(db_user_id) is event.client:

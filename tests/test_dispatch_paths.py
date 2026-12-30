@@ -72,9 +72,39 @@ class Routes(screens.ScreenCase):
 		await monitor.delete_notification(e, self.bot)
 		self.assertEqual(e.delete.await_count, 2)
 
+	async def test_notification_text_rules(self):
+		from handlers.user import monitor
+		# البند 55: 350 حرفاً كحد أقصى مع إشارة واضحة.
+		long_text = 'ا' * 4096
+		shown = monitor.excerpt(2, Row(message=Row(id=1, message=long_text)))
+		self.assertTrue(shown.startswith('ا' * 350))
+		self.assertIn(lang.text(2, 'monitor.too_long'), shown)
+		self.assertEqual(monitor.excerpt(2, Row(message=Row(id=1, message='قصير'))), 'قصير')
+		# البند 53: وسيط بلا وصف يظهر بنوعه.
+		self.assertEqual(monitor.excerpt(2, Row(message=Row(id=1, message='', photo=object()))), lang.text(2, 'monitor.media_photo'))
+		self.assertEqual(monitor.excerpt(2, Row(message=Row(id=1, message='', voice=object()))), lang.text(2, 'monitor.media_voice'))
+		self.assertEqual(monitor.excerpt(2, Row(message=Row(id=1, message='', document=object()))), lang.text(2, 'monitor.media_document'))
+		# البند 54: الرابط فقط لقناة باسم أو معرّف -100.
+		self.assertEqual(monitor.message_link(Row(username='team'), -1001234567890, 55), 'https://t.me/team/55')
+		self.assertEqual(monitor.message_link(types.Channel(id=-1001234567890, title='T', photo=None, date=None), -1001234567890, 55), 'https://t.me/c/1234567890/55')
+		self.assertIsNone(monitor.message_link(types.Chat(id=12345, title='Old', photo=None, participants_count=3, date=None, version=1), 12345, 55))
+
+	async def test_monitor_saved_without_panel(self):
+		from handlers.user import monitor
+		e = Row(sender_id=2, chat_id=7, delete=AsyncMock(), message=Row(text='@dana'), answer=AsyncMock())
+		client = AsyncMock()
+		client.get_entity.return_value = types.User(id=42, first_name='Dana', photo=None, access_hash=1)
+		with patch.object(monitor, 'get_state', Mock(return_value='monitor_add')), \
+			patch.object(monitor.models, 'add_monitored_user', AsyncMock()), \
+			patch.object(monitor, 'monitor_dashboard', AsyncMock(side_effect=OSError)), \
+			patch.object(monitor, 'send_or_edit', AsyncMock()) as show:
+			await monitor.add_monitor_process(e, client)
+		# البند 52: لا رسالة «لم يتم العثور» بعد حفظ ناجح.
+		self.assertEqual(show.await_args.args[2], lang.text(2, 'monitor.saved_no_panel'))
+
 	async def test_group_notifications_and_suppression(self):
 		await models.add_monitored_user(2, 42, 'Dana')
-		chat = Row(title='Team', username='team_public')
+		chat = types.Channel(id=-1001234567890, title='Team', username='team_public', photo=None, date=None)
 		e = Row(
 			client=self.client,
 			chat_id=-1001234567890,
@@ -94,6 +124,14 @@ class Routes(screens.ScreenCase):
 			for word in ('Dana', 'Team', 'meeting'):
 				self.assertIn(word, call.args[1])
 			self.assertEqual(call.kwargs['buttons'][0][0].type.url, f'https://t.me/{path}/55')
+		# البند 54: مجموعة أساسية قديمة بلا رابط صالح → لا زر قراءة، ويبقى زر الإغلاق.
+		chat = types.Chat(id=12345, title='Old', photo=None, participants_count=3, date=None, version=1)
+		e.get_chat = AsyncMock(return_value=chat)
+		client_events.seen.clear()
+		await client_events.user_message_handler(e, 2)
+		call = self.bot.send_message.await_args
+		self.assertEqual(len(call.kwargs['buttons'][0]), 1)
+		self.assertEqual(call.kwargs['buttons'][0][0].type.data, b'delnotif')
 		self.bot.send_message.reset_mock()
 		for obj, attr, value in [
 			(e, 'out', True),

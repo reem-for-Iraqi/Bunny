@@ -206,6 +206,7 @@
 		"notification": "{user_name}, {chat_name}: {message}",
 		"read_btn": "Read",
 		"delete_notif_btn": "Delete",
+		"saved_no_panel": "Saved, but the panel could not be refreshed. Open the monitor list again.", "too_long": "The message is too long.", "media_photo": "Photo", "media_video": "Video", "media_sticker": "Sticker", "media_voice": "Voice note", "media_audio": "Audio", "media_gif": "Animation", "media_document": "File",
 		"paused": "Paused",
 		"active": "Active"
 	},

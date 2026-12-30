@@ -206,6 +206,7 @@
 		"notification": "{user_name}، {chat_name}: {message}",
 		"read_btn": "قراءة",
 		"delete_notif_btn": "حذف",
+		"saved_no_panel": "تم الحفظ، وتعذّر تحديث اللوحة. افتح قائمة المراقبة من جديد.", "too_long": "الرسالة طويلة جداً.", "media_photo": "صورة", "media_video": "فيديو", "media_sticker": "ملصق", "media_voice": "بصمة صوتية", "media_audio": "مقطع صوتي", "media_gif": "صورة متحركة", "media_document": "ملف",
 		"paused": "متوقف",
 		"active": "نشط"
 	},
