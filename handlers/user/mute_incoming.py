@@ -4,13 +4,14 @@ import random
 import logging
 from collections import deque
 from database import models
-from managers import process_manager, permissions
+from managers import client_events, process_manager, permissions
 import config
 from handlers.user.sending_task import available, send_item
 
 queues = {}
 pending = {}
 checking = {}
+since = {}
 
 class ReplyQueue(deque):
 	def __init__(self, items, ready):
@@ -35,13 +36,27 @@ def revoke(feature):
 				task.cancel()
 
 
+def mark_muted(db_user_id, chat_id, target_id, when):
+	# البند 84: الكتم يسري من لحظة التنفيذ وحدها؛ ما سبقها من رسائل أو تعديلات أو تفاعل لا يُمسّ.
+	if target_id:
+		since[(db_user_id, chat_id, target_id)] = when
+
+
+def drop_since(user_id, chat_id=None, target_id=None):
+	for key in list(since):
+		if key[0] == user_id and (chat_id is None or key[1:] == (chat_id, target_id)):
+			since.pop(key, None)
+
+
 async def unmuted(user_id, chat_id=None, target_id=None):
+	drop_since(user_id, chat_id, target_id)
 	def matches(peer):
 		return peer[0] == user_id and (chat_id is None or peer[1:] == (chat_id, target_id))
 	for ticket, peer in list(checking.items()):
 		if matches(peer):
 			checking.pop(ticket)
 	if chat_id is None:
+		drop_since(user_id)
 		await clear_queues(user_id)
 	else:
 		await cancel_pending(lambda task, key: matches((key[0], key[1], task.target_id)))
@@ -69,10 +84,10 @@ async def cancel_pending(matches):
 locks = {}
 
 
-async def reply(event, key, settings):
+async def reply(event, key, settings, target_id):
 	# البند 47: قفل لكل (حساب، محادثة، شخص) يضمن ترتيب ردود الشخص نفسه، ويُحذف مفتاحه في finally.
 	user_id, chat_id, _ = key
-	ticket = (user_id, chat_id, event.sender_id)
+	ticket = (user_id, chat_id, target_id)
 	entry = locks.setdefault(ticket, [asyncio.Lock(), 0])
 	entry[1] += 1
 	try:
@@ -119,17 +134,23 @@ async def deliver(event, key, settings):
 
 async def process_mute_incoming(event, db_user_id, *, reply_enabled=True):
 	ticket = object()
-	checking[ticket] = (db_user_id, event.chat_id, event.sender_id)
+	target_id = client_events.identity(event)
+	checking[ticket] = (db_user_id, event.chat_id, target_id)
 	try:
-		return await handle_muted(event, db_user_id, ticket, reply_enabled)
+		return await handle_muted(event, db_user_id, ticket, reply_enabled, target_id)
 	finally:
 		checking.pop(ticket, None)
 
-async def handle_muted(event, db_user_id, ticket, reply_enabled):
+async def handle_muted(event, db_user_id, ticket, reply_enabled, target_id):
 	chat_id = event.chat_id
-	if not await models.is_user_muted(db_user_id, chat_id, event.sender_id):
+	if not target_id or not await models.is_user_muted(db_user_id, chat_id, target_id):
 		return False
 	if ticket not in checking:
+		return True
+	# البند 84: رسالة سابقة للحظة تنفيذ الكتم لا تُحذف ولا تستهلك عنصراً من القائمة.
+	start = since.get((db_user_id, chat_id, target_id))
+	date = getattr(getattr(event, 'message', None), 'date', None)
+	if start is not None and date is not None and date <= start:
 		return True
 	try:
 		await event.delete()
@@ -144,8 +165,8 @@ async def handle_muted(event, db_user_id, ticket, reply_enabled):
 	if ticket not in checking or not settings or not settings['mute_reply'] or not settings['active_list_id'] or db_user_id in process_manager.blocked:
 		return True
 	key = (db_user_id, chat_id, settings['active_list_id'])
-	task = asyncio.create_task(reply(event, key, settings))
-	task.target_id = event.sender_id
+	task = asyncio.create_task(reply(event, key, settings, target_id))
+	task.target_id = target_id
 	pending[task] = key
 	checking.pop(ticket)
 	try:

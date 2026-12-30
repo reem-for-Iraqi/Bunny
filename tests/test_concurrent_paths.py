@@ -97,6 +97,39 @@ class InFlight(screens.ScreenCase):
 		mute.revoke('mute')
 		self.assertNotIn(ticket, mute.checking)
 
+	async def test_mute_starts_at_execution(self):
+		from datetime import datetime, timedelta, timezone
+		from handlers.user import mute_cmd
+		command = datetime.now(timezone.utc)
+		self.event.message = Row(date=command - timedelta(seconds=30))
+		with patch.multiple(mute, checking={}, pending={}, queues={}, since={}):
+			mute.mark_muted(2, 7, 9, command)
+			self.assertTrue(await mute.process_mute_incoming(self.event, 2))
+			self.event.message = Row(date=command + timedelta(seconds=1))
+			self.assertTrue(await mute.process_mute_incoming(self.event, 2))
+		self.event.delete.assert_awaited_once()
+		self.event.client.send_message.assert_awaited_once()
+		replied = Row(sender_id=None, sender_chat=Row(id=-1001234), sender=Row(title='قناة'))
+		cmd = Row(chat_id=7, chat=Row(title='مجموعة'), delete=AsyncMock(), message=Row(reply_to_msg_id=5, date=command),
+			get_reply_message=AsyncMock(return_value=replied))
+		with patch.multiple(mute, checking={}, pending={}, queues={}, since={}):
+			self.assertTrue(await mute_cmd.process_mute_command(cmd, 2, 'mute', 'mute', 'unmute'))
+			self.assertEqual(mute.since[(2, 7, -1001234)], command)
+		self.assertTrue(await models.is_user_muted(2, 7, -1001234))
+
+	async def test_channel_identity_muted_independently(self):
+		from datetime import datetime, timezone
+		event = Row(client=AsyncMock(), chat_id=7, sender_id=None, sender_chat=Row(id=-1001234),
+			delete=AsyncMock(), id=31, message=Row(date=datetime.now(timezone.utc)))
+		event.client.get_entity.return_value = Row(first_name='قناة')
+		with patch.multiple(mute, checking={}, pending={}, queues={}, since={}):
+			self.assertFalse(await mute.process_mute_incoming(event, 2))
+			await models.add_muted_user(2, 7, 'test', -1001234, 'قناة')
+			self.assertTrue(await mute.process_mute_incoming(event, 2))
+		event.delete.assert_awaited_once()
+		event.client.send_message.assert_awaited_once()
+		self.assertNotIn('قناة ', str(event.client.send_message.await_args))
+
 	async def test_replies_to_same_person_are_ordered(self):
 		order = []
 		async def send(client, chat_id, item, mention_id=None, valid=None):

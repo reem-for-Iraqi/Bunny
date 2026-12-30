@@ -109,6 +109,11 @@ class Events(Case):
 				self.assertEqual(screen.await_args.args[2], expected)
 			self.assertEqual(client.await_count, 4)
 
+	async def test_identity(self):
+		self.assertEqual(client_events.identity(Record(sender_id=9)), 9)
+		self.assertEqual(client_events.identity(Record(sender_id=None, sender_chat=Record(id=-1001234))), -1001234)
+		self.assertIsNone(client_events.identity(Record(sender_id=None, sender_chat=None)))
+
 	async def test_forwarded(self):
 		await models.add_muted_user(2, 4, 'test', 9, 'sender')
 		event = Record(chat_id=4, sender_id=9, out=False, delete=AsyncMock(), message=Record(fwd_from=True))

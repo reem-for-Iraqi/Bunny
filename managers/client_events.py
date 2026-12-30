@@ -71,6 +71,11 @@ def refresh_hooks():
 		member_hooks['mute'] = partial(process_mute_incoming, reply_enabled=False)
 
 
+def identity(event):
+	# البند 85: هوية القناة هوية مستقلة، لا تُنسب إلى شخص ولا تُستبدل بمعرّف مرسل آخر.
+	return getattr(event, 'sender_id', None) or getattr(getattr(event, 'sender_chat', None), 'id', None)
+
+
 def bot_message(event):
 	# البند 50: رسائل البوت المضمّن تُعامل كعضو عادي، فلا تُسقط هنا؛ يُستثنى فقط الخاص بالبوت نفسه.
 	return ((bot_id is not None and event.chat_id == bot_id)
