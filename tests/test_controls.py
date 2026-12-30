@@ -71,6 +71,23 @@ class Controls(Case):
 		await session_manager.clear_tasks(2)
 		self.assertFalse(mute_incoming.queues)
 
+	async def test_removal_cancels_only_that_account(self):
+		# البند 57: العمل المعلّق مربوط بالحساب والمستهدف، ويُلغى عند الإزالة دون أن يمس حساباً آخر.
+		first = asyncio.create_task(asyncio.sleep(30))
+		second = asyncio.create_task(asyncio.sleep(30))
+		mute_incoming.pending[first] = (3, 7, 1)
+		first.target_id = 5
+		mute_incoming.pending[second] = (2, 7, 1)
+		second.target_id = 5
+		mute_incoming.queues[(3, 7, 1)] = mute_incoming.ReplyQueue(['a'], False)
+		await mute_incoming.unmuted(3)
+		await asyncio.sleep(0)
+		self.assertTrue(first.cancelled())
+		self.assertFalse(second.cancelled())
+		self.assertNotIn((3, 7, 1), mute_incoming.queues)
+		mute_incoming.pending.pop(second, None)
+		second.cancel()
+
 	async def test_member_lookup_falls_back_to_owner_session(self):
 		# البند 51: البوت أولاً، ثم جلسة المالك، ثم لا نتيجة.
 		from managers import session_manager

@@ -115,6 +115,9 @@ async def purge_member(target):
 	from database import db
 	from managers import process_manager, session_manager
 	await db.execute("UPDATE users SET is_paused = 1 WHERE user_id = ?", (target,))
+	# البند 57: إزالة العضو تُلغي عمله المعلّق (طوابير الكتم وردودها) لهذا الحساب وحده.
+	from handlers.user import mute_incoming
+	await mute_incoming.unmuted(target)
 	try:
 		await session_manager.logout_client(target)
 		# No stored session is also a valid state for a member who never linked.
