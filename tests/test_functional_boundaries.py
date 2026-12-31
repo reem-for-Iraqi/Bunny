@@ -129,6 +129,9 @@ class Protection(Case):
 		for text, reply, expected in [('delete 3', None, [9, 7]), ('delete', 6, [9, 7, 6])]:
 			with self.subTest(text=text):
 				client = History(12)
+				if reply:
+					for mid in (6, 7, 8, 9):
+						client.data[mid].sender_id = 5
 				# R01: شكل حدث حقيقي — الردّ يُحلّ صاحبه، فلا يسقط المسار إلى حذف بلا تقييد.
 				event = Record(client=client, chat_id=10, delete=AsyncMock(),
 					message=Record(id=10, message=text, reply_to_msg_id=reply),

@@ -41,6 +41,8 @@ async def reply_sender(event, bounds=None):
 		return UNRESOLVED
 	if getattr(message, 'chat_id', event.chat_id) != event.chat_id:
 		return UNRESOLVED
+	if range_topic(event.message) and range_topic(message) != range_topic(event.message):
+		return UNRESOLVED
 	if bounds is not None and getattr(message, 'grouped_id', None):
 		from .checks import resolve_message_group
 		try:
@@ -103,6 +105,8 @@ async def process_delete_command(event, db_user_id, cmds_dict, is_outgoing):
 	feature = classify(clean_text, commands, reply_target(event))
 	if not feature:
 		return False
+	if clean_text == range_start_kw:
+		forget((db_user_id, event.chat_id))
 	if not await permissions.require(db_user_id, feature):
 		return True
 	if external_reply(event):
@@ -145,7 +149,7 @@ async def end_range(event, db_user_id, feature):
 		low = min(low, stored['bounds'][0])
 		high = max(high, stored['bounds'][1])
 	current = range_topic(event.message)
-	if stored.get('topic') is not None and current is not None and stored['topic'] != current:
+	if stored.get('topic') != current:
 		# R01: زوج العلامتين عبر موضوعين مختلفين مرفوض، ولا يبقى النطاق القديم متاحاً.
 		forget(key)
 		await send_notification(db_user_id, i18n.text(db_user_id, 'delete.topic'))
@@ -169,7 +173,6 @@ async def run_delete(event, db_user_id, clean_text, commands, feature):
 	if range_start_kw and clean_text == range_start_kw:
 		edge_id = reply_target(event) or event.message.id
 		bounds = []
-		forget((db_user_id, event.chat_id))
 		target_id = await reply_sender(event, bounds) if reply_target(event) else None
 		if target_id is UNRESOLVED:
 			# R01: علامة بداية مربوطة بردّ لم يُحلّ صاحبه لا تُخزَّن، ولا يبقى بديلها القديم متاحاً بالخطأ.

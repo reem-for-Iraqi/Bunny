@@ -54,6 +54,30 @@ class Deletion(Case):
 		client.remove_event_handler.assert_called_once()
 		self.assertEqual(client.add_event_handler.call_count, 1)
 
+	async def test_verified_album_start_and_mismatched_replacement(self):
+		from handlers.user.delete import commands
+		event = Record(chat_id=10, client=self.client, delete=AsyncMock(),
+			message=Record(id=120, message='delstart', reply_to_msg_id=106),
+			get_reply_message=AsyncMock(return_value=self.client.data[106]))
+		key = (2,10)
+		self.addCleanup(commands.forget, key)
+		await commands.process_delete_command(event, 2, {}, True)
+		self.assertEqual(commands.range_targets[key]['bounds'], [105,107])
+		with patch.object(commands, 'handle_delete_range', AsyncMock()) as run:
+			event.message = Record(id=122, message='delend', reply_to_msg_id=None)
+			await commands.process_delete_command(event, 2, {}, True)
+			await manager.active_processes[key[0]][key[1]]
+			run.assert_awaited_once_with(event, 2, 105, 122, cmd_msg_id=122, target_id=2)
+		event.message = Record(id=123, message='delstart', reply_to_msg_id=106)
+		for reply in (Record(id=106,chat_id=11), Record(id=109), Record(id=106,grouped_id=88)):
+			commands.remember(key, 10)
+			event.get_reply_message.return_value = reply
+			await commands.process_delete_command(event, 2, {}, True)
+			self.assertNotIn(key, commands.range_starts)
+		with patch.object(self.client, 'get_messages', AsyncMock(side_effect=ValueError)):
+			event.get_reply_message.return_value = self.client.data[106]
+			self.assertIs(await commands.reply_sender(event, []), commands.UNRESOLVED)
+
 	async def test_album_is_one_history_unit_and_sender_filter_is_local(self):
 		client = History(3, (1, 2, 3))
 		self.assertEqual(await tasks.history_state(client, 10, 1), 'covers')
@@ -62,6 +86,14 @@ class Deletion(Case):
 			await tasks.run_delete(Record(chat_id=10, client=client, delete=AsyncMock()), 2, 1, 4)
 			require.assert_awaited_once_with(2, 'delete_all')
 			self.assertFalse(client.sent)
+
+	async def test_mixed_batch_records_one_exclusion(self):
+		progress = Progress('demo', 10)
+		with patch.object(engine, 'has_delete_permission', AsyncMock(return_value=True)):
+			await engine.send_batch(self.client, None, 10, [(None,[1]),(71,[2,3]),(None,[4])],
+				(None,{2},set()),progress,False)
+		self.assertEqual(self.client.targets(), [1,4])
+		self.assertEqual(progress.excluded, 1)
 
 	async def test_unknown_history_needs_delete_all(self):
 		# R01: قراءة سجل فاشلة مع رقم كبير وصلاحية عدد فقط لا تحذف شيئاً.
