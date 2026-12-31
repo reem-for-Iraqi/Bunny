@@ -90,6 +90,13 @@ def report_duplicates():
     return failed
 
 
+def meets_ratio(covered, total, baseline_covered, baseline_total):
+    # R17: المقارنة بالنسب الصحيحة، فلا يُخفي ارتفاعُ العدد المغطّى انخفاضَ النسبة.
+    return (0 < total and 0 < baseline_total
+            and 0 <= covered <= total
+            and covered * baseline_total >= baseline_covered * total)
+
+
 def check_coverage(path=Path('coverage.json')):
     if not path.exists():
         print('Coverage report missing:', path)
@@ -104,8 +111,9 @@ def check_coverage(path=Path('coverage.json')):
          COVERAGE['lines'] + COVERAGE['branches'], COVERAGE['statements'] + COVERAGE['branch_total']),
     )
     for name, covered, total, lock, lock_total in parts:
-        print(f'{name}: {covered}/{total} = {covered * 100 / total:.2f}% (locked {lock}/{lock_total})')
-        if covered < lock or total < lock_total:
+        shown = f'{covered * 100 / total:.2f}%' if total else 'no data'
+        print(f'{name}: {covered}/{total} = {shown} (locked {lock}/{lock_total})')
+        if covered < lock or total < lock_total or not meets_ratio(covered, total, lock, lock_total):
             print(f'Coverage dropped in {name}')
             failed = True
     return failed

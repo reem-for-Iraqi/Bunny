@@ -77,6 +77,20 @@ class Coverage(unittest.TestCase):
 		self.assertEqual(f'{covered * 100 / lock["statements"]:.0f}%', f'{lock["lines"] * 100 / lock["statements"]:.0f}%')
 		self.assertTrue(self.report(totals(covered, lock['statements'], lock['branches'], lock['branch_total'])))
 
+	def test_ratio_rejects_more_uncovered_lines_despite_more_covered(self):
+		# R17: العدد المغطّى زاد ومع ذلك النسبة انخفضت، فيجب أن تفشل البوابة.
+		self.assertTrue(self.report(totals(6400, 7000, 1991, 2260)))
+		self.assertTrue(self.report(totals(6600, 7100, 2016, 2126)))
+
+	def test_meets_ratio_uses_integer_arithmetic(self):
+		# R17: مساواة تامة تمر، وانحدار وحدة واحدة يفشل، والمقام الصفري يفشل.
+		from tests.check_quality import meets_ratio
+		self.assertTrue(meets_ratio(8365, 8932, 8365, 8932))
+		self.assertFalse(meets_ratio(8364, 8932, 8365, 8932))
+		self.assertFalse(meets_ratio(8616, 9226, 8365, 8932))
+		self.assertFalse(meets_ratio(0, 0, 8365, 8932))
+		self.assertFalse(meets_ratio(8365, 8932, 0, 0))
+		self.assertFalse(meets_ratio(9000, 8932, 8365, 8932))
 	def test_missing_report_fails(self):
 		self.assertTrue(check_quality.check_coverage(Path(tempfile.gettempdir()) / 'missing-coverage.json'))
 
