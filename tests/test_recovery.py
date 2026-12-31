@@ -39,10 +39,18 @@ class Recovery(Case):
 		self.assertEqual(restore.read_marker()['phase'], 'committed')
 		with patch.object(startup, 'notify', AsyncMock()) as notify:
 			await startup.restore_report()
-		notify.assert_awaited_once()
+		notify.assert_awaited_once_with('Bunny · ' + startup.i18n.text(1, 'owner.restore_verified'))
 		self.assertFalse(restore.marker_path().is_file())
 		await startup.restore_report()
 		self.assertFalse(restore.marker_path().is_file())
+
+	async def test_rollback_notice_is_distinct_from_commit(self):
+		from managers import startup
+		self.journal('files', [self.entry(self.path, 'identical')])
+		with patch.object(startup, 'notify', AsyncMock()) as notify:
+			await startup.restore_report()
+			await startup.restore_report()
+			notify.assert_awaited_once_with('Bunny · ' + startup.i18n.text(1, 'owner.restore_rolled_back'))
 
 	async def test_marker_without_database_blocks_startup(self):
 		# R09: علامة استعادة بلا قاعدة سليمة = دليل غير كافٍ: تُحفظ وتُمنع الإقلاعة.

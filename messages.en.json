@@ -162,7 +162,9 @@
 		"upgrade_media": "Media files",
 		"upgrade_decrypt": "Decryption (ok · failed)",
 		"upgrade_partial": "Warning: partial copy — a file or a count is missing. Review the database and media before relying on it.",
-		"restore_interrupted": "A restore stopped before the database was replaced. Media may be partial; check it and run the restore again if needed."
+		"restore_verified": "The restored database and media were verified. No repeat restore is needed.",
+		"restore_rolled_back": "The restore did not complete. The previous state was verified.",
+		"restore_interrupted": "The restore could not be verified. Startup is blocked. Keep the restore journal and files for review."
 	},
 	"mute": {
 		"title": "Manage muted users",
