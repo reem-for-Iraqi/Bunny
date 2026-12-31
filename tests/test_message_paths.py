@@ -78,6 +78,17 @@ class GroupActions(Case):
 			lang.text(2, 'kickall.done', chat='Team', kicked=1, skipped=3, before='?', after='?'),
 		)
 
+	async def test_oversize_item_is_skipped_in_every_send_mode(self):
+		# R12: العنصر الزائد عن 2500 يُتخطى في الإرسال التفاعلي ورد الكتم بلا قصّ ولا حذف، والتالي يبقى أهلاً.
+		from collections import deque
+		from handlers.user import sending_task
+		queue = deque(["a" * 2600, "ok"])
+		with patch.object(sending_task, "send_item", AsyncMock()) as send:
+			self.assertFalse(await sending_task.send_from(queue, self.client, 7))
+			self.assertEqual(list(queue), ["ok"])
+			self.assertTrue(await sending_task.send_from(queue, self.client, 7))
+			send.assert_awaited_once()
+		self.assertEqual(send.await_args.args[2], "ok")
 	async def test_failed_final_count_is_not_reported_as_measured(self):
 		# R16: تعذّر القياس بعد التنفيذ لا يُعرض كأنه قياس جديد بالعدد الأول.
 		self.client.get_entity.side_effect = [Row(participants_count=12), OSError()]

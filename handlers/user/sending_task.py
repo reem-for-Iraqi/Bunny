@@ -65,8 +65,18 @@ async def send_from(items, client, chat_id, prefix="", suffix="", reply_to=None,
 	if not items:
 		return False
 	item = items.popleft()
+	# R12: نفس فحص الأهلية والطول في كل أوضاع الإرسال، فالزائد عن الحد يُتخطى بلا قصّ ولا حذف.
+	if too_long(item):
+		logging.warning('Item skipped: too long')
+		return False
 	await send_item(client, chat_id, item, prefix, suffix, reply_to=reply_to, mention_id=mention_id, valid=valid)
 	return True
+
+
+def too_long(item):
+	# البند 105 مع R12: الحد 2500 حرفاً يُطبَّق قبل نداء تيليجرام في كل الأوضاع.
+	parsed = parse_item(item)
+	return parsed['type'] == 'text' and count_chars(parsed.get('content', '')) > MAX_ITEM_CHARS
 
 
 def drop_unavailable(items, client=None):
@@ -210,8 +220,7 @@ async def send_media(client, chat_id, item, options, valid):
 
 async def try_item(client, chat_id, item, *args, **kwargs):
 	# البند 105: العنصر الأطول من الحد يُتخطى وحده ولا يوقف بقية القائمة، ولا يُقصّ نصّه.
-	parsed = parse_item(item)
-	if parsed['type'] == 'text' and count_chars(parsed.get('content', '')) > MAX_ITEM_CHARS:
+	if too_long(item):
 		logging.warning('Item skipped: too long')
 		return False
 	try:
