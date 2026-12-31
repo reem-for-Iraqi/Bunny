@@ -98,6 +98,13 @@ class Guard(Case):
 		self.client.chats = []
 		self.assertIsNone(await chosen())
 
+	async def test_basic_group_with_the_same_name_makes_the_target_unclear(self):
+		self.make(group=True)
+		same = types.Chat(4, 'تجربة', types.ChatPhotoEmpty(), 3, START, 1)
+		for chats, expected in (([self.client.chat], self.client.chat), ([self.client.chat, same], None), ([same, self.client.chat], None), ([same], None)):
+			self.client.chats = chats
+			self.assertIs(await transfer_delete.target(self.client, self.client.msg, 'group', 'تجربة'), expected)
+
 	async def test_mention_selects_the_chat_directly(self):
 		msg = self.client.msg
 
@@ -216,6 +223,20 @@ class Guard(Case):
 		self.assertIs(await self.receive(), False)
 		self.assertFalse(self.client.calls)
 
+	async def test_switched_off_protection_never_presses_the_button(self):
+		for table, change, restore in (('settings', 'block_transfer=0', 'block_transfer=1'), ('settings', 'is_active=0', 'is_active=1'),
+				('users', 'is_approved=0', 'is_approved=1'), ('users', 'is_paused=1', 'is_paused=0')):
+			await db.execute(f'UPDATE {table} SET {change} WHERE user_id=2')
+			with patch.object(previous_owner, 'lookup', AsyncMock()) as lookup:
+				self.assertIs(await self.receive(), True)
+				lookup.assert_not_awaited()
+			self.assertFalse(self.client.calls, change)
+			self.assertFalse(await self.recorded(), change)
+			await db.execute(f'UPDATE {table} SET {restore} WHERE user_id=2')
+		with patch.object(previous_owner, 'lookup', AsyncMock(return_value=None)), patch.object(block_transfer, 'reject', AsyncMock(return_value=None)) as reject:
+			await self.receive()
+			reject.assert_awaited_once()
+
 	async def test_reservation_state_reading(self):
 		def state(name, at=None):
 			return dict(state=name, at=at)
@@ -275,7 +296,7 @@ class Guard(Case):
 	# هوية المالك السابق
 
 	async def test_previous_owner_contact(self):
-		label = i18n.text(2, 'block_transfer.contact') if 'contact' in i18n.messages['ar']['block_transfer'] else None
+		label = i18n.text(2, 'block_transfer.contact')
 		client = AsyncMock()
 		for user, url, ending in ((person(9, username='name'), 'https://t.me/name', '@name'), (person(9, deleted=True), None, i18n.text(2, 'block_transfer.unavailable')),
 				(person(9, bot=True), None, i18n.text(2, 'block_transfer.unavailable'))):
@@ -287,8 +308,7 @@ class Guard(Case):
 			text, button = await previous_owner.contact(client, 9, user, owner=2)
 			self.assertNotIn('wrong', text)
 			self.assertEqual((button.type.user_id.user_id, button.type.user_id.access_hash), (9, 0))
-			if label:
-				self.assertEqual(button.text, label)
+			self.assertEqual(button.text, label)
 
 	async def test_previous_owner_notice_falls_back_without_the_button(self):
 		bot = AsyncMock()

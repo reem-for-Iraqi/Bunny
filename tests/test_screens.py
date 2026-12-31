@@ -878,6 +878,14 @@ class Reports(ScreenCase):
 		await self.click(f'report_opt_{token}_0', flow.choose)
 		self.assertEqual((self.text(), ui.get_state(2)), (t(2, 'report.no_session'), None))
 
+	async def test_comment_asked_at_once_can_be_skipped(self):
+		ui.set_state(2, REPORT_LINKS, dict(links=[]))
+		self.client.return_value = types.ReportResultAddComment(b'o', optional=True)
+		rows = (await self.send('https://t.me/name/1'))[1]
+		with patch.object(flow, 'launch', AsyncMock()) as launch:
+			await self.click(rows[0][0].decode(), flow.skip)
+			launch.assert_awaited_once()
+
 	async def test_first_request_outcomes_are_not_confused(self):
 		ids = [4, 5]
 		flood = errors.FloodWaitError(None, capture=8)

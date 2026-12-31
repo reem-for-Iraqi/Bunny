@@ -7,7 +7,7 @@ import subprocess
 
 # Aggregate coverage locked at the value measured on 31 December 2026 (item 94).
 # The scope is fixed in .github/workflows/ci.yml; the lock is exact counts, never rounded.
-COVERAGE = {'lines': 8230, 'statements': 8257, 'branches': 2796, 'branch_total': 2864}
+COVERAGE = {'lines': 8231, 'statements': 8257, 'branches': 2797, 'branch_total': 2864}
 
 # Existing functions outside the approved refactor. Do not increase their scores.
 LEGACY = {

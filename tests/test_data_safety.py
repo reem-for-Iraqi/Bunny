@@ -279,6 +279,40 @@ class Connection(Case):
 
 class Restore(test_recovery.Archives):
 	"""Runs on the same real archives as test_recovery, one failure at a time."""
+	async def test_damaged_current_database_is_never_replaced(self):
+		digest = await self.create()
+		await db.close_pool()
+		before = dump(config.DB_PATH)
+		with patch.object(migration, 'check', side_effect=[None, ValueError('damaged')]) as check, patch.object(snapshots, 'save') as save:
+			# الفحص الأول للنسخة، والثاني للقاعدة الحالية قبل أي نسخ أو تغيير.
+			with self.assertRaisesRegex(ValueError, 'damaged'):
+				await db.complete(restore.apply, self.file, digest)
+			self.assertEqual(check.call_count, 2)
+			save.assert_not_called()
+		self.assertEqual(dump(config.DB_PATH), before)
+		self.assertIsNone(restore.read_marker())
+
+	async def test_clean_restore_is_confirmed_and_keeps_no_journal(self):
+		digest = await self.create()
+		await db.close_pool()
+		for target, problem in (('new', None), ('other', ValueError('unproven'))):
+			(self.root / target).mkdir()
+			with patch.object(config, 'DB_PATH', str(self.root / target / 'x.db')), patch.object(restore, 'committed', wraps=restore.committed) as committed:
+				committed.side_effect = problem
+				if problem:
+					with self.assertRaisesRegex(ValueError, 'unproven'):
+						await db.complete(restore.apply, self.file, digest, True)
+				else:
+					await db.complete(restore.apply, self.file, digest, True)
+					self.assertIsNone(restore.read_marker())
+				committed.assert_called_once_with()
+
+	async def test_old_duplicates_in_the_backup_are_cleaned(self):
+		digest = await self.create()
+		with patch.object(migration, 'ensure_mutes', wraps=migration.ensure_mutes) as clean:
+			await db.complete(restore.apply, self.file, digest)
+		clean.assert_called_once()
+
 
 	async def test_current_data_is_saved_before_a_merge(self):
 		digest = await self.create()

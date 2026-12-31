@@ -5,6 +5,7 @@ The runtime never imports this file and the project itself is never edited.
 import argparse
 import ast
 import json
+import lzma
 import os
 import queue
 import shutil
@@ -201,7 +202,7 @@ def build_map(work):
     return reach, seconds
 
 
-def judge(copy, mutant, tests, seconds):
+def judge(copy, mutant, tests, seconds, patience):
     if not copy.apply(mutant):
         return dict(status='invalid', by={})
     try:
@@ -209,7 +210,7 @@ def judge(copy, mutant, tests, seconds):
             chosen, tests = tests[:size], tests[size:]
             if not chosen:
                 break
-            bad = copy.run(chosen, 15 + 4 * sum(seconds.get(test, 1) for test in chosen))
+            bad = copy.run(chosen, patience * (15 + 4 * sum(seconds.get(test, 1) for test in chosen)))
             if bad:
                 return dict(status='killed', by=bad)
         return dict(status='survived', by={})
@@ -225,6 +226,7 @@ def plan(reach, files):
         for mutant in mutants(ROOT, path):
             tests = reach[path].get(str(mutant['line']))
             if mutant['kind'] == 'log':
+                results.append(mutant | dict(status='log', by={}))
                 continue
             if tests:
                 jobs.append((mutant, sorted(tests, key=lambda test: (breadth[test], test))))
@@ -233,7 +235,7 @@ def plan(reach, files):
     return jobs, results
 
 
-def measure(work, jobs, seconds, workers, sink):
+def measure(work, jobs, seconds, args, sink):
     todo = queue.Queue()
     for job in jobs:
         todo.put(job)
@@ -246,10 +248,10 @@ def measure(work, jobs, seconds, workers, sink):
                 mutant, tests = todo.get_nowait()
             except queue.Empty:
                 return
-            result = mutant | judge(copy, mutant, tests, seconds)
+            result = mutant | judge(copy, mutant, tests, seconds, args.patience)
             with lock:
                 sink(result)
-    threads = [threading.Thread(target=worker, args=(number,)) for number in range(workers)]
+    threads = [threading.Thread(target=worker, args=(number,)) for number in range(args.jobs)]
     for thread in threads:
         thread.start()
     for thread in threads:
@@ -309,13 +311,20 @@ def report(rows, reviewed):
     total, base = score(rows)
     print('Statuses:', dict(total))
     print(f"Raw score: {total['killed']}/{base} = {total['killed'] / base:.2%}")
+    # Stricter readings of the same rows, so one number never hides how it was reached.
+    clear = sum('assertion' in row['by'].values() for row in rows if row['status'] == 'killed')
+    print(f"By an explicit check, not only a crash or a hang: {clear}/{base} = {clear / base:.2%}")
+    everything = base + total['import'] + total['log']
+    print(f"Counting log and import-time lines as undetected: {total['killed']}/{everything} = {total['killed'] / everything:.2%}")
     kept = [row for row in rows if row['status'] == 'killed' or row['id'] not in reviewed]
     total, base = score(kept)
     print(f"Without {len(rows) - len(kept)} reviewed equivalents: {total['killed']}/{base} = {total['killed'] / base:.2%}")
 
 
 def load_rows(path):
-    return [json.loads(line) for line in Path(path).read_text(encoding='utf-8').splitlines()]
+    opener = lzma.open if str(path).endswith('.xz') else open
+    with opener(path, 'rt', encoding='utf-8') as file:
+        return [json.loads(line) for line in file]
 
 
 def load_reviewed():
@@ -344,7 +353,7 @@ def run(args):
             file.flush()
         for row in list(rows):
             file.write(json.dumps(row, ensure_ascii=False) + '\n')
-        measure(work, jobs, seconds, args.jobs, sink)
+        measure(work, jobs, seconds, args, sink)
     report(rows, load_reviewed())
 
 
@@ -355,6 +364,7 @@ def main():
     start.add_argument('output')
     start.add_argument('--work', help='Folder for disposable copies, outside the project')
     start.add_argument('--jobs', type=int, default=4)
+    start.add_argument('--patience', type=float, default=1, help='Multiply time limits, to tell a hang from a slow machine')
     start.add_argument('--files', nargs='*', help='Only these project files')
     start.add_argument('--again', help='Repeat rows of an earlier output')
     start.add_argument('--status', default='survived', help='Which rows --again repeats')

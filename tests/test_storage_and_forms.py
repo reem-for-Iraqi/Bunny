@@ -8,13 +8,14 @@ from contextlib import ExitStack, closing
 from types import SimpleNamespace as Record
 from unittest.mock import AsyncMock, Mock, patch
 
-from telethon import errors, functions, types
+from telethon import errors, events, functions, types
 
 import config
 from database import archive, db, exclusions, media, migration, models, restore, snapshots, vault
-from handlers.owner import advanced
-from handlers.user import (auth, block_transfer, draft_downloads, interaction_reply, kick_all, list_editor, monitor, mute, mute_incoming, previous_owner,
+from handlers.owner import advanced, commands, members
+from handlers.user import (auth, block_transfer, draft_downloads, interaction_reply, kick_all, list_editor, lists, monitor, mute, mute_incoming, previous_owner,
 	repeat_cmd, reply_target, sending_task, transfer_checks, transfer_contain, transfer_delete)
+from handlers.user.report import flow
 from handlers.user.delete import checks, commands as delete, engine, exclusions as exclude, progress as deletion, tasks
 from managers import client_events, permissions, process_manager as jobs, session_manager as sessions
 from tests.support import Case
@@ -91,6 +92,11 @@ class Storage(Case):
 		await models.move_muted_chat(2, 5, 6)
 		rows = await db.fetchall('SELECT chat_id FROM muted_users')
 		self.assertEqual([row[0] for row in rows], [6])
+		# الشخص مكتوم في المحادثتين، فلا يبقى سجل للمحادثة القديمة بعد النقل.
+		await models.add_muted_user(2, 5, 'old', 9, 'p')
+		await models.move_muted_chat(2, 5, 6)
+		rows = await db.fetchall('SELECT chat_id FROM muted_users')
+		self.assertEqual([row[0] for row in rows], [6])
 
 	async def test_lists_keep_readable_text(self):
 		await models.add_list(2, 'x', ['عربي'])
@@ -115,6 +121,33 @@ class Storage(Case):
 		for name in ('a/deep', 'b', 'c/deep'):
 			self.assertEqual((self.root / name).stat().st_mode & 0o777, 0o700, name)
 		self.assertEqual((self.root / 'c/deep/key').stat().st_mode & 0o777, 0o600)
+
+	async def test_small_value_is_on_disk_before_the_swap(self):
+		sizes = []
+		with patch.object(snapshots.os, 'fsync', side_effect=lambda fd: sizes.append(os.fstat(fd).st_size)):
+			snapshots.atomic(self.root / 'file', b'abc')
+		self.assertEqual(sizes[0], 3)
+
+	async def test_index_only_upgrade_keeps_every_choice(self):
+		await models.update_settings(2, active_list_id=77)
+		with closing(sqlite3.connect(config.DB_PATH)) as conn:
+			for name, in conn.execute("SELECT name FROM sqlite_master WHERE type='index' AND sql IS NOT NULL AND name NOT IN ('unique_mute','unique_monitor')").fetchall():
+				conn.execute(f'DROP INDEX {name}')
+			present = [row[0] for row in conn.execute("SELECT name FROM sqlite_master WHERE type='index'")]
+			with patch.object(migration, 'ensure_mutes') as clean, patch.object(migration, 'needs_update', return_value=False), patch.object(migration, 'backup'):
+				migration.migrate_tables(conn)
+			clean.assert_not_called()
+			self.assertTrue({'unique_mute', 'unique_monitor'} <= set(present))
+			self.assertEqual(conn.execute('SELECT active_list_id FROM settings WHERE user_id=2').fetchone()[0], 77)
+
+	async def test_session_saved_during_removal_keeps_the_member(self):
+		async def forget(uid):
+			await models.save_session(uid, 'late')
+			return True
+		with patch('managers.ownership.forget', forget), patch.object(sessions, 'logout_client', AsyncMock()):
+			self.assertIs(await members.purge_member(2), False)
+		self.assertTrue(await models.get_user(2))
+		self.assertEqual(await models.get_session(2), 'late')
 
 	async def test_snapshot_descriptors_and_old_copies(self):
 		if os.name != 'nt':
@@ -220,10 +253,14 @@ class Restoring(Case):
 				restore.install_files(self.stage, dict(a=target), rollback)
 				self.assertEqual(target.read_bytes(), b'one' * 50000)
 				self.assertEqual([path.name for path in target.parent.iterdir()], ['a'])
+				# ملف صغير لا يتجاوز الذاكرة المؤقتة، فيلزم تفريغه قبل التثبيت على القرص.
+				self.staged('b', b'one')
+				restore.install_files(self.stage, dict(b=target.with_name('b')), rollback)
+				target.with_name('b').unlink()
 				if os.name != 'nt':
 					self.assertEqual(target.parent.stat().st_mode & 0o077, 0)
 				target.unlink()
-		self.assertEqual(synced, [150000])
+		self.assertEqual(synced, [150000, 3])
 		with ExitStack() as rollback:
 			restore.install_files(self.stage, dict(a=target), rollback)
 		self.assertFalse(target.exists())
@@ -689,6 +726,51 @@ class Protection(ScreenCase):
 		self.assertEqual(seen, ['running'])
 
 
+class Failures(ScreenCase):
+	async def test_failed_member_save_returns_to_a_usable_screen(self):
+		ui.set_state(1, 'member_add')
+		with patch.object(members, 'lookup_target', AsyncMock(side_effect=OSError)):
+			await members.add_member_process(event(1, text='9'), self.bot)
+		self.assertEqual((self.text(), self.rows(), ui.get_state(1)), (t(1, 'owner.lookup_error'), [[b'member_add']], None))
+		ui.set_state(1, 'member_add')
+		with patch.object(members, 'lookup_target', AsyncMock(return_value=types.Channel(9, 'x', types.ChatPhotoEmpty(), None))):
+			await members.add_member_process(event(1, text='9'), self.bot)
+		self.assertEqual(self.text(), t(1, 'start.manage_members_btn'))
+
+	async def test_each_account_is_asked_once_for_a_new_member(self):
+		one, other = AsyncMock(), AsyncMock()
+		one.get_entity.side_effect = other.get_entity.side_effect = ValueError
+		for bot, owner, given in ((one, other, one), (one, one, other), (None, other, one), (one, None, other)):
+			one.get_entity.reset_mock()
+			other.get_entity.reset_mock()
+			with patch.object(sessions, 'bot_client', bot), patch.object(sessions, 'get_client', AsyncMock(return_value=owner)):
+				self.assertIsNone(await members.lookup_target(given, 9))
+			self.assertEqual((one.get_entity.await_count, other.get_entity.await_count), (1, 1))
+
+	async def test_saved_command_returns_to_the_command_list(self):
+		ui.set_state(1, 'cmds_edit_delete')
+		await commands.commands_process(event(1, text='erase'), self.bot)
+		self.assertEqual((self.text(), ui.get_state(1)), (t(1, 'owner.commands_title'), None))
+
+	async def test_missing_list_choice_returns_to_the_lists(self):
+		await lists.select_list(event(data=b'list_select_999'), self.bot)
+		self.assertEqual(self.text(), t(2, 'lists.title'))
+
+	async def test_opened_list_leaves_the_unfinished_form(self):
+		await models.add_list(2, 'x', ['a'])
+		key = (await models.get_lists(2))[0]['list_id']
+		ui.set_state(2, 'list_ask_name')
+		await lists.manage_list(event(data=f'list_manage_{key}'.encode()), self.bot)
+		self.assertIsNone(ui.get_state(2))
+
+	async def test_report_comment_is_removed_from_the_chat(self):
+		ui.set_state(2, flow.REPORT_COMMENT, dict(ids=[1]))
+		typed = event(text='private words')
+		with patch.object(flow, 'launch', AsyncMock()), self.assertRaises(events.StopPropagation):
+			await flow.comment(typed, self.bot)
+		typed.delete.assert_awaited_once_with()
+
+
 class Watching(ScreenCase):
 	async def test_monitoring_screens(self):
 		tail = [[b'monitor_add'], [b'user_settings']]
@@ -762,6 +844,15 @@ class Watching(ScreenCase):
 			await mute.group_confirm(event(2, b'mute_yes_abc'), self.bot, True)
 			confirm.assert_awaited_once_with(record)
 			self.assertFalse(mute_incoming.confirm)
+
+	async def test_stopped_account_cannot_confirm_an_old_question(self):
+		client = AsyncMock()
+		record = dict(user_id=2, client=client, chat_id=5, target_id=6, message_id=7, settings=None, command=None, expires=time.monotonic() + 50)
+		with patch.dict(mute_incoming.confirm, {'abc': record, 'other': dict(record, user_id=3)}, clear=True):
+			await mute_incoming.clear_queues(2)
+			await mute.group_confirm(event(2, b'mute_yes_abc'), self.bot, True)
+			client.delete_messages.assert_not_awaited()
+			self.assertEqual(set(mute_incoming.confirm), {'other'})
 
 	async def test_question_lifetime(self):
 		clock = Record(monotonic=lambda: 100.0)
@@ -837,6 +928,10 @@ class Sending(Case):
 		state.cancel()
 		self.assertIs(state.cancelled, True)
 		task.cancel.assert_called_once_with()
+
+	async def test_unknown_permission_answer_never_allows_a_kick(self):
+		for answer, expected in ((Record(is_creator=False), False), (Record(is_creator=False, ban_users=True), True), (Record(is_creator=True), True)):
+			self.assertIs(await kick_all.permitted(Record(get_permissions=AsyncMock(return_value=answer)), 'c', 'me'), expected)
 
 	async def test_kick_permission_answers(self):
 		with patch.object(kick_all, 'permitted', AsyncMock(side_effect=OSError)):

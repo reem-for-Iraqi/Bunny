@@ -301,9 +301,17 @@ class Policy(Case):
 	async def test_loading_refreshes_running_features(self):
 		await db.execute("INSERT INTO restricted_features(feature) VALUES ('monitor')")
 		self.addCleanup(client_events.refresh_hooks)
+		client_events.refresh_hooks()
+		self.assertIn('monitor', client_events.member_hooks)
 		await permissions.load()
 		self.assertEqual(permissions.restricted, {'monitor'})
 		self.assertNotIn('monitor', client_events.member_hooks)
+
+	async def test_unknown_individual_feature_is_refused(self):
+		with self.assertRaisesRegex(ValueError, 'Unknown feature'):
+			await permissions.set_member(2, 'other', True)
+		self.assertFalse(permissions.member_restricted)
+		self.assertFalse(permissions.store_read())
 
 	async def test_denial_message_and_answer(self):
 		permissions.member_restricted.add((2, 'send'))
@@ -658,6 +666,8 @@ class Upkeep(Case):
 	async def test_measurements(self):
 		with patch.object(health.psutil, 'Process', return_value=Record(memory_info=lambda: Record(rss=int(1048576 * 512.34)))):
 			self.assertEqual(health.memory_mb(), 512.3)
+		with patch.object(health.psutil, 'Process', return_value=Record(memory_info=lambda: Record(rss=786432))):
+			self.assertEqual(health.memory_mb(), .8)
 		clock = Record(monotonic=lambda: 100.0, process_time=lambda: 7.0001234)
 		with patch.object(health, 'time', clock), patch.multiple(health, previous=(100.0, 7.0), started=40.0):
 			self.assertEqual(health.measure()[:2], (60, 12.3))
@@ -718,6 +728,12 @@ class Upkeep(Case):
 			media_cache.remember(None, message)
 			media_cache.remember(('c', b'k'), Record(media='text'))
 			self.assertFalse(media_cache._entries)
+
+	async def test_oldest_complete_backup_goes_when_a_newer_complete_one_exists(self):
+		backups.directory().mkdir()
+		data = dict(entries=[dict(id=number, doc=number, partial=number > 2) for number in range(1, 6)], next=0)
+		await backups.rotate(AsyncMock(get_messages=AsyncMock(return_value=None)), 'c', data)
+		self.assertEqual([item['id'] for item in data['entries']], [2, 3, 4, 5])
 
 	async def test_backup_retention_and_schedule_details(self):
 		entries = [dict(id=number, doc=number, partial=number > 1) for number in range(1, 6)]

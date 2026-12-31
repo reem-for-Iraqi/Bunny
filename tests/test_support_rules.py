@@ -120,7 +120,8 @@ class Sessions(Case):
 			try:
 				await asyncio.Event().wait()
 			finally:
-				await asyncio.sleep(0)
+				for _ in range(20):
+					await asyncio.sleep(0)
 				finished.append(True)
 		sessions.workers[2] = asyncio.create_task(worker())
 		await asyncio.sleep(0)
