@@ -88,6 +88,34 @@ class Permissions(Case):
 			self.assertIn(b"member_perm_2_send", [item[0].type.data for item in rows])
 			self.assertEqual(buttons[-1][0].text, i18n.text(config.OWNER_ID, "settings.back"))
 
+	async def test_existing_store_upgrade_and_invalid_metadata(self):
+		import sqlite3
+		from contextlib import closing
+		await policy.set_member(2, 'monitor', True)
+		path = policy.store_path()
+		marker = path.with_name(path.name + '.initialized')
+		marker.unlink()
+		with patch.object(policy, 'loaded_store', None):
+			await policy.load()
+		self.assertTrue(marker.exists())
+		self.assertFalse(policy.allowed(2, 'monitor'))
+		with closing(sqlite3.connect(path)) as conn, conn:
+			conn.execute('DELETE FROM meta')
+		await policy.load()
+		self.assertFalse(policy.allowed(2, 'monitor'))
+		with self.assertRaises(sqlite3.Error):
+			await policy.clear_member(2)
+
+	async def test_individual_range_revoke_drops_only_own_timer(self):
+		commands.remember((2,17), 5)
+		commands.remember((3,17), 8)
+		self.addCleanup(commands.forget, (3,17))
+		timer = commands.range_starts[2,17][1]
+		await policy.set_member(2, 'delete_range', True)
+		self.assertTrue(timer.cancelled())
+		self.assertNotIn((2,17), commands.range_targets)
+		self.assertIn((3,17), commands.range_targets)
+
 	async def test_store_loss_does_not_lift_member_denial(self):
 		import sqlite3
 		await policy.set_member(2, 'mute', True)

@@ -130,6 +130,10 @@ def reconcile_record(value):
 	entries = value['files']
 	if not isinstance(entries, list) or not value.get('digest') or not value.get('after'):
 		raise ValueError('Missing evidence')
+	if value.get('mode') not in ('merge', 'recovery') or value.get('phase') not in ('files', 'committed'):
+		raise ValueError('Invalid restore phase')
+	if len(entries) != len({entry['name'] for entry in entries}):
+		raise ValueError('Duplicate restore entry')
 	current = None
 	if dest.is_file():
 		with closing(sqlite3.connect(dest)) as conn:
@@ -241,16 +245,12 @@ def apply(path, digest, recovery=False):
 				raise ValueError('Recovery needs a clean destination')
 			# R09: هوية بعد موثّقة قبل التغيير، وبلا هوية قبل لأن الوجهة نظيفة.
 			write_marker('files', digest, 'recovery', after=identity(source), files=file_kinds(stage, files))
+			install_files(stage, files, rollback)
 			try:
-				install_files(stage, files, rollback)
-				try:
-					snapshots.atomic(dest, data, exclusive=True)
-				finally:
-					if dest.exists():
-						rollback.pop_all()
-			except BaseException:
-				# R09: لا يُمحى الدليل عند الفشل؛ تُترك العلامة حتى تُسوّى الحالة عند الإقلاع.
-				raise
+				snapshots.atomic(dest, data, exclusive=True)
+			finally:
+				if dest.exists():
+					rollback.pop_all()
 			committed()
 			return
 		with closing(sqlite3.connect(dest)) as current:
@@ -264,12 +264,9 @@ def apply(path, digest, recovery=False):
 			before = identity(current)
 			manifest = file_kinds(stage, files)
 			write_marker('files', digest, 'merge', before=before, after=identity(source), files=manifest)
-			try:
-				install_files(stage, files, rollback)
-				source.backup(current)
-				rollback.pop_all()
-			except BaseException:
-				raise
+			install_files(stage, files, rollback)
+			source.backup(current)
+			rollback.pop_all()
 			committed()
 		try:
 			snapshots.prune()

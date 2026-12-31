@@ -53,7 +53,14 @@ class Helpers(Case):
 		with patch.object(members, 'member_permissions', AsyncMock()) as shown:
 			await members.perm_action(event, None, 5, ['monitor'])
 		shown.assert_awaited_once()
-		with patch.object(members, 'members_dashboard', AsyncMock()) as dash:
+		from utils import ui
+		from managers import permissions
+		with patch.object(members, 'members_dashboard', AsyncMock()) as dash, patch.dict(ui.last_messages, {1:23}):
+			ui.set_state(1, 'members_dashboard', dict(resettable={5}))
+			event.message_id = 21
+			await members.reset_action(event, None, 5)
+			self.assertFalse(permissions.allowed(5, 'monitor'))
+			event.message_id = 23
 			await members.reset_action(event, None, 5)
 		dash.assert_awaited_once()
 		self.assertFalse(members.manageable(None, 5))

@@ -2,6 +2,10 @@
 
 [العربية](operations-ar.md) · [Project](../README.md) · [User guide](guide/en/README.md)
 
+## Individual permissions
+
+Keep both files with the installation when moving servers. The member restrictions live in `data/member_permissions.db`. The empty file `data/member_permissions.db.initialized` records that the store has been initialized. Both stay outside portable restores. If only the marker remains, recover the original permissions database before starting. Deleting both files makes the installation indistinguishable from first use.
+
 ## Choose your starting point
 
 | Situation | First step |

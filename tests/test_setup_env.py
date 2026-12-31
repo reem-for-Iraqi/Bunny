@@ -148,6 +148,21 @@ class SetupTests(unittest.TestCase):
             value = conn.execute('SELECT session_string FROM sessions').fetchone()[0]
         self.assertTrue(value.startswith(vault.prefix))
 
+    def test_failed_copy_verification_removes_only_trial(self):
+        db = self.legacy()
+        with patch('database.migration.fingerprint', side_effect=['before','other']), self.assertRaises(SystemExit):
+            wizard.copy_legacy(db)
+        self.assertTrue(db.exists())
+        self.assertFalse(list(db.parent.glob('*pre-upgrade*')))
+        self.assertFalse(Path('test.key').exists())
+
+    def test_reject_unrecognized_legacy_column_or_missing_database(self):
+        db = self.legacy(['ALTER TABLE users ADD COLUMN unexpected TEXT'])
+        for path in (db, db.with_name('missing')):
+            with self.assertRaises(SystemExit):
+                wizard.verify_legacy(path)
+        self.assertFalse(Path('test.key').exists())
+
     def test_copy_includes_committed_wal(self):
         db = self.legacy()
         with closing(sqlite3.connect(db)) as conn:

@@ -100,6 +100,68 @@ class Recovery(Case):
 		self.assertEqual(restore.reconcile(), 'finished')
 		self.assertTrue(self.path.exists())
 
+	async def test_conflict_prevents_partial_rollback_and_preserves_evidence(self):
+		other = self.path.with_name('other')
+		other.write_bytes(b'present')
+		self.journal('files', [self.entry(self.path, 'new'), self.entry(other, 'placeholder')])
+		other.write_bytes(b'changed')
+		for _ in range(2):
+			self.assertEqual(restore.reconcile(), 'blocked')
+			self.assertTrue(self.path.exists())
+			self.assertTrue(restore.marker_path().exists())
+		other.write_bytes(b'')
+		self.assertEqual(restore.reconcile(), 'rolled_back')
+		self.assertFalse(self.path.exists())
+		self.assertEqual(other.read_bytes(), b'')
+
+	async def test_journal_rejects_inventory_drift_or_missing_proof(self):
+		self.journal('committed', [])
+		self.assertEqual(restore.reconcile(), 'blocked')
+		entry = self.entry(self.path, 'identical')
+		self.journal('committed', [dict(entry, sha256='invalid')])
+		self.assertEqual(restore.reconcile(), 'blocked')
+		restore.write_marker('committed', 'x', 'merge', after='a'*64, files=[entry])
+		self.assertEqual(restore.reconcile(), 'blocked')
+		restore.write_marker('files', files=[])
+		self.assertEqual(restore.reconcile(), 'blocked')
+		self.assertTrue(self.path.exists())
+
+	async def test_upgrade_report_retained_until_delivery(self):
+		from database import migration
+		from managers import startup
+		from utils import localization
+		with closing(sqlite3.connect(':memory:')) as conn:
+			empty = migration.counts(conn)
+			self.assertIsNone(empty['sessions'])
+			self.assertIsNone(empty['items'])
+			conn.execute('CREATE TABLE lists (content TEXT)')
+			conn.execute("INSERT INTO lists VALUES ('invalid')")
+			conn.execute('CREATE TABLE sessions (user_id INTEGER, session_string TEXT)')
+			conn.execute("INSERT INTO sessions VALUES (2,'damaged')")
+			with patch.object(migration.vault, 'decrypt', side_effect=ValueError):
+				counts = migration.counts(conn)
+			self.assertEqual((counts['missing'], counts['failed']), (1, 1))
+		migration.report(empty, counts)
+		report = self.root / '.upgrade-report.json'
+		with patch.object(startup, 'notify', AsyncMock(side_effect=[False, True])) as notify:
+			await startup.upgrade_report()
+			self.assertTrue(report.exists())
+			self.assertIn(localization.text(1, 'owner.upgrade_partial'), notify.await_args.args[0])
+			await startup.upgrade_report()
+			self.assertFalse(report.exists())
+			report.write_text('{')
+			await startup.upgrade_report()
+			self.assertEqual(notify.await_count, 2)
+
+	async def test_blocked_restore_never_resumes_sessions(self):
+		self.journal('committed', [])
+		with patch.object(recovery, 'load_state', AsyncMock()) as load, patch.object(recovery, 'resume', AsyncMock()) as resume:
+			with self.assertRaises(ValueError):
+				await recovery.reopen(False)
+			load.assert_not_awaited()
+			resume.assert_not_awaited()
+		self.assertTrue(restore.marker_path().exists())
+
 	async def test_reconcile_requires_media(self):
 		self.journal('committed', [self.entry(self.path, 'new')])
 		self.path.unlink()

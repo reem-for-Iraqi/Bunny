@@ -99,6 +99,8 @@ class RestartRequired(RuntimeError):
 
 async def reopen(committed):
 	try:
+		if not committed and await db.archive_job(restore.reconcile) == 'blocked':
+			raise ValueError('Restore state not verified')
 		await load_state()
 		await resume()
 	except Exception as exc:
