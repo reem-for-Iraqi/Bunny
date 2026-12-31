@@ -1,11 +1,10 @@
-import json
 import re
 from database import models
 from managers import permissions
 from managers import process_manager
 from managers import keywords
 from handlers.user import reply_target
-from handlers.user.sending_task import start_sending_task
+from handlers.user.sending_task import start_sending_task, stored_items
 
 async def process_start_command(event, db_user_id, clean_text, text, start_kw, prefix_sym, suffix_sym, settings):
 	lower = clean_text.lower()
@@ -25,7 +24,7 @@ async def process_start_command(event, db_user_id, clean_text, text, start_kw, p
 		if not await permissions.list_allowed(db_user_id, list_data):
 			return True
 			
-		items = json.loads(list_data['content'])
+		items = stored_items(list_data['content'])
 		if not items: return True
 
 		# R13: البحث على النص الأصلي نفسه بمطابقة حالة الأحرف، فلا يُقصّ بمؤشر من نص مُطبَّع مختلف الحجم.

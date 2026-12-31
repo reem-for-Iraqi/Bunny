@@ -427,6 +427,40 @@ class ListForms(ScreenCase):
 					with self.assertRaises(ValueError):
 						list_editor.check_size(actual, message)
 
+	async def test_text_files_sent_together_stay_separate_items(self):
+		# البند 168: النص يُحفظ وحده، والوسائط فقط تُجمع ألبومًا.
+		def text(value):
+			return dict(type='text', content=value)
+
+		def file(name):
+			return dict(type='media', file_path=f'data/media/2/{name}')
+		for parts, expected in (([[text('a'), text('b')], [text('c')]], [text('a'), text('b'), text('c')]),
+				([[text('a')], [file('1')], [text('b')]], [text('a'), file('1'), text('b')]),
+				([[text('a')], [file('1')], [text('b')], [file('2')]], [text('a'), dict(type='album', parts=[file('1'), file('2')]), text('b')])):
+			with patch.object(list_editor, 'download', AsyncMock(side_effect=parts)):
+				self.assertEqual(await list_editor.download_album(Record(parts=parts), {}), expected)
+			old = json.dumps(['plain', dict(type='album', parts=[part for group in parts for part in group])])
+			self.assertEqual(sending_task.stored_items(old), ['plain', *expected])
+		whole = [dict(type='album', parts=[file('1'), file('2')])]
+		self.assertEqual(sending_task.stored_items(json.dumps(whole)), whole)
+
+	async def test_failed_album_with_text_keeps_the_real_error(self):
+		with patch.object(list_editor, 'download', AsyncMock(side_effect=[[dict(type='text', content='a')], ValueError('incomplete')])), \
+				self.assertRaisesRegex(ValueError, 'incomplete'):
+			await list_editor.download_album(Record(parts=[1, 2]), {})
+
+	async def test_older_saved_text_group_is_sent_without_stopping_the_list(self):
+		await models.add_list(2, 'old', [dict(type='album', parts=[dict(type='text', content='a'), dict(type='text', content='b')]), 'c'])
+		row = (await models.get_lists(2))[0]
+		client = AsyncMock()
+		for item in sending_task.stored_items(row['content']):
+			self.assertTrue(await sending_task.try_item(client, 1, item))
+		self.assertEqual([call.args for call in client.send_message.await_args_list], [(1, 'a'), (1, 'b'), (1, 'c')])
+
+	async def test_formatting_position_after_windows_line_endings(self):
+		message = Record(message='one\r\n\r\ntwo', entities=[types.MessageEntityBold(7, 3)])
+		self.assertEqual(list_editor.lines_with_entities(message)[1], dict(type='text', content='two', entities=[dict(type='bold', offset=0, length=3)]))
+
 	async def test_finished_queue_leaves_no_working_fields(self):
 		release = asyncio.Event()
 

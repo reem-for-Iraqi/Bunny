@@ -7,7 +7,7 @@ from database import db, models
 import asyncio
 import unicodedata
 import config
-from handlers.user.sending_task import MAX_ITEM_CHARS, ENTITY_TYPES, count_chars, utf16_len
+from handlers.user.sending_task import MAX_ITEM_CHARS, ENTITY_TYPES, count_chars, regroup, utf16_len
 import uuid
 import re
 from handlers.user import draft_downloads
@@ -83,7 +83,8 @@ def lines_with_entities(message):
 			if kept:
 				item['entities'] = kept
 			result.append(item)
-		offset += width + 1
+		# البند 169: ما حُذف من نهاية السطر محسوب في مواضع تيليجرام.
+		offset += utf16_len(raw_line) + 1
 	return result
 
 
@@ -145,12 +146,14 @@ async def download_album(event, data: dict) -> list:
 			items.extend(await download(part, data))
 	except BaseException:
 		for item in items:
-			Path(item['file_path']).unlink(missing_ok=True)
-			data.setdefault('drafts', set()).discard(item['file_path'])
+			if item['type'] == 'text':
+				continue
+			path = Path(item['file_path'])
+			path.unlink(missing_ok=True)
+			# البند 171: المسودة تحفظ المسار بصيغة نظام التشغيل.
+			data.setdefault('drafts', set()).discard(str(path))
 		raise
-	if len(items) < 2:
-		return items
-	return [{"type": "album", "parts": items}]
+	return regroup(items)
 
 
 def list_back(data):

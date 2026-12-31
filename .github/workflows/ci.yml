@@ -153,9 +153,9 @@ jobs:
           sha256sum "$archive" | tee SHA256SUMS
           cat > notes.md <<'NOTES'
           ## Bunny @@TAG@@
-          يتضمن هذا الإصدار نسخًا احتياطيًا مشفّرًا ومراقبة النظام وإدارة عمليات الأعضاء. يتضمن كود المصدر وصورة Docker لنظام Linux amd64. احتفظ بمفتاح الجلسات وقاعدة البيانات قبل التحديث. راجع إعداد رفض نقل الملكية قبل التشغيل، فقد يحذف محادثة للجميع بعد التأكد من أن العدد لا يتجاوز خمسة.
+          يتضمن هذا الإصدار نسخًا احتياطيًا مشفّرًا ومراقبة النظام وإدارة عمليات الأعضاء. يتضمن كود المصدر وصورة Docker لنظام Linux amd64. احتفظ بمفتاح الجلسات وقاعدة البيانات قبل التحديث. راجع إعداد رفض نقل الملكية قبل التشغيل، فقد يحذف محادثة للجميع بعد التأكد من أن العدد لا يتجاوز ستة.
 
-          Includes encrypted backups, system health and member task controls. Back up the database and session key before upgrading. Review transfer protection before starting. It can permanently delete chats for everyone only after verifying a count of at most five.
+          Includes encrypted backups, system health and member task controls. Back up the database and session key before upgrading. Review transfer protection before starting. It can permanently delete chats for everyone only after verifying a count of at most six.
 
           [العربية](${{ github.server_url }}/${{ github.repository }}/blob/@@TAG@@/docs/operations-ar.md) · [English](${{ github.server_url }}/${{ github.repository }}/blob/@@TAG@@/docs/operations-en.md)
 

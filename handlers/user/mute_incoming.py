@@ -1,5 +1,4 @@
 import asyncio
-import json
 import secrets
 import time
 import logging
@@ -7,7 +6,7 @@ from types import SimpleNamespace
 from database import models
 from managers import client_events, process_manager, permissions
 import config
-from handlers.user.sending_task import ListCycle, send_from
+from handlers.user.sending_task import ListCycle, send_from, stored_items
 
 # البند 128: هذا الملف يملك كل حالة الكتم (الطوابير والمعلّق والفحص وبدايات النطاق والتأكيد)،
 # ويُنظّفها عند الإيقاف وسحب الصلاحية وإزالة العضو؛ ولا يمسّ مهام الحساب لأنها ملك process_manager.
@@ -177,7 +176,7 @@ async def load_queue(key, settings, valid):
 		return
 	if row['is_ready'] and not permissions.allowed(uid, 'ready'):
 		return
-	items = json.loads(row['content'])
+	items = stored_items(row['content'])
 	if not items or sum(bool(queue) or queue.waiting for queue in queues.values()) >= 256:
 		return
 	queue = ReplyQueue(items, row['is_ready'], list_id=list_id, shuffle=settings['random_send'])

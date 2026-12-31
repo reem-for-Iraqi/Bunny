@@ -110,7 +110,7 @@ class ListCycle(deque):
 			if not row:
 				return False
 			self.version = version
-			self.source = tuple(json.loads(row['content']))
+			self.source = tuple(stored_items(row['content']))
 			self.ready = row['is_ready']
 		return not self.ready or permissions.allowed(uid, 'ready')
 
@@ -180,6 +180,27 @@ def drop_unavailable(items, client=None):
 	# البند 126: تخطّي العناصر غير المتاحة من مقدمة الطابور منطق واحد يشاركه الإرسال والتفاعل ورد الكتم.
 	while items and not available(items[0], client):
 		items.popleft()
+
+
+def regroup(parts):
+	# البند 168: النص يُرسل وحده، والألبوم يجمع الوسائط فقط في موضع أول وسيط.
+	files = [part for part in parts if part.get('type') != 'text']
+	if len(files) < 2:
+		return parts
+	album = {'type': 'album', 'parts': files}
+	return [album if part is files[0] else part for part in parts if part is files[0] or part.get('type') == 'text']
+
+
+def stored_items(content):
+	# البند 168: القوائم المحفوظة قبل الإصلاح تُقرأ مفصولة دون تعديل القاعدة.
+	result = []
+	for item in json.loads(content):
+		parts = album_parts(item) if isinstance(item, dict) and item.get('type') == 'album' else ()
+		if any(part.get('type') == 'text' for part in parts):
+			result.extend(regroup(parts))
+		else:
+			result.append(item)
+	return result
 
 
 def album_parts(item):

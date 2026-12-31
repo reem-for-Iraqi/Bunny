@@ -5,9 +5,9 @@ import json
 from pathlib import Path
 import subprocess
 
-# Aggregate coverage locked at the value measured on 31 December 2026 (item 94).
+# Aggregate coverage locked at the value measured on 1 January 2027 (item 94).
 # The scope is fixed in .github/workflows/ci.yml; the lock is exact counts, never rounded.
-COVERAGE = {'lines': 8231, 'statements': 8257, 'branches': 2797, 'branch_total': 2864}
+COVERAGE = {'lines': 8251, 'statements': 8277, 'branches': 2803, 'branch_total': 2870}
 
 # Existing functions outside the approved refactor. Do not increase their scores.
 LEGACY = {

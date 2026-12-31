@@ -466,9 +466,11 @@ class Notices(Case):
 	async def test_failed_notice_can_be_repeated_at_once(self):
 		bot = AsyncMock()
 		with patch.object(sessions, 'bot_client', bot), patch.object(ui, 'recent', ui.OrderedDict()), patch.object(ui, 'time', Clock(0.0)):
-			bot.send_message.side_effect = [OSError, 'sent', 'sent', 'sent']
-			with self.assertLogs(level='ERROR'):
+			bot.send_message.side_effect = [OSError('private words'), 'sent', 'sent', 'sent']
+			with self.assertLogs(level='ERROR') as log:
 				self.assertIsNone(await ui.send_notification(2, 'x', topic='t'))
+			self.assertIn('OSError', log.output[0])
+			self.assertNotIn('private words', log.output[0])
 			self.assertEqual(await ui.send_notification(2, 'x', topic='t'), 'sent')
 			self.assertIsNone(await ui.send_notification(2, 'x', topic='t'))
 			await ui.send_notification(3, 'x', topic='t')

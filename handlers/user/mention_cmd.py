@@ -1,8 +1,7 @@
 from utils.setup_env import numeric_id
-import json
 from database import models
 from managers import permissions
-from handlers.user.sending_task import start_sending_task
+from handlers.user.sending_task import start_sending_task, stored_items
 
 async def process_mention_command(event, db_user_id, clean_text, text, mention_kw, settings):
 	if clean_text == mention_kw or clean_text.startswith(f"{mention_kw} "):
@@ -16,7 +15,7 @@ async def process_mention_command(event, db_user_id, clean_text, text, mention_k
 		if not await permissions.list_allowed(db_user_id, list_data):
 			return True
 			
-		items = json.loads(list_data['content'])
+		items = stored_items(list_data['content'])
 		if not items: return True
 
 		parts = text.lstrip()[len(mention_kw):].split()

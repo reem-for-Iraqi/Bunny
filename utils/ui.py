@@ -129,6 +129,6 @@ async def send_notification(user_id: int, text: str, *, urgent=False, topic=None
 					recent.pop(key, None)
 				raise
 	except Exception as e:
-		logging.error(f"Notification error for user {user_id}: {e}")
+		logging.error('Notification error for user %s: %s', user_id, type(e).__name__)
 	return None
 

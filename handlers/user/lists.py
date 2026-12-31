@@ -3,13 +3,13 @@ from utils import localization as i18n
 from utils.ui import send_or_edit, set_state, get_state, get_back_button
 from database import models
 import config
-import json
 import logging
 from collections import Counter
 
 from managers import process_manager, permissions
 from managers import list_notices
 from handlers.user.mute_incoming import clear_queues
+from handlers.user.sending_task import stored_items
 from handlers.user.list_editor import create_list_start, create_list_process, save_list, list_back
 
 def can_edit(row, user_id):
@@ -52,7 +52,7 @@ def list_buttons(user_id, rows, action):
 		name = row['name']
 		if names[name] > 1:
 			try:
-				count = len(json.loads(row['content']))
+				count = len(stored_items(row['content']))
 			except (ValueError, TypeError):
 				count = '?'
 			total = i18n.text(user_id, 'lists.count', count=count)
@@ -111,7 +111,7 @@ async def append_to_list_start(event, client):
 	if not list_data: return
 	
 	try:
-		items = json.loads(list_data['content']) if list_data['content'] else []
+		items = stored_items(list_data['content']) if list_data['content'] else []
 	except ValueError:
 		return
 		
