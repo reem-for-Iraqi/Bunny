@@ -132,9 +132,9 @@ class Reliability(Case):
 
 	async def test_complexity_limits(self):
 		key = ('handlers/user/kick_all.py','handle_kickall')
-		# البند 132: الحد المقفول صار القيمة المقاسة فعلاً (23) بدل الاستثناء القديم (19).
-		for n in (10, 22, 23, 24, 100):
-			self.assertEqual(check_quality.within_limit(key, f'({n} > 10)'), n <= 23)
+		# R17: السقف صار القيمة المقاسة بعد تخفيض التعقيد (13)، وهي أدنى من التاريخي (19) ومن 23.
+		for n in (10, 12, 13, 14, 100):
+			self.assertEqual(check_quality.within_limit(key, f'({n} > 10)'), n <= 13)
 
 	async def test_logs(self):
 		f = logger.Filter()

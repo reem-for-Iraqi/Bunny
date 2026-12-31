@@ -15,7 +15,7 @@ LEGACY = {
     ('handlers/owner/members.py', 'member_manage'): 12,
     ('handlers/user/block_transfer.py', 'check_block_transfer'): 11,
     ('handlers/user/delete/tasks.py', 'run_delete'): 16,
-    ('handlers/user/kick_all.py', 'handle_kickall'): 23,
+    ('handlers/user/kick_all.py', 'handle_kickall'): 13,
     ('handlers/user/mute_incoming.py', 'deliver'): 11,
     ('handlers/user/mute_incoming.py', 'handle_muted'): 11,
     ('handlers/user/sending_task.py', 'start_sending_task'): 15,
