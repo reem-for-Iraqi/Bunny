@@ -172,7 +172,7 @@ async def original_exists(event):
 
 async def deliver_notification(db_user_id, event):
 	# البند 88: الإشعار في مهمة مستقلة قابلة للإلغاء، فلا يُلغي سحبُ صلاحية المراقبة حذفَ الرسالة المكتومة.
-	from managers import process_manager, session_manager
+	from managers import session_manager
 	try:
 		try:
 			sender = await event.get_sender()

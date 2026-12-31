@@ -98,7 +98,6 @@ class AlbumCreate(Case):
 
 	async def test_logout_drops_buffered_parts(self):
 		# R11: خروج الحساب يُسقط أجزاءه المجمّعة ويلغي مهمة التفريغ.
-		from managers import session_manager
 		data = {'items': []}
 		client = AsyncMock()
 		event = Record(sender_id=2, chat_id=5, message=Record(media='m1', grouped_id=88, id=1), delete=AsyncMock())

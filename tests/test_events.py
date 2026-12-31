@@ -69,6 +69,7 @@ class Events(Case):
 	async def test_rejection(self):
 		await models.update_settings(2, block_transfer=1)
 		client = AsyncMock()
+		client.iter_dialogs = lambda: AsyncMock()
 		msg = notice()
 		after = notice()
 		after.date = msg.date

@@ -5,7 +5,6 @@ from unittest.mock import AsyncMock, patch
 
 from database import models
 from handlers.user import interaction_reply, sending_task
-from handlers.user import mute_incoming
 from managers import client_events, process_manager
 from tests.support import Case
 

@@ -69,12 +69,14 @@ class Reliability(Case):
 					await asyncio.shield(release.wait())
 				except asyncio.CancelledError:
 					continue
+		async def consume_phase(name, work, deadline):
+			await work
 		job = asyncio.create_task(stubborn())
 		job.set_name("stubborn-job")
 		try:
 			with patch.object(main, "drain", AsyncMock(return_value={job})), \
 					patch.object(main, "cleanup_sessions", AsyncMock()), \
-					patch.object(main, "phase", AsyncMock()):
+					patch.object(main, "phase", side_effect=consume_phase):
 				with self.assertLogs(level="ERROR") as logs:
 					await asyncio.wait_for(main.shutdown(bot, [], budget=1, grace=.01), 8)
 			self.assertIn("stubborn-job", "\n".join(logs.output))

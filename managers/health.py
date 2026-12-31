@@ -51,7 +51,18 @@ def last_fault(uid):
 	return f"{kind} · {int((time.time() - stamp) / 60)}m"
 
 
+def session_status(uid):
+	from managers import session_manager
+	if uid != config.OWNER_ID:
+		return last_fault(uid), stopped_reason(uid)
+	latest = max(faults, key=lambda account: faults[account][0], default=None)
+	disconnected = f'{latest} · {last_fault(latest)}' if latest is not None else '-'
+	stopped = list(session_manager.stopped)[-5:]
+	return disconnected, ', '.join(f'{account} · {stopped_reason(account)}' for account in stopped) or '-'
+
+
 def report(uid):
+	disconnect, stopped = session_status(uid)
 	sample = measure()
 	samples.append(sample)
 	elapsed, cpu, memory, users, tasks, total = sample
@@ -69,7 +80,7 @@ def report(uid):
 		age = '?'
 	return i18n.text(uid, 'advanced.report', uptime=uptime, cpu=cpu,
 		memory=missing if memory is None else memory, peak=peak, users=len(sessions.clients),
-		tasks=len(process_manager.kinds), total=total, disk=disk, age=age, disconnect=last_fault(uid), peak_age=peak_age,
+		tasks=len(process_manager.kinds), total=total, disk=disk, age=age, disconnect=disconnect, stopped=stopped, peak_age=peak_age,
 		status={None:'-',True:'OK',False:'ERROR'}[integrity])
 
 def sizes():

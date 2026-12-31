@@ -172,7 +172,6 @@ async def flush_album(key: tuple):
 
 
 async def _handle_message(event, db_user_id: int):
-	chat_id = event.chat_id
 	if bot_message(event):
 		return
 	if not owner_hooks:

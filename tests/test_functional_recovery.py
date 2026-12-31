@@ -146,8 +146,8 @@ class BackupSchedule(Case):
 class Diagnostics(Case):
 	async def test_f89_health_in_both_languages(self):
 		self.enterContext(patch.object(i18n, 'english_users', {2}))
-		self.enterContext(patch.object(sessions, 'clients', {}))
-		self.enterContext(patch.multiple(health, started=0, samples=[], previous=health.previous, disk=0.5,
+		self.enterContext(patch.multiple(sessions, clients={}, stopped={}))
+		self.enterContext(patch.multiple(health, faults={}, started=0, samples=[], previous=health.previous, disk=0.5,
 			integrity=True, measure=lambda: (120, 0.3, 64.5, 0, 0, 13)))
 		with patch.object(backups, 'state', return_value={'entries': [{'stamp': 100}]}), \
 				patch.object(health, 'time', Record(time=lambda: 700, monotonic=lambda: 120)):
@@ -161,19 +161,25 @@ class Diagnostics(Case):
 					event.data = button.type.data
 					await advanced.handle(event, None)
 					self.assertEqual(screen.await_args.args[2], i18n.text(1, 'advanced.report', uptime=2, cpu=0.3,
-						memory=64.5, peak=64.5, users=0, tasks=0, total=13, disk=0.5, age=10, status='OK', disconnect='-', peak_age='0'))
+						memory=64.5, peak=64.5, users=0, tasks=0, total=13, disk=0.5, age=10, status='OK', disconnect='-', stopped='-', peak_age='0'))
+
+	async def test_health_reports_member_disconnect_only_to_owner(self):
+		with patch.object(sessions, 'stopped', {5:'expired'}), patch.object(health, 'faults', {}):
+			health.note_disconnect(5, 'TimeoutError')
+			self.assertEqual(health.session_status(1), ('5 · TimeoutError · 0m', '5 · expired'))
+			self.assertEqual(health.session_status(2), ('-', '-'))
 
 	async def test_peak_age_is_a_minute_difference(self):
 		# R14: قياس في الثانية 120 يُعرض عند الثانية 720 بعمر عشر دقائق.
-		self.enterContext(patch.object(sessions, 'clients', {}))
-		self.enterContext(patch.multiple(health, started=0, samples=[], previous=health.previous, disk=0.5,
+		self.enterContext(patch.multiple(sessions, clients={}, stopped={}))
+		self.enterContext(patch.multiple(health, faults={}, started=0, samples=[], previous=health.previous, disk=0.5,
 			integrity=True, measure=lambda: (720, 0.3, 64.5, 0, 0, 13)))
 		health.samples.append((120, 0.1, 70.0, 0, 0, 10))
 		with patch.object(backups, 'state', return_value={'entries': [{'stamp': 700}]}), \
 				patch.object(health, 'time', Record(time=lambda: 700, monotonic=lambda: 720)):
 			text = health.report(1)
 		self.assertEqual(text, i18n.text(1, 'advanced.report', uptime=12, cpu=0.3, memory=64.5, peak=70.0,
-			users=0, tasks=0, total=13, disk=0.5, age=0, status='OK', disconnect='-', peak_age='10'))
+			users=0, tasks=0, total=13, disk=0.5, age=0, status='OK', disconnect='-', stopped='-', peak_age='10'))
 
 	async def test_f154_alerts_count_affected(self):
 		from managers import alerts
