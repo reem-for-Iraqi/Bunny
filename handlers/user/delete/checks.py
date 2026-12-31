@@ -1,14 +1,9 @@
-import asyncio
-from telethon import errors, types
+from telethon import types
 
 async def read(func, *args, **kwargs):
-	for delay in (0.2, 0.5, 1, None):
-		try:
-			return await func(*args, **kwargs)
-		except (OSError, errors.TimedOutError, errors.ServerError, errors.FloodWaitError, errors.FloodPremiumWaitError) as exc:
-			if delay is None:
-				raise
-			await asyncio.sleep(max(delay, getattr(exc, 'seconds', 0)))
+	# R16: قراءات الحذف تمرّ بالسياسة المشتركة نفسها، بميزانيتها أربع محاولات واحترام FloodWait.
+	from managers import retry
+	return await retry.read(lambda: func(*args, **kwargs), delays=retry.WAITS, transient=retry.WAIT_ERRORS, wait=retry.pause)
 
 async def get_chat_info(client, chat_id):
 	chat = await read(client.get_entity, chat_id)

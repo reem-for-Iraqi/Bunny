@@ -36,6 +36,13 @@ def forget(account, chat, message_ids):
 fresh = {}
 
 
+def drop_account(account):
+	# R16: إيقاف الحساب أو إزالته يُفرغ حالته المرجعية، فلا يبقى مرجع قديم بعد إعادة التشغيل.
+	for store in (known, fresh, restored):
+		for key in [k for k in store if k[0] == account]:
+			store.pop(key, None)
+
+
 def arrived(account, chat, uid, message_id=None):
 	# البند 99 مع R12: وصول رسالة موثّقة من الهدف يحدّث المرجع ويسمح بمحاولة رد واحدة تالية.
 	if uid:

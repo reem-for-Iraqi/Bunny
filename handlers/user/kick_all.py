@@ -112,7 +112,8 @@ async def handle_kickall(event, db_user_id):
 			except Exception:
 				skipped += 1
 
-		after = await member_count(client, chat, total)
+		# R16: تعذّر القياس بعد التنفيذ يُعرض كقيمة غير متاحة، لا كتكرار للعدد الأول.
+		after = await member_count(client, chat, "?")
 		done_text = i18n.text(db_user_id, 'kickall.done', chat=chat_name, kicked=kicked, skipped=skipped, before=total, after=after)
 		await finish(db_user_id, status_msg, done_text)
 	except asyncio.CancelledError:

@@ -78,6 +78,14 @@ class GroupActions(Case):
 			lang.text(2, 'kickall.done', chat='Team', kicked=1, skipped=3, before='?', after='?'),
 		)
 
+	async def test_failed_final_count_is_not_reported_as_measured(self):
+		# R16: تعذّر القياس بعد التنفيذ لا يُعرض كأنه قياس جديد بالعدد الأول.
+		self.client.get_entity.side_effect = [Row(participants_count=12), OSError()]
+		await kick_all.handle_kickall(self.event, 2)
+		self.assertEqual(
+			self.status.edit.await_args.args[0],
+			lang.text(2, "kickall.done", chat="Team", kicked=2, skipped=2, before=12, after="?"),
+		)
 	async def test_lost_permission_and_uneditable_panel(self):
 		self.status.edit.side_effect = OSError
 		self.client.kick_participant.side_effect = errors.ChatAdminRequiredError(None)

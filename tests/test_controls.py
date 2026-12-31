@@ -87,6 +87,37 @@ class Controls(Case):
 		with self.assertRaises(OSError):
 			await retry.read(broken, delays=(0, 0))
 
+	async def test_delete_reads_use_the_shared_policy(self):
+		# R16: قراءات الحذف تمرّ بالسياسة المشتركة نفسها، فلا تتفرّع نسختان.
+		from managers import retry
+		from handlers.user.delete import checks
+		sentinel = object()
+		with patch.object(retry, "read", AsyncMock(return_value=sentinel)) as shared:
+			self.assertIs(await checks.read(lambda: None), sentinel)
+		shared.assert_awaited_once()
+		self.assertEqual(shared.await_args.kwargs["delays"], retry.WAITS)
+
+	async def test_shared_read_preserves_each_operation_budget(self):
+		# R16: الميزانيات القديمة باقية: ثلاث محاولات للمرجع، وأربع للحذف مع احترام FloodWait.
+		from telethon import errors as telegram_errors
+		from managers import retry
+		from handlers.user.delete import checks
+		calls = []
+		async def broken():
+			calls.append(1)
+			raise OSError("dropped")
+		with self.assertRaises(OSError):
+			await retry.read(broken)
+		self.assertEqual(len(calls), 3)
+		calls.clear()
+		waits = []
+		async def flood():
+			calls.append(1)
+			raise telegram_errors.FloodWaitError(None, capture=7)
+		with patch.object(asyncio, "sleep", AsyncMock(side_effect=lambda s: waits.append(s))), self.assertRaises(telegram_errors.FloodWaitError):
+			await checks.read(flood)
+		self.assertEqual(len(calls), 4)
+		self.assertEqual(waits, [7, 7, 7])
 	async def test_stopped_worker_keeps_its_reason(self):
 		# البند 135: العامل الذي لا يُعاد تشغيله يبقى مسجّلاً بسببه وتراه الصحة.
 		from managers import health, session_manager
@@ -115,6 +146,21 @@ class Controls(Case):
 		self.assertEqual(await reply_target.resolve(client, 2, 7, 11, 5), (None, 5))
 		self.assertTrue(client.get_messages.await_count >= 1)
 
+	async def test_stop_releases_reply_state_of_that_account(self):
+		# R16: إيقاف حساب يُفرغ حالته المرجعية، فلا يبقى مرجع قديم بعد إعادة التشغيل.
+		from handlers.user import reply_target
+		reply_target.known.clear()
+		reply_target.fresh.clear()
+		reply_target.restored.clear()
+		reply_target.remember(2, 7, 11, 5)
+		reply_target.arrived(2, 7, 5, 12)
+		reply_target.restored[(2, 7, 5)] = True
+		reply_target.remember(3, 7, 11, 5)
+		await session_manager.clear_tasks(2)
+		self.assertEqual([key[0] for key in reply_target.known], [3])
+		self.assertEqual(reply_target.fresh, {})
+		self.assertEqual(reply_target.restored, {})
+		self.assertFalse(reply_target.retry(2, 7, 5))
 	async def test_upgrade_moves_mute_records_once(self):
 		# البند 87: الترقية تنقل سجلات الكتم إلى المعرّف الجديد، وإعادة وصول الحدث لا تكرّر النقل.
 		from handlers.user import mute
