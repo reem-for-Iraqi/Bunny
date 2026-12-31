@@ -141,8 +141,9 @@ async def initialize(setup):
 	while True:
 		try:
 			setup()
-			await db.init_db()
+			# R09/4: فحص الاستعادة المعلّقة قبل أي إنشاء أو ترقية للقاعدة أو بدء جلسات.
 			await restore_report()
+			await db.init_db()
 			await upgrade_report()
 			return incident
 		except Exception as exc:

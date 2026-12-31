@@ -67,10 +67,63 @@ class Recovery(Case):
 				await db.complete(restore.apply, self.file, digest)
 		self.assertTrue(restore.marker_path().is_file())
 		self.assertEqual(restore.read_marker()['mode'], 'merge')
-		# الحالة بعد التراجع سليمة، فتغلق التسوية العلامة عند الإقلاع.
-		self.assertEqual(restore.reconcile(), 'finished')
+		# R09/4: الهوية قبل العملية مطابقة بعد التراجع، فتُسوّى كرجوع مُثبت لا كنجاح.
+		self.assertEqual(restore.reconcile(), 'rolled_back')
+		self.assertEqual(restore.read_marker(), None)
 		self.assertFalse(restore.marker_path().is_file())
 
+	async def test_pending_record_carries_identity_without_content(self):
+		# R09/2: السجل الدائم يحمل هوية العملية والهوية قبل/بعد وبيان الملفات، بلا أسرار ولا محتوى قاعدة.
+		before = archive.digest(Path(config.DB_PATH).resolve())
+		restore.write_marker("files", "a" * 64, "merge", before=before, after="b" * 64,
+			files=[{"name": "media/2/demo", "kind": "new"}])
+		record = restore.read_marker()
+		self.assertEqual(len(record["id"]), 32)
+		self.assertEqual((record["phase"], record["mode"], record["digest"]), ("files", "merge", "a" * 64))
+		self.assertEqual((record["before"], record["after"]), (before, "b" * 64))
+		self.assertEqual(record["files"], [{"name": "media/2/demo", "kind": "new"}])
+		text = restore.marker_path().read_text()
+		self.assertNotIn("session_string", text)
+		restore.clear_marker()
+
+	async def test_reconcile_matches_committed_identity(self):
+		# R09/4: مطابقة هوية ما بعد تعني نجاحاً، فتُغلق العلامة بلا حذف ملفات.
+		current = archive.digest(Path(config.DB_PATH).resolve())
+		restore.write_marker("committed", "a" * 64, "merge", after=current,
+			files=[{"name": "media/2/demo", "kind": "new"}])
+		self.assertEqual(restore.reconcile(), "finished")
+		self.assertTrue(self.path.exists())
+
+	async def test_reconcile_rolls_back_only_files_the_operation_created(self):
+		# R09/4: هوية قبل مطابقة + ملفات جديدة مسجّلة = رجوع مُثبت يزيل ما أنشأته العملية وحدها.
+		before = archive.digest(Path(config.DB_PATH).resolve())
+		fresh = Path("data/media/2/fresh")
+		fresh.write_bytes(b"x")
+		restore.write_marker("files", "a" * 64, "merge", before=before, files=[
+			{"name": "media/2/fresh", "kind": "new"},
+			{"name": "media/2/demo", "kind": "identical"},
+		])
+		self.assertEqual(restore.reconcile(), "rolled_back")
+		self.assertFalse(fresh.exists())
+		self.assertTrue(self.path.exists())
+		self.assertIsNone(restore.read_marker())
+
+	async def test_reconcile_ignores_untrusted_paths_in_the_record(self):
+		# R09/2: السجل لا يُصدَّق كمسارات حرة؛ الاسم المخالف لا يُحذف.
+		before = archive.digest(Path(config.DB_PATH).resolve())
+		outside = self.root / "outside.txt"
+		outside.write_text("keep")
+		restore.write_marker("files", "a" * 64, "merge", before=before,
+			files=[{"name": "media/../outside.txt", "kind": "new"}])
+		self.assertEqual(restore.reconcile(), "rolled_back")
+		self.assertTrue(outside.exists())
+
+	async def test_corrupted_record_blocks_and_is_preserved(self):
+		# R09/4: سجل تالف أو بلا هوية لا يُحكم بالمرحلة، ويبقى دليلاً.
+		restore.marker_path().write_text("{not json")
+		self.assertEqual(restore.reconcile(), "blocked")
+		self.assertTrue(restore.marker_path().is_file())
+		restore.clear_marker()
 	async def test_snapshot(self):
 		digest = await self.create()
 		content = self.path.read_bytes()

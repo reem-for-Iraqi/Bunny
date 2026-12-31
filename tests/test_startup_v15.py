@@ -4,6 +4,23 @@ from unittest.mock import AsyncMock, Mock, patch, call
 from cryptography.exceptions import InvalidTag
 from managers import startup
 from tests.support import Case
+
+class Ordering(Case):
+	async def test_pending_restore_is_reconciled_before_database_init(self):
+		# R09/4: فحص الاستعادة المسبق يسبق إنشاء القاعدة أو ترقيتها في كل مسار إقلاع.
+		from managers import startup
+		from database import db as database, restore
+		order = []
+		def reconcile():
+			order.append("reconcile")
+			return "none"
+		async def init():
+			order.append("init")
+			raise RuntimeError("stop")
+		restore.write_marker("files", "a" * 64, "merge")
+		with patch.object(restore, "reconcile", reconcile), patch.object(database, "init_db", init):
+			await startup.initialize(lambda: None)
+		self.assertEqual(order, ["reconcile", "init"])
 
 class Startup(Case):
 	async def asyncSetUp(self):

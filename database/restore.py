@@ -1,64 +1,126 @@
 import json
 import logging
 import os
+import re
 import shutil
 import sqlite3
 import tempfile
 import time
+import uuid
 from contextlib import closing, ExitStack
 from pathlib import Path
 from database import archive, media, migration, snapshots
 import config
 
+SAFE = re.compile(r"^media/[0-9]+/[A-Za-z0-9._-]+$")
+
+
 def marker_path():
-	# البند 141: علامة نية قبل تثبيت الملفات، تُفحص عند الإقلاع.
-	return Path(config.DB_PATH).resolve().parent / 'restore.intent'
+	# R09: السجل الدائم لعملية الاستعادة، لا المرحلة وحدها.
+	return Path(config.DB_PATH).resolve().parent / "restore.pending"
 
 
-def write_marker(phase, digest=None, mode=None):
-	# R09: العلامة تحمل هوية العملية (بصمة الأرشيف والوضع) لا المرحلة وحدها.
+def legacy_path():
+	# R09: علامة النسخة القديمة تُقرأ بتحفّظ ولا تُمحى كدليل نجاح.
+	return Path(config.DB_PATH).resolve().parent / "restore.intent"
+
+
+def file_kinds(stage, files):
+	# R09: تمييز الملف القائم المطابق والبديل الفارغ والملف الجديد قبل أي تغيير.
+	manifest = []
+	for name, target in files.items():
+		if not target.exists():
+			manifest.append({"name": name, "kind": "new"})
+		elif target.is_file() and target.stat().st_size == 0:
+			manifest.append({"name": name, "kind": "placeholder"})
+		elif archive.digest(target) == archive.digest(stage / name):
+			manifest.append({"name": name, "kind": "identical"})
+		else:
+			raise ValueError("Media conflict")
+	return manifest
+
+
+def write_marker(phase, digest=None, mode=None, *, before=None, after=None, files=None):
+	# R09: هوية العملية وبصمة الأرشيف والوضع والهوية قبل/بعد وبيان محدود للملفات المتأثرة، بلا أسرار ولا محتوى قاعدة.
 	path = marker_path()
 	path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
-	payload = {'phase': phase, 'stamp': time.time()}
+	payload = {"id": uuid.uuid4().hex, "phase": phase, "stamp": time.time()}
 	if digest is not None:
-		payload['digest'] = digest
+		payload["digest"] = digest
 	if mode is not None:
-		payload['mode'] = mode
+		payload["mode"] = mode
+	if before is not None:
+		payload["before"] = before
+	if after is not None:
+		payload["after"] = after
+	if files is not None:
+		payload["files"] = list(files)
 	snapshots.atomic(path, json.dumps(payload).encode())
 
 
 def clear_marker():
-	try:
-		marker_path().unlink(missing_ok=True)
-	except OSError:
-		pass
+	for path in (marker_path(), legacy_path()):
+		try:
+			path.unlink(missing_ok=True)
+		except OSError:
+			pass
+
+
+def rollback_files(manifest):
+	# R09: تُزال الملفات التي ثبت أن العملية أنشأتها وحدها، وبأسماء مُتحقَّقة من السجل.
+	root = Path("data/media").resolve()
+	for entry in manifest or ():
+		name = entry.get("name") if isinstance(entry, dict) else None
+		if entry.get("kind") != "new" or not isinstance(name, str) or not SAFE.match(name):
+			continue
+		target = root / name.split("media/", 1)[1]
+		try:
+			target.unlink(missing_ok=True)
+		except OSError as exc:
+			logging.warning("Rollback cleanup failed: %s", type(exc).__name__)
 
 
 def reconcile():
-	"""R09: تُسوّى العلامة بالحالة الفعلية لا بالمرحلة: تكتمل إذا كانت القاعدة سليمة، وإلا تُحفظ وتُمنع الإقلاعة."""
+	"""R09: تُسوّى الحالة الفعلية بالهوية المسجّلة لا بالمرحلة؛ وإن غابت الهوية تُحفظ الأدلة وتُمنع الإقلاعة."""
 	value = read_marker()
 	if value is None:
-		return 'none'
+		return "none"
+	if not isinstance(value, dict) or not value.get("id"):
+		# R09: سجل تالف أو علامة قديمة بلا هوية لا تُحكم بالمرحلة، وتبقى دليلاً.
+		return "blocked"
 	dest = Path(config.DB_PATH).resolve()
-	if not dest.is_file():
-		return 'blocked'
+	current = archive.digest(dest) if dest.is_file() else None
+	if value.get("after") and current == value["after"]:
+		clear_marker()
+		return "finished"
+	if value.get("before") and current == value["before"]:
+		rollback_files(value.get("files"))
+		clear_marker()
+		return "rolled_back"
+	if current is None:
+		return "blocked"
 	try:
 		with closing(sqlite3.connect(dest)) as conn:
 			migration.check(conn)
 	except Exception as exc:
-		logging.error('Restore reconciliation blocked: %s', type(exc).__name__)
-		return 'blocked'
+		logging.error("Restore reconciliation blocked: %s", type(exc).__name__)
+		return "blocked"
+	if value.get("before") or value.get("after"):
+		# هوية مسجّلة ولا تطابق الحالة: لا يُحكم بالمرحلة، ويبقى الدليل.
+		return "blocked"
 	clear_marker()
-	return 'finished'
+	return "finished"
 
 
 def read_marker():
-	try:
-		return json.loads(marker_path().read_text())
-	except FileNotFoundError:
-		return None
-	except (OSError, ValueError):
-		return {}
+	for path in (marker_path(), legacy_path()):
+		try:
+			return json.loads(path.read_text())
+		except FileNotFoundError:
+			continue
+		except (OSError, ValueError):
+			return {}
+	return None
 
 
 def prepare_target(target, staged, rollback):
@@ -129,7 +191,9 @@ def apply(path, digest, recovery=False):
 		if recovery:
 			if any(os.path.lexists(str(dest)+suffix) for suffix in ('','-wal','-shm','-journal')):
 				raise ValueError('Recovery needs a clean destination')
-			write_marker('files', digest, 'recovery')
+			# R09: هوية بعد موثّقة قبل التغيير، وبلا هوية قبل لأن الوجهة نظيفة.
+			import hashlib
+			write_marker('files', digest, 'recovery', after=hashlib.sha256(data).hexdigest(), files=file_kinds(stage, files))
 			try:
 				install_files(stage, files, rollback)
 				try:
@@ -150,11 +214,15 @@ def apply(path, digest, recovery=False):
 			source.commit()
 			current_files = archive.validate(source)
 			files = {n:p for n,p in files.items() if n in current_files}
-			write_marker('files', digest, 'merge')
+			before = archive.digest(dest)
+			manifest = file_kinds(stage, files)
+			write_marker('files', digest, 'merge', before=before, files=manifest)
 			try:
 				install_files(stage, files, rollback)
 				source.backup(current)
 				rollback.pop_all()
+				# R09: تُسجَّل هوية ما بعد الدمج قبل محو السجل، فتُطابق عند الإقلاع التالي.
+				write_marker('committed', digest, 'merge', before=before, after=archive.digest(dest), files=manifest)
 			except BaseException:
 				# R09: التراجع يجري عند الخروج؛ العلامة تبقى دليلاً حتى التحقق من الحالة.
 				raise

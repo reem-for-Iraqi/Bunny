@@ -24,9 +24,13 @@ class Album(Case):
 		self.send = self.enterContext(patch.object(sending_task, 'send_item'))
 
 	async def deliver(self, events):
+		# R11: انتظار حتمي حتى ينتهي تجميع الألبوم ومعالجته بدل مهلة ثابتة قد تقصر تحت البطء.
 		for event in events:
 			await client_events._handle_message(event, 2)
-		await asyncio.sleep(0.05)
+		for _ in range(200):
+			await asyncio.sleep(0.01)
+			if not client_events.albums and not process_manager.handlers.get(2):
+				return
 
 	def interaction(self, items):
 		state = interaction_reply.InteractionState(items, '', '', None, 1)
