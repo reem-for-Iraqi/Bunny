@@ -336,8 +336,8 @@ class Permissions(Case):
 			await advanced.handle(e, self.bot)
 			rows = show.await_args.args[3]
 			styles = {row[0].text.split(' · ')[0]: row[0].style.to_dict() for row in rows}
-			self.assertIn('bg_danger', str(styles[i18n.text(config.OWNER_ID, 'permissions.send')]))
-			self.assertIn('bg_success', str(styles[i18n.text(config.OWNER_ID, 'permissions.kick')]))
+			self.assertTrue(styles[i18n.text(config.OWNER_ID, 'permissions.send')]['bg_danger'])
+			self.assertTrue(styles[i18n.text(config.OWNER_ID, 'permissions.kick')]['bg_success'])
 
 	async def test_owner_panel_and_persistence(self):
 		e = Record(sender_id=2, is_private=True, answer=AsyncMock(), data=b'advanced_restrict_send')

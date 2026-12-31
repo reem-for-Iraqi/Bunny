@@ -12,7 +12,8 @@ from managers import backups, recovery
 from tests.support import Case
 import config
 
-class Recovery(Case):
+class Archives(Case):
+	"""Real encrypted archives and journals. Shared with test_data_safety."""
 	async def asyncSetUp(self):
 		await super().asyncSetUp()
 		self.enterContext(chdir(self.root))
@@ -30,6 +31,17 @@ class Recovery(Case):
 		await db.complete(archive.create, self.file)
 		return archive.digest(self.file)
 
+	def entry(self, path, kind):
+		return dict(name=path.relative_to('data').as_posix(), kind=kind, sha256=archive.digest(path))
+
+	def journal(self, phase, files):
+		with closing(sqlite3.connect(config.DB_PATH)) as conn:
+			current = restore.identity(conn)
+		restore.write_marker(phase, 'a' * 64, 'merge', before=current,
+			after=current if phase == 'committed' else 'b' * 64, files=files)
+
+
+class Recovery(Archives):
 	async def test_repeat_preference_round_trip_and_old_archive(self):
 		legacy = await self.create()
 		old_file = self.file.rename(self.root / 'old.bunny')
@@ -112,15 +124,6 @@ class Recovery(Case):
 		text = restore.marker_path().read_text()
 		self.assertNotIn("session_string", text)
 		restore.clear_marker()
-
-	def entry(self, path, kind):
-		return dict(name=path.relative_to('data').as_posix(), kind=kind, sha256=archive.digest(path))
-
-	def journal(self, phase, files):
-		with closing(sqlite3.connect(config.DB_PATH)) as conn:
-			current = restore.identity(conn)
-		restore.write_marker(phase, 'a' * 64, 'merge', before=current,
-			after=current if phase == 'committed' else 'b' * 64, files=files)
 
 	async def test_reconcile_matches_committed_identity(self):
 		self.journal('committed', [self.entry(self.path, 'new')])

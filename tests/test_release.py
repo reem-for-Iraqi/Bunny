@@ -79,8 +79,9 @@ class Coverage(unittest.TestCase):
 
 	def test_ratio_rejects_more_uncovered_lines_despite_more_covered(self):
 		# R17: العدد المغطّى زاد ومع ذلك النسبة انخفضت، فيجب أن تفشل البوابة.
-		self.assertTrue(self.report(totals(6400, 7000, 1991, 2260)))
-		self.assertTrue(self.report(totals(6600, 7100, 2016, 2126)))
+		lock = check_quality.COVERAGE
+		self.assertTrue(self.report(totals(lock['lines'] + 26, lock['statements'] + 328, lock['branches'], lock['branch_total'])))
+		self.assertTrue(self.report(totals(lock['lines'] + 226, lock['statements'] + 428, lock['branches'] + 25, lock['branch_total'] + 100)))
 
 	def test_meets_ratio_uses_integer_arithmetic(self):
 		# R17: مساواة تامة تمر، وانحدار وحدة واحدة يفشل، والمقام الصفري يفشل.
