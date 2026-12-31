@@ -19,9 +19,11 @@ Restricting Continuous sending stops active member sends and preserves their lis
 
 There is no group announcement. A button can remain visible. Members who try to use a restricted feature get a private notice with a Contact owner button if a support username is configured.
 
-## The 19 controls
+Blocking Repeat list for everyone or for one member prevents the next cycle. The button shows off while blocked and the saved preference is preserved.
 
-1. Continuous sending, Auto-reply, Repeat, Mentions.
+## The 20 controls
+
+1. Continuous sending, Auto-reply, Repeat, Repeat list, Mentions.
 2. Remove all members, Mute, Unmute, Reply when muted.
 3. Delete my messages, Delete by count, Delete by range, Delete entire history, Deletion exclusions.
 4. Reject transfers, Keep online.

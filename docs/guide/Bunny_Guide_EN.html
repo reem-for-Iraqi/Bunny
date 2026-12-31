@@ -42,7 +42,7 @@ article .item span{margin-inline-start:auto}
 <p>Set up a single reply with a friend who agrees to test it.</p>
 <div class="path">Bot dashboard → Your friend’s chat</div>
 <ol><li>Open Manage lists (إدارة القوائم), then Your lists (القوائم الخاصة فيك) and Create private list (سويلك قائمة خاصة). Name it Test.</li><li>Send one line such as “Got it, thanks!” and tap Save (حفظ). Open Test and tap Use list (استخدام القائمة).</li><li>In Settings (إدارة الإعدادات), set Reply mode (حالة الرد) to On new message (لو جات رسالة جديدة).</li><li>In your friend’s chat, send <code dir="auto">start</code> yourself. Ask your friend to send a message.</li><li>Your reply appears under their message. The task ends because the list has one item. To cancel before they reply, send <code dir="auto">stop</code> in that chat.</li></ol>
-<p class="note">Check the mode first. Continuous mode repeats even a single item until you stop it.</p>
+<p class="note">Turn off Repeat list before this example.</p>
 <h2>Related guides</h2>
 <a class="item" href="#reply">Reply to incoming messages<span>→</span></a><a class="item" href="#stop">Stop one task or all tasks<span>→</span></a><a class="item" href="#help">Why didn’t my command work?<span>→</span></a>
 </article>
@@ -86,18 +86,18 @@ article .item span{margin-inline-start:auto}
 <h1>Reply to incoming messages</h1>
 <p>Send one item each time a matching message arrives.</p>
 <div class="path">Settings (إدارة الإعدادات) → Reply mode (حالة الرد)</div>
-<ol><li>Choose a list and switch the mode to On new message (لو جات رسالة جديدة).</li><li>Send <code dir="auto">start</code> on its own to reply to each new eligible message, whoever sends it. To follow one person, send the command as a reply to their message.</li><li>Each reply uses one list item. The task ends when the list runs out or you send <code dir="auto">stop</code>.</li></ol>
+<ol><li>Choose a list and switch the mode to On new message (لو جات رسالة جديدة).</li><li>Send <code dir="auto">start</code> on its own to reply to each new eligible message, whoever sends it. To follow one person, send the command as a reply to their message.</li><li>Each reply uses one list item. With Repeat list enabled, the next eligible message starts a new cycle. Otherwise the task ends when the list runs out. To stop early, send <code dir="auto">stop</code>.</li></ol>
 <p class="note">When targeting one person, other senders do not consume items. If the matching message disappears, Bunny looks for the same sender’s latest message in that chat, then falls back to a mention if none exists. If it cannot identify the original sender, the command does not start.</p>
 <h2>Related guides</h2>
 <a class="item" href="#demo">Try one automatic reply<span>→</span></a><a class="item" href="#speed">Set timing and order<span>→</span></a><a class="item" href="#send">Send a list continuously<span>→</span></a>
 </article>
 <article id="send"><a class="back" href="#home">All features ↑</a><div class="tag">Sending and replies</div>
 <h1>Send a list continuously</h1>
-<p>Bunny cycles through the list until you stop it.</p>
+<p>Bunny sends the list once by default. To start another cycle after the last item, enable Repeat list under Sending order in Settings.</p>
 <div class="path">Settings (إدارة الإعدادات) → Reply mode (حالة الرد)</div>
 <ol><li>Choose a list and set the sending interval.</li><li>Select Send until stopped (يرسل طول الوقت).</li><li>Send <code dir="auto">start</code> on its own to post to the chat. Send it as a reply to target a specific message.</li><li>Send <code dir="auto">stop</code> in the same chat to end the loop.</li></ol>
 <p>If the message disappears after Bunny identifies the sender, it looks for their latest message in the same chat. If none exists, it uses a mention. If the original sender cannot be identified, the command does not start.</p>
-<p class="note">Only use this where repeated messages are welcome. A one-item list will also loop.</p>
+<p class="note">Only use this where repeated messages are welcome. Turning off Repeat list lets the current cycle finish.</p>
 <h2>Related guides</h2>
 <a class="item" href="#stop">Stop one task or all tasks<span>→</span></a><a class="item" href="#speed">Set timing and order<span>→</span></a><a class="item" href="#format">Add a prefix or suffix<span>→</span></a>
 </article>
@@ -105,7 +105,7 @@ article .item span{margin-inline-start:auto}
 <h1>Set timing and order</h1>
 <p>Choose how long to wait between messages and how to order the items.</p>
 <div class="path">Dashboard → Settings (إدارة الإعدادات)</div>
-<ol><li>Tap Sending interval (سرعة الإرسال) and enter a number in milliseconds. The default is 1,000 milliseconds, or one second.</li><li>Enter <code dir="auto">2000</code> for two seconds. The minimum is <code dir="auto">100</code>. Actual delivery depends on connectivity and Telegram.</li><li>Tap Sending order (حالة الإرسال) to switch between list order and shuffle.</li><li>Restart the task to apply the settings.</li></ol>
+<ol><li>Tap Sending interval (سرعة الإرسال) and enter a number in milliseconds. The default is 1,000 milliseconds, or one second.</li><li>Enter <code dir="auto">2000</code> for two seconds. The minimum is <code dir="auto">100</code>. Actual delivery depends on connectivity and Telegram.</li><li>Tap Sending order (حالة الإرسال) to switch between list order and shuffle.</li><li>Repeat list is off by default. It applies to private and ready lists for sending, mentions, interactive replies and mute replies. The command for repeating a single message stays independent.</li><li>Bunny checks permissions and your preference at the end of each cycle. Edits take effect in the next cycle. Shuffle runs again for each cycle. Restarting Bunny resets progress and keeps your preference.</li></ol>
 <p class="note">For replies that follow a sequence, select In order (يرسل بالترتيب وحدة بعد وحدة).</p>
 <h2>Related guides</h2>
 <a class="item" href="#send">Send a list continuously<span>→</span></a><a class="item" href="#reply">Reply to incoming messages<span>→</span></a>
@@ -131,9 +131,9 @@ article .item span{margin-inline-start:auto}
 </article>
 <article id="mention"><a class="back" href="#home">All features ↑</a><div class="tag">Sending and replies</div>
 <h1>Mention someone</h1>
-<p>Send one pass through the list with a mention of a specific account.</p>
+<p>Send the list with a mention of a specific account.</p>
 <div class="path">Target chat</div>
-<ol><li>Select a list and check the intended recipient.</li><li>Send <code dir="auto">منشن 123456789</code> with the person’s numeric Telegram user ID. Keep the Arabic command as written.</li><li>The task ends after one pass. Send <code dir="auto">stop</code> to end it early.</li></ol>
+<ol><li>Select a list and check the intended recipient.</li><li>Send <code dir="auto">منشن 123456789</code> with the person’s numeric Telegram user ID. Keep the Arabic command as written.</li><li>The task ends after one pass unless Repeat list is on. Send <code dir="auto">stop</code> to end it early.</li></ol>
 <p class="note">A numeric user ID differs from a phone number or username.</p>
 <h2>Related guides</h2>
 <a class="item" href="#choose">Choose an active list<span>→</span></a><a class="item" href="#stop">Stop one task or all tasks<span>→</span></a>
@@ -152,6 +152,7 @@ article .item span{margin-inline-start:auto}
 <p>Bunny tries to delete that person’s incoming messages in a specific chat, subject to your permissions.</p>
 <div class="path">Settings (إدارة الإعدادات) → Mute mode (حالة الكتم)</div>
 <ol><li>Choose Mute only (كتم بس) or Mute and reply (كتم + رد) to also reply from your active list.</li><li>In the target chat, reply to the person’s message with <code dir="auto">mute</code>.</li><li>To undo the setting, reply with <code dir="auto">unmute</code> or open Muted users (قائمة المكتومين) on the dashboard and tap their name.</li><li>To clear all entries, tap Unmute everyone (إلغاء كتم الكل).</li></ol>
+<p>Each muted person has separate progress. Deletion continues when the list runs out. With Repeat list enabled, another message starts the next cycle. Each incoming message triggers at most one reply. Switching lists or unmuting and muting again resets progress.</p>
 <p class="note">If you only want silence, use Telegram’s notification settings. Unmuting cannot restore deleted messages.</p>
 <h2>Related guides</h2>
 <a class="item" href="#choose">Choose an active list<span>→</span></a><a class="item" href="#monitor">Group message alerts<span>→</span></a>
@@ -325,8 +326,9 @@ article .item span{margin-inline-start:auto}
 <h2>What happens when you restrict a feature?</h2>
 <p>Restricting Continuous sending stops active member sends and preserves their lists. Messages already sent stay in the chat. Members must restart sending after you restore access. Keep online resumes automatically for connected, active sessions that had it enabled.</p>
 <p>There is no group announcement. A button can remain visible. Members who try to use a restricted feature get a private notice with a Contact owner button if a support username is configured.</p>
-<h2>The 19 controls</h2>
-<ol><li>Continuous sending, Auto-reply, Repeat, Mentions.</li><li>Remove all members, Mute, Unmute, Reply when muted.</li><li>Delete my messages, Delete by count, Delete by range, Delete entire history, Deletion exclusions.</li><li>Reject transfers, Keep online.</li><li>Create private lists, Use shared lists.</li><li>Reports, Monitoring.</li></ol>
+<p>Blocking Repeat list for everyone or for one member prevents the next cycle. The button shows off while blocked and the saved preference is preserved.</p>
+<h2>The 20 controls</h2>
+<ol><li>Continuous sending, Auto-reply, Repeat, Repeat list, Mentions.</li><li>Remove all members, Mute, Unmute, Reply when muted.</li><li>Delete my messages, Delete by count, Delete by range, Delete entire history, Deletion exclusions.</li><li>Reject transfers, Keep online.</li><li>Create private lists, Use shared lists.</li><li>Reports, Monitoring.</li></ol>
 <h2>To pause one member</h2>
 <a class="item" href="#members">Manage membership<span>→</span></a><a class="item" href="#advanced">Advanced settings<span>→</span></a>
 </article>

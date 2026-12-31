@@ -188,6 +188,7 @@ class Messaging(Case):
 		self.client.get_entity.return_value = Row(first_name='Sam')
 		self.enterContext(patch.object(session_manager, 'clients', {2: self.client}))
 		self.enterContext(patch.object(permissions, 'restricted', set()))
+		self.enterContext(patch.object(permissions, 'member_restricted', set()))
 		self.enterContext(patch.object(router, 'seen', OrderedDict()))
 		self.enterContext(patch.object(router, 'bot_id', None))
 		self.enterContext(patch.object(mute_incoming, 'queues', {}))
@@ -226,6 +227,134 @@ class Messaging(Case):
 		if jobs.kinds.get((2, 7)) == 'prepare':
 			await jobs.active_processes[2][7]
 		return event
+
+	async def test_continuous_defaults_to_one_cycle(self):
+		await models.update_settings(2, reply_status='continuous')
+		await self.route('start')
+		await asyncio.wait_for(jobs.process_for(2, 7), 2)
+		self.assertEqual([c.args[1] for c in self.client.send_message.await_args_list], ['hello', 'world'])
+
+	async def test_repeat_rechecks_at_boundary_and_applies_edits(self):
+		await models.update_settings(2, reply_status='continuous')
+		seen = []
+		async def capture(chat, text, **kwargs):
+			seen.append(text)
+			if len(seen) == 1:
+				await models.update_list(1, 2, 'new', ['next','last'])
+				await models.update_settings(2, repeat_list=True)
+			if len(seen) == 3:
+				permissions.member_restricted.add((2, 'repeat_list'))
+		self.client.send_message.side_effect = capture
+		with patch.object(models, 'get_list', wraps=models.get_list) as fetch:
+			await self.route('start')
+			await asyncio.wait_for(jobs.process_for(2, 7), 2)
+		self.assertEqual(fetch.await_count, 2)
+		self.assertEqual(seen, ['hello','world','next','last'])
+		self.assertTrue((await models.get_settings(2))['repeat_list'])
+
+	async def test_mention_repeats_until_central_denial(self):
+		await models.update_settings(2, repeat_list=True)
+		async def capture(*args, **kwargs):
+			if self.client.send_message.await_count == 3:
+				permissions.restricted.add('repeat_list')
+		self.client.send_message.side_effect = capture
+		with patch.object(models, 'get_list', wraps=models.get_list) as fetch:
+			await mention_cmd.process_mention_command(self.event('m 9'), 2, 'm 9', 'm 9', 'm', self.settings)
+			await asyncio.wait_for(jobs.process_for(2, 7), 2)
+			fetch.assert_awaited_once()
+		self.assertEqual([c.args[1] for c in self.client.send_message.await_args_list],
+			['Sam hello','Sam world','Sam hello','Sam world'])
+
+	async def test_interaction_cycle_waits_for_each_incoming_message(self):
+		await models.update_settings(2, repeat_list=True)
+		await self.route('start')
+		for i in range(4):
+			if i == 3:
+				await models.update_settings(2, repeat_list=False)
+			await self.route('in', False)
+			self.assertEqual(self.client.send_message.await_count, i + 1)
+		self.assertFalse(jobs.is_running(2, 7))
+
+	async def test_interaction_does_not_start_a_revoked_cycle_while_idle(self):
+		await models.update_settings(2, repeat_list=True)
+		await self.route('start')
+		await self.route('first', False)
+		await self.route('last', False)
+		self.assertTrue(jobs.is_running(2, 7))
+		permissions.restricted.add('repeat_list')
+		await self.route('after revocation', False)
+		self.assertEqual(self.client.send_message.await_count, 2)
+		self.assertFalse(jobs.is_running(2, 7))
+
+	async def test_ready_list_edits_between_interactions_and_deletion(self):
+		await models.add_list(1, 'shared', ['original'], is_ready=True)
+		await models.update_settings(2, active_list_id=2, repeat_list=True)
+		await self.route('start')
+		await self.route('one', False)
+		await models.update_list(2, 1, 'shared', ['replacement'])
+		await self.route('two', False)
+		await models.remove_list(2, 1)
+		await self.route('three', False)
+		self.assertEqual([c.args[1] for c in self.client.send_message.await_args_list],
+			['original', 'replacement'])
+		self.assertFalse(jobs.is_running(2,7))
+
+	async def test_ready_permission_blocks_new_cycle(self):
+		await models.add_list(1, 'shared', ['only'], is_ready=True)
+		await models.update_settings(2, active_list_id=2, repeat_list=True)
+		await self.route('start')
+		await self.route('one', False)
+		permissions.member_restricted.add((2, 'ready'))
+		await self.route('two', False)
+		self.client.send_message.assert_awaited_once()
+		self.assertFalse(jobs.is_running(2,7))
+
+	async def test_mute_does_not_start_a_disabled_cycle_while_idle(self):
+		await models.add_muted_user(2, 7, 'chat', 9, 'user')
+		await models.update_settings(2, mute_reply=True, repeat_list=True)
+		for _ in range(2):
+			await mute_incoming.process_mute_incoming(self.event('in', False), 2)
+		await models.update_settings(2, repeat_list=False)
+		event = self.event('next', False)
+		await mute_incoming.process_mute_incoming(event, 2)
+		event.delete.assert_awaited_once()
+		self.assertEqual(self.client.send_message.await_count, 2)
+		self.assertFalse(mute_incoming.queues[2,7,1,9].source)
+
+	async def test_shuffle_does_not_repeat_last_when_alternative_exists(self):
+		await models.update_settings(2, repeat_list=True, random_send=True)
+		def shuffle(items):
+			if items[0] == 'a':
+				items.reverse()
+		cycle = sending_task.ListCycle(['a','b'], list_id=1)
+		cycle.clear()
+		cycle.last = 'b'
+		with patch.object(sending_task.random, 'shuffle', shuffle):
+			self.assertTrue(await cycle.advance(2, self.client))
+		self.assertEqual(list(cycle), ['a','b'])
+		self.assertEqual(cycle.source, ('a','b'))
+
+	async def test_muted_people_progress_and_finish_independently(self):
+		await models.update_settings(2, mute_reply=True)
+		for uid in (8,9):
+			await models.add_muted_user(2, 7, 'chat', uid, 'user')
+		async def incoming(uid):
+			event = self.event('in', False)
+			event.sender_id = uid
+			self.assertTrue(await mute_incoming.process_mute_incoming(event, 2))
+			event.delete.assert_awaited_once()
+		for uid in (8,9,8,8,9,9):
+			await incoming(uid)
+		self.assertEqual([c.args[1] for c in self.client.send_message.await_args_list],
+			['Sam hello','Sam hello','Sam world','Sam world'])
+		self.assertFalse(mute_incoming.queues[2,7,1,8].source)
+		await mute_incoming.unmuted(2,7,8)
+		await models.update_settings(2, repeat_list=True)
+		await incoming(9)
+		for _ in range(3):
+			await incoming(8)
+		self.assertEqual(self.client.send_message.await_count, 7)
+		self.assertEqual(self.client.send_message.await_args.args[1], 'Sam hello')
 
 	async def test_reply_sequence_and_stop(self):
 		await self.route('start_【/】')

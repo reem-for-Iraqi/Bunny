@@ -332,6 +332,7 @@
 	"permissions": {
 		"send": "الإرسال المستمر",
 		"interaction": "الرد التلقائي",
+		"repeat_list": "تكرار إرسال القائمة",
 		"repeat": "التكرار",
 		"mention": "المنشن",
 		"kick": "طرد الكل",

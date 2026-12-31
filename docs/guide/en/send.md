@@ -2,7 +2,7 @@
 
 # Send a list continuously
 
-Bunny cycles through the list until you stop it.
+Bunny sends the list once by default. To start another cycle after the last item, enable Repeat list under Sending order in Settings.
 
 **Settings (إدارة الإعدادات) → Reply mode (حالة الرد)**
 
@@ -13,7 +13,7 @@ Bunny cycles through the list until you stop it.
 
 If the message disappears after Bunny identifies the sender, it looks for their latest message in the same chat. If none exists, it uses a mention. If the original sender cannot be identified, the command does not start.
 
-> Only use this where repeated messages are welcome. A one-item list will also loop.
+> Only use this where repeated messages are welcome. Turning off Repeat list lets the current cycle finish.
 
 ## Related guides
 

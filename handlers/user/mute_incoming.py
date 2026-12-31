@@ -1,15 +1,13 @@
 import asyncio
 import json
-import random
 import secrets
 import time
 import logging
-from collections import deque
 from types import SimpleNamespace
 from database import models
 from managers import client_events, process_manager, permissions
 import config
-from handlers.user.sending_task import drop_unavailable, send_from
+from handlers.user.sending_task import ListCycle, send_from
 
 # البند 128: هذا الملف يملك كل حالة الكتم (الطوابير والمعلّق والفحص وبدايات النطاق والتأكيد)،
 # ويُنظّفها عند الإيقاف وسحب الصلاحية وإزالة العضو؛ ولا يمسّ مهام الحساب لأنها ملك process_manager.
@@ -76,10 +74,9 @@ def drop_sequence(user_id):
 			sequence.pop(key, None)
 
 
-class ReplyQueue(deque):
-	def __init__(self, items, ready):
-		super().__init__(items)
-		self.ready = ready
+ReplyQueue = ListCycle
+# All exhausted cursors share two empty markers. No list or sender content is retained.
+finished = {ready: ReplyQueue((), ready) for ready in (False, True)}
 
 
 def revoke(feature, only=None):
@@ -127,6 +124,9 @@ async def unmuted(user_id, chat_id=None, target_id=None):
 		drop_since(user_id)
 		await clear_queues(user_id)
 	else:
+		for key in list(queues):
+			if key[:2] == (user_id, chat_id) and key[3:] == (target_id,):
+				queues.pop(key)
 		await cancel_pending(lambda task, key: matches((key[0], key[1], task.target_id)))
 
 
@@ -163,44 +163,63 @@ async def reply(event, key, settings, target_id):
 	entry[1] += 1
 	try:
 		async with entry[0]:
-			await deliver(event, key, settings)
+			await deliver(event, key + (target_id,), settings)
 	finally:
 		entry[1] -= 1
 		if not entry[1]:
 			locks.pop(ticket, None)
 
 
+async def load_queue(key, settings, valid):
+	uid, _, list_id, _ = key
+	row = await models.get_list(list_id, uid)
+	if not row or not valid():
+		return
+	if row['is_ready'] and not permissions.allowed(uid, 'ready'):
+		return
+	items = json.loads(row['content'])
+	if not items or sum(bool(queue) or queue.waiting for queue in queues.values()) >= 256:
+		return
+	queue = ReplyQueue(items, row['is_ready'], list_id=list_id, shuffle=settings['random_send'])
+	queues[key] = queue
+	return queue
+
+
+async def prepare_queue(queue, key, client, settings, valid):
+	waiting = queue.waiting
+	if await queue.prepare_reply(key[0], client, settings):
+		return valid()
+	if valid():
+		if waiting:
+			queues[key] = finished[queue.ready]
+		else:
+			queues.pop(key, None)
+	return False
+
+
 async def deliver(event, key, settings):
-	user_id, chat_id, list_id = key
+	user_id, chat_id, _, _ = key
 	task = asyncio.current_task()
 	def valid():
-		return pending.get(task) == key and user_id not in process_manager.blocked
+		return pending.get(task) == key[:3] and user_id not in process_manager.blocked
 
-	if not queues.get(key):
-		row = await models.get_list(list_id, user_id)
-		if not row or not valid():
-			return
-		if row['is_ready'] and not permissions.allowed(user_id, 'ready'):
-			return
-		items = json.loads(row['content'])
-		if not items:
-			return
-		if settings['random_send']:
-			random.shuffle(items)
-		if len(queues) >= 256:
-			queues.pop(next(iter(queues)))
-		queues.setdefault(key, ReplyQueue(items, row['is_ready']))
-	if not valid():
+	queue = queues.get(key)
+	if queue is None:
+		queue = await load_queue(key, settings, valid)
+	if queue is None or queue is finished[queue.ready] or not valid():
 		return
-	drop_unavailable(queues[key], event.client)
-	if not queues[key]:
-		queues.pop(key)
+	task.ready = queue.ready
+	if not await prepare_queue(queue, key, event.client, settings, valid):
 		return
-	task.ready = queues[key].ready
 	mention = None if getattr(event, 'is_group', False) and event.sender_id == chat_id else event.sender_id
-	await send_from(queues[key], event.client, chat_id, mention_id=mention, valid=valid)
-	if not queues.get(key):
-		queues.pop(key, None)
+	try:
+		await send_from(queue, event.client, chat_id, mention_id=mention, valid=valid)
+	finally:
+		if valid():
+			await queue.end_reply(user_id, event.client)
+			if not queue and not queue.waiting and valid():
+				queues[key] = finished[queue.ready]
+
 
 def take_confirm(token):
 	# R06: الاستهلاك ذرّي بالرمز نفسه؛ الرمز القديم أو المنتهي لا يُرجع شيئاً.

@@ -12,7 +12,7 @@ Set up a single reply with a friend who agrees to test it.
 4. In your friend’s chat, send `start` yourself. Ask your friend to send a message.
 5. Your reply appears under their message. The task ends because the list has one item. To cancel before they reply, send `stop` in that chat.
 
-> Check the mode first. Continuous mode repeats even a single item until you stop it.
+> Turn off Repeat list before this example.
 
 ## Related guides
 

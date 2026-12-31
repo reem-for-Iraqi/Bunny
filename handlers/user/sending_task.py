@@ -1,4 +1,8 @@
 import asyncio
+import json
+from collections import deque
+from database import models
+from managers import permissions
 import unicodedata
 from database import media
 import random
@@ -76,6 +80,81 @@ def parse_item(item) -> dict:
 		return item
 	return {"type": "text", "content": str(item)}
 
+class ListCycle(deque):
+	"""A private cursor over one snapshot. Refresh only at a cycle boundary."""
+	def __init__(self, items, ready=False, *, list_id=None, shuffle=False):
+		super().__init__()
+		self.list_id = list_id
+		self.ready = ready
+		self.version = models.list_version(list_id)
+		self.source = tuple(items)
+		self.last = None
+		self.waiting = False
+		self.begin(shuffle)
+
+	def begin(self, shuffle):
+		order = list(self.source)
+		if shuffle and order:
+			random.shuffle(order)
+			if order[0] == self.last:
+				for i, item in enumerate(order):
+					if item != self.last:
+						order[0], order[i] = item, order[0]
+						break
+		self.extend(order)
+
+	async def refresh(self, uid):
+		version = models.list_version(self.list_id)
+		if self.version is not version:
+			row = await models.get_list(self.list_id, uid)
+			if not row:
+				return False
+			self.version = version
+			self.source = tuple(json.loads(row['content']))
+			self.ready = row['is_ready']
+		return not self.ready or permissions.allowed(uid, 'ready')
+
+	async def preferences(self, uid, settings=None):
+		if not self.list_id or not permissions.allowed(uid, 'repeat_list'):
+			return None
+		if settings is None:
+			settings = await models.get_settings(uid)
+		if settings and settings.get('repeat_list') and permissions.allowed(uid, 'repeat_list'):
+			return settings
+
+	async def end_reply(self, uid, client):
+		drop_unavailable(self, client)
+		if not self and not asyncio.current_task().cancelling():
+			self.waiting = bool(await self.preferences(uid))
+			if not self.waiting:
+				self.finish()
+
+	async def prepare_reply(self, uid, client, settings=None):
+		# A reply cycle starts only on the next eligible incoming event.
+		if self.waiting:
+			self.waiting = False
+			if not await self.advance(uid, client, settings):
+				self.finish()
+		drop_unavailable(self, client)
+		return bool(self)
+
+	async def advance(self, uid, client, settings=None):
+		settings = await self.preferences(uid, settings)
+		if not settings or not await self.refresh(uid):
+			return False
+		if not permissions.allowed(uid, 'repeat_list'):
+			return False
+		self.source = tuple(item for item in self.source if available(item, client) and not too_long(item))
+		self.begin(settings['random_send'])
+		return bool(self)
+
+	def finish(self):
+		self.waiting = False
+		self.clear()
+		self.source = ()
+		self.last = None
+
+
 async def send_from(items, client, chat_id, prefix="", suffix="", reply_to=None, mention_id=None, valid=None) -> bool:
 	# البند 126: استهلاك عنصر واحد من طابور وإرساله خطوة واحدة يشاركها رد الكتم والرد التفاعلي.
 	if not items:
@@ -86,6 +165,8 @@ async def send_from(items, client, chat_id, prefix="", suffix="", reply_to=None,
 		logging.warning('Item skipped: too long')
 		return False
 	await send_item(client, chat_id, item, prefix, suffix, reply_to=reply_to, mention_id=mention_id, valid=valid)
+	if isinstance(items, ListCycle):
+		items.last = item
 	return True
 
 
@@ -270,42 +351,55 @@ async def resolve_candidate(client, user_id, chat_id, candidate, fallback_mentio
 		return None, fallback_mention_id
 
 
-async def task_loop(client, chat_id, user_id, items, prefix, suffix, loop_forever, reply_to, mention_id, fallback_mention_id, is_random, interval):
-	origin = reply_to
-	explicit = mention_id
-	# البند 100: ذاكرة أسماء داخل هذه العملية وحدها، تُحرَّر مع نهايتها.
-	entities = {}
+class ReplyContext:
+	def __init__(self, reply, mention, fallback):
+		self.origin = self.reply = reply
+		self.explicit = self.mention = mention
+		self.fallback = fallback
+		self.validated = None
+		self.entities = {}
+
+	async def resolve(self, client, uid, chat):
+		if not self.fallback:
+			return
+		candidate = reply_target.candidate(uid, chat, self.fallback, self.reply, self.origin)
+		if candidate != self.validated or candidate is None:
+			self.validated = candidate
+			self.reply, mention = await resolve_candidate(client, uid, chat, candidate, self.fallback)
+			self.mention = self.explicit or mention
+
+
+async def send_round(client, chat, uid, cycle, prefix, suffix, context, interval):
+	accepted = []
+	while cycle:
+		item = cycle.popleft()
+		if not available(item, client):
+			continue
+		await context.resolve(client, uid, chat)
+		if context.fallback and asyncio.current_task().cancelling():
+			return False
+		if await try_item(client, chat, item, prefix, suffix, reply_to=context.reply,
+				mention_id=context.mention, entities=context.entities):
+			cycle.last = item
+			accepted.append(item)
+			await asyncio.sleep(interval)
+	if len(accepted) != len(cycle.source):
+		cycle.source = tuple(accepted)
+	return bool(accepted)
+
+
+async def task_loop(client, chat_id, user_id, items, prefix, suffix, loop_forever, reply_to, mention_id, fallback_mention_id, is_random, interval, list_id=None):
+	context = ReplyContext(reply_to, mention_id, fallback_mention_id)
 	try:
-		send_list = list(items)
-		if is_random:
-			random.shuffle(send_list)
-		
-		rejected = set()
-		validated = None
-		while True:
-			sent = False
-			for index, item in enumerate(send_list):
-				if index in rejected or not available(item, client):
-					continue
-				# البنود 99 و102 مع R12: الرد رابط بصري والمنشن هو المرجع؛ الحل مرة واحدة لكل مرشح
-				# ولا جلب لكل عنصر، ويُعاد فقط عند وصول مرجع جديد من الشخص.
-				if fallback_mention_id:
-					candidate = reply_target.candidate(user_id, chat_id, fallback_mention_id, reply_to, origin)
-					if candidate != validated or candidate is None:
-						validated = candidate
-						reply_to, mention_id = await resolve_candidate(client, user_id, chat_id, candidate, fallback_mention_id)
-						mention_id = explicit or mention_id
-						if asyncio.current_task().cancelling():
-							return
-				if not await try_item(client, chat_id, item, prefix, suffix, reply_to=reply_to, mention_id=mention_id, entities=entities):
-					rejected.add(index)
-					continue
-				sent = True
-				
-				await asyncio.sleep(interval)
-			if not sent or not loop_forever:
+		cycle = ListCycle(items, list_id=list_id, shuffle=is_random)
+		while await send_round(client, chat_id, user_id, cycle, prefix, suffix, context, interval):
+			if list_id:
+				if not await cycle.advance(user_id, client):
+					break
+			elif loop_forever:
+				cycle.begin(is_random)
+			else:
 				break
-		
 	except MentionUnavailable:
 		from utils import localization as i18n
 		from utils.ui import send_notification
@@ -319,7 +413,7 @@ async def start_sending_task(event, reply_to, user_id, settings, items, prefix="
 		return
 	interval = max(100, settings['interval_ms']) / 1000.0
 	chat_id = event.chat_id
-	work = task_loop(event.client, chat_id, user_id, items, prefix, suffix, loop_forever, reply_to, mention_id, fallback_mention_id, settings['random_send'], interval)
+	work = task_loop(event.client, chat_id, user_id, items, prefix, suffix, loop_forever, reply_to, mention_id, fallback_mention_id, settings['random_send'], interval, settings['active_list_id'] if use_list else None)
 	if await process_manager.start(user_id, chat_id, 'send', work):
 		task = process_manager.process_for(user_id, chat_id)
 		task.list_id = settings['active_list_id'] if use_list else None

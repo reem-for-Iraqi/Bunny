@@ -11,6 +11,8 @@ async def settings_dashboard(event, client):
 	
 	random_text = i18n.text(user_id, 'settings.random_on') if settings['random_send'] else i18n.text(user_id, 'settings.random_off')
 	status_text = i18n.text(user_id, 'settings.status_continuous') if settings['reply_status'] == 'continuous' else i18n.text(user_id, 'settings.status_interaction')
+	repeat = permissions.allowed(user_id, 'repeat_list') and settings.get('repeat_list', 0)
+	repeat_text = i18n.text(user_id, 'settings.enabled' if repeat else 'settings.disabled')
 	mute_reply_val = settings['mute_reply'] if 'mute_reply' in settings.keys() else 0
 	mute_reply_text = i18n.text(user_id, 'settings.mute_reply_on') if mute_reply_val else i18n.text(user_id, 'settings.mute_reply_off')
 	
@@ -21,6 +23,7 @@ async def settings_dashboard(event, client):
 		[Button.inline(i18n.text(user_id, 'settings.language'), b'language_menu')],
 		[Button.inline(f"{i18n.text(user_id, 'settings.interval').rstrip(':')}: {settings['interval_ms']}ms", b'settings_interval')],
 		[Button.inline(f"{i18n.text(user_id, 'settings.random')}: {random_text}", b'settings_random')],
+		[Button.inline(f"{i18n.text(user_id, 'permissions.repeat_list')}: {repeat_text}", b'settings_repeat_list')],
 		[Button.inline(f"{i18n.text(user_id, 'settings.reply_status')}: {status_text}", b'settings_status')],
 		[Button.inline(f"{i18n.text(user_id, 'settings.mute_reply')}: {mute_reply_text}", b'settings_mute_reply')],
 	]
@@ -46,11 +49,21 @@ async def warnings(event, client):
 	text = i18n.text(uid, 'settings.warning') + '\n\n' + i18n.text(uid, 'settings.warning_note')
 	await send_or_edit(event, client, text, rows)
 
+async def toggle_list_repeat(event, client, settings):
+	uid = event.sender_id
+	if not await permissions.require(uid, 'repeat_list'):
+		return await event.answer()
+	await models.update_settings(uid, repeat_list=not settings.get('repeat_list', 0))
+	await settings_dashboard(event, client)
+
+
 async def settings_toggle(event, client):
 	user_id = event.sender_id
 	data = event.data
 	settings = await models.get_settings(user_id)
 	
+	if data == b'settings_repeat_list':
+		return await toggle_list_repeat(event, client, settings)
 	if data == b'settings_random':
 		await models.update_settings(user_id, random_send=not settings['random_send'])
 		await settings_dashboard(event, client)
@@ -128,7 +141,7 @@ def register_settings_handlers(bot):
 	bot.add_event_handler(lambda e: warnings(e, bot), events.CallbackQuery(data=b'settings_warnings'))
 	bot.add_event_handler(lambda e: select_language(e, bot), events.CallbackQuery(pattern=br'language_(menu|ar|en)$'))
 	bot.add_event_handler(lambda e: settings_dashboard(e, bot), events.CallbackQuery(data=b'user_settings'))
-	bot.add_event_handler(lambda e: settings_toggle(e, bot), events.CallbackQuery(pattern=b'settings_(random|status|mute_reply|keep_online)'))
+	bot.add_event_handler(lambda e: settings_toggle(e, bot), events.CallbackQuery(pattern=b'settings_(random|status|repeat_list|mute_reply|keep_online)$'))
 	bot.add_event_handler(lambda e: ask_interval(e, bot), events.CallbackQuery(data=b'settings_interval'))
 	bot.add_event_handler(lambda e: set_interval(e, bot), events.NewMessage(func=lambda e: get_state(e.sender_id) == 'settings_interval'))
 

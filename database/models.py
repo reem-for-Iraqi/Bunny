@@ -1,4 +1,5 @@
 import json
+from weakref import WeakValueDictionary
 from database import db, vault, media, exclusions
 import config
 
@@ -46,7 +47,16 @@ async def get_session(user_id):
 
 async def get_settings(user_id):
 	row = await db.cached("SELECT * FROM settings WHERE user_id = ?", (user_id,))
-	return dict(row) if row else None
+	return {'repeat_list': 0, **dict(row)} if row else None
+
+
+def write_repeat_settings(conn, sql, values):
+	# Optional extension. The portable archive validator still accepts pre-toggle settings.
+	from database.migration import columns
+	if 'repeat_list' not in columns(conn, 'settings'):
+		conn.execute('ALTER TABLE settings ADD COLUMN repeat_list BOOLEAN NOT NULL DEFAULT 0')
+	conn.execute(sql, values)
+
 
 async def update_settings(user_id, **kwargs):
 	if not kwargs:
@@ -54,12 +64,28 @@ async def update_settings(user_id, **kwargs):
 	set_clause = ", ".join([f"{k} = ?" for k in kwargs.keys()])
 	values = list(kwargs.values())
 	values.append(user_id)
-	await db.execute(f"UPDATE settings SET {set_clause} WHERE user_id = ?", tuple(values))
+	sql = f"UPDATE settings SET {set_clause} WHERE user_id = ?"
+	if 'repeat_list' in kwargs:
+		await db.run(lambda conn: write_repeat_settings(conn, sql, tuple(values)))
+	else:
+		await db.execute(sql, tuple(values))
 
 async def get_lists(user_id, include_ready=False):
 	if include_ready:
 		return await db.fetchall("SELECT * FROM lists WHERE is_ready = 1")
 	return await db.fetchall("SELECT * FROM lists WHERE user_id = ? AND is_ready = 0", (user_id,))
+
+class ListVersion:
+	# Active cycles hold a token, never a global copy of list content.
+	pass
+
+
+_versions = WeakValueDictionary()
+
+
+def list_version(list_id):
+	return _versions.setdefault(list_id, ListVersion())
+
 
 async def get_list(list_id, user_id):
 	return await db.fetchone("SELECT * FROM lists WHERE list_id = ? AND (user_id = ? OR is_ready = 1)", (list_id, user_id))
@@ -71,10 +97,14 @@ async def add_list(user_id, name, content_list, is_ready=False):
 
 async def update_list(list_id, user_id, name, content_list):
 	content_str = json.dumps(content_list, ensure_ascii=False)
-	await db.execute("UPDATE lists SET name = ?, content = ? WHERE list_id = ? AND user_id = ?", (name, content_str, list_id, user_id))
+	try:
+		await db.execute("UPDATE lists SET name = ?, content = ? WHERE list_id = ? AND user_id = ?", (name, content_str, list_id, user_id))
+	finally:
+		_versions.pop(list_id, None)
 
 async def remove_list(list_id, user_id, with_name=False):
 	files, notify = await db.run(lambda conn: media.drop_lists(conn, user_id, list_id))
+	_versions.pop(list_id, None)
 	media.cleanup(files, user_id)
 	name, recipients = next(iter(notify.items()), (None, ()))
 	return (name, recipients) if with_name else list(recipients)

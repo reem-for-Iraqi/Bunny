@@ -332,6 +332,7 @@
 	"permissions": {
 		"send": "Continuous sending",
 		"interaction": "Auto-reply",
+		"repeat_list": "Repeat list",
 		"repeat": "Repeat",
 		"mention": "Mentions",
 		"kick": "Remove all members",

@@ -10,7 +10,7 @@ from database import db
 from utils import localization as i18n, ui
 
 FEATURES = (
-	'send', 'interaction', 'repeat', 'mention', 'kick', 'mute', 'unmute', 'mute_reply',
+	'send', 'interaction', 'repeat_list', 'repeat', 'mention', 'kick', 'mute', 'unmute', 'mute_reply',
 	'delete_own', 'delete_count', 'delete_range', 'delete_all', 'exclude',
 	'transfer', 'online', 'create_list', 'ready', 'report', 'monitor',
 )
@@ -236,5 +236,5 @@ def bot_feature(event):
 	return {
 		b'lists_ready': 'ready', b'lists_custom_create': 'create_list',
 		b'settings_keep_online': 'online', b'settings_block_transfer': 'transfer',
-		b'settings_mute_reply': 'mute_reply',
+		b'settings_mute_reply': 'mute_reply', b'settings_repeat_list': 'repeat_list',
 	}.get(data)

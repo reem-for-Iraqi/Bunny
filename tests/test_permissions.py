@@ -18,6 +18,7 @@ class Permissions(Case):
 	async def asyncSetUp(self):
 		await super().asyncSetUp()
 		self.enterContext(patch.object(policy, 'restricted', set()))
+		self.enterContext(patch.object(policy, 'member_restricted', set()))
 		self.enterContext(patch('config.ADMIN_USERNAME_TO_CONNECT', '@support'))
 		self.enterContext(patch.object(policy, 'changes', asyncio.Lock()))
 		self.enterContext(patch.dict(ui.recent, clear=True))
@@ -37,6 +38,23 @@ class Permissions(Case):
 		policy.restricted.clear()
 		client_events.refresh_hooks()
 		await super().asyncTearDown()
+
+	async def test_repeat_setting_is_hidden_as_off_without_resetting_preference(self):
+		from handlers.user import settings
+		await models.update_settings(2, repeat_list=True)
+		event = Record(sender_id=2, data=b'settings_repeat_list', answer=AsyncMock())
+		self.assertEqual(policy.bot_feature(event), 'repeat_list')
+		await policy.set_member(2, 'repeat_list', True)
+		self.assertTrue(policy.allowed(2, 'repeat'))
+		with patch.object(settings, 'send_or_edit', AsyncMock()) as screen:
+			await settings.settings_dashboard(event, self.bot)
+			self.assertIn(i18n.text(2,'settings.disabled'), screen.await_args.args[3][3][0].text)
+			await settings.settings_toggle(event, self.bot)
+			event.answer.assert_awaited_once()
+			self.assertTrue((await models.get_settings(2))['repeat_list'])
+			await policy.set_member(2, 'repeat_list', False)
+			await settings.settings_dashboard(event, self.bot)
+			self.assertIn(i18n.text(2,'settings.enabled'), screen.await_args.args[3][3][0].text)
 
 	async def test_member_toggle_and_central(self):
 		from managers import permissions as policy

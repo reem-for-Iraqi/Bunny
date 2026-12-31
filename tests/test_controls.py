@@ -462,7 +462,7 @@ class Controls(Case):
 		with patch.object(sending_task, 'send_item', send):
 			await mute_incoming.process_mute_incoming(event, 2)
 			self.assertEqual(sent, ['a'])
-			key = (2, 6, 1)
+			key = (2, 6, 1, 5)
 			self.assertEqual(list(mute_incoming.queues.get(key, [])), ['b'])
 			await mute_incoming.process_mute_incoming(event, 2)
 		self.assertEqual(sent, ['a', 'b'])

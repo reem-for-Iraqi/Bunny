@@ -54,13 +54,10 @@ async def process_start_command(event, db_user_id, clean_text, text, start_kw, p
 			
 		reply_status = settings['reply_status']
 		if reply_status == 'continuous':
-			await start_sending_task(event, reply_to, db_user_id, settings, items, prefix, suffix, loop_forever=True, fallback_mention_id=target_user_id)
+			await start_sending_task(event, reply_to, db_user_id, settings, items, prefix, suffix, fallback_mention_id=target_user_id)
 		else:
 			from handlers.user.interaction_reply import InteractionState
-			if settings['random_send']:
-				import random
-				random.shuffle(items)
-			state = InteractionState(items, prefix, suffix, target_user_id, settings['active_list_id'], db_user_id)
+			state = InteractionState(items, prefix, suffix, target_user_id, settings['active_list_id'], db_user_id, settings['random_send'], list_data['is_ready'])
 			await process_manager.start(db_user_id, event.chat_id, 'interaction', state)
 		return True
 	return False

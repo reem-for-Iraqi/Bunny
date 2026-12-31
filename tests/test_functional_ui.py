@@ -123,6 +123,11 @@ class Screens(ScreenCase):
 		await models.update_settings(2, random_send=0)
 		await self.check_toggle(b'settings_random', 'random_send', 1)
 
+	async def test_repeat_list_toggle_and_order(self):
+		await self.check_toggle(b'settings_repeat_list', 'repeat_list', 1)
+		keys = list(self.buttons())
+		self.assertEqual(keys.index(b'settings_repeat_list'), keys.index(b'settings_random') + 1)
+
 	async def test_f36_reply_mode(self):
 		await models.update_settings(2, reply_status='continuous')
 		await self.check_toggle(b'settings_status', 'reply_status', 'interaction')

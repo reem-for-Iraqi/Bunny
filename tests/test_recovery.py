@@ -30,6 +30,25 @@ class Recovery(Case):
 		await db.complete(archive.create, self.file)
 		return archive.digest(self.file)
 
+	async def test_repeat_preference_round_trip_and_old_archive(self):
+		legacy = await self.create()
+		old_file = self.file.rename(self.root / 'old.bunny')
+		self.assertFalse((await models.get_settings(2))['repeat_list'])
+		await models.update_settings(2, repeat_list=True)
+		current = await self.create()
+		await db.close_pool()
+		await db.archive_job(restore.apply, old_file, legacy)
+		self.assertFalse((await models.get_settings(2))['repeat_list'])
+		self.assertEqual(await models.get_session(2), 'example')
+		self.assertTrue(await models.get_list(1, 2))
+		await models.update_settings(2, repeat_list=True)
+		await db.init_db()
+		self.assertTrue((await models.get_settings(2))['repeat_list'])
+		await models.update_settings(2, repeat_list=False)
+		await db.archive_job(restore.apply, self.file, current)
+		self.assertTrue((await models.get_settings(2))['repeat_list'])
+		self.assertFalse((await models.get_settings(1))['repeat_list'])
+
 	async def test_restore_marker_reported(self):
 		from database import restore
 		from managers import startup

@@ -11,6 +11,8 @@ Bunny tries to delete that person’s incoming messages in a specific chat, subj
 3. To undo the setting, reply with `unmute` or open Muted users (قائمة المكتومين) on the dashboard and tap their name.
 4. To clear all entries, tap Unmute everyone (إلغاء كتم الكل).
 
+Each muted person has separate progress. Deletion continues when the list runs out. With Repeat list enabled, another message starts the next cycle. Each incoming message triggers at most one reply. Switching lists or unmuting and muting again resets progress.
+
 > If you only want silence, use Telegram’s notification settings. Unmuting cannot restore deleted messages.
 
 ## Related guides
