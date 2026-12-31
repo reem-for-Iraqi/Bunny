@@ -125,6 +125,9 @@ class Ownership(Case):
 		await models.update_settings(2, block_transfer=1)
 		await models.save_session(2, 'demo')
 		self.bot = Bot()
+		self.idle = set()
+		self.real_pause = ownership.pause
+		self.enterContext(patch.object(ownership, 'pause', self.pause))
 		self.enterContext(patch.multiple(ownership, users={}, tasks={}, wakes={}, views={}, quiet={}, no_profile=set(),
 			working=set(), loaded=None, PERIOD=3600, CONFIRM_SECONDS=0))
 		self.enterContext(patch.multiple(session_manager, bot_client=self.bot, clients={}, workers={}, ready={}))
@@ -153,14 +156,20 @@ class Ownership(Case):
 			await block_transfer.check_block_transfer(event, 2)
 		await self.settle()
 
+	async def pause(self, uid):
+		self.idle.add(uid)
+		try:
+			return await self.real_pause(uid)
+		finally:
+			self.idle.discard(uid)
+
 	async def settle(self):
-		# يكفي لإنهاء الكتابة على القرص ثم الإرسال دون انتظار الدورة التالية.
-		for _ in range(200):
-			await asyncio.sleep(.001)
-			if not any(event.is_set() for event in ownership.wakes.values()) and not any(
-					ownership.gate(uid).locked() for uid in (2, 'store')):
-				break
-		await asyncio.sleep(.02)
+		"""Wait until every reminder task finished its work and is back to waiting."""
+		for _ in range(2000):
+			if all(uid in self.idle and not ownership.wakes[uid].is_set() for uid in ownership.tasks):
+				return
+			await asyncio.sleep(.005)
+		self.fail('A reminder task never became idle')
 
 	async def tick(self):
 		"""دورة تذكير كاملة كما تنفذها المهمة بعد انقضاء المدة."""
