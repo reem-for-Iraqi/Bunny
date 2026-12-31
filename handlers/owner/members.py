@@ -17,12 +17,14 @@ async def members_dashboard(event, client):
 	users = [u for u in await models.get_all_users() if str(u['user_id']) != str(config.OWNER_ID)]
 	
 	buttons = []
+	resettable = set()
 	from managers import permissions
 	for i, u in enumerate(users, 1):
 		name = u['username'] if u['username'] else str(u['user_id'])
 		data = f"member_show_{u['user_id']}".encode('utf-8')
 		# البند 24 وR03: العضو الممنوع فردياً يظهر بلون، والزر الملوّن وحده هو الذي يصفّر القيود.
 		if any(key[0] == u['user_id'] for key in permissions.member_restricted):
+			resettable.add(u['user_id'])
 			buttons.append([styled_button(f"{i} - {name}", f"member_reset_{u['user_id']}".encode('utf-8'), bg_danger=True)])
 		else:
 			buttons.append([Button.inline(f"{i} - {name}", data)])
@@ -30,6 +32,7 @@ async def members_dashboard(event, client):
 	buttons.append([Button.inline(i18n.text(user_id, 'owner.add_member_btn'), b'member_add')])
 	buttons.append(get_back_button(i18n.text(user_id, 'settings.back'), b'main_menu'))
 	
+	set_state(user_id, 'members_dashboard', dict(resettable=resettable))
 	await send_or_edit(event, client, i18n.text(user_id, 'start.manage_members_btn'), buttons)
 
 async def add_member_start(event, client):
@@ -174,13 +177,20 @@ async def perm_action(event, client, target, tokens):
 	from managers import permissions
 	feature = '_'.join(tokens)
 	if feature in permissions.FEATURES:
-		await permissions.set_member(target, feature, (target, feature) not in permissions.member_restricted)
+		await permissions.set_member(target, feature)
 	return await member_permissions(event, client, target)
 
 
 async def reset_action(event, client, target):
 	# البند 24 وR03: التصفير إجراء مقصود وحده، ويُعاد فيه فحص الهدف وحالة القيود الحالية.
 	from managers import permissions
+	from utils import ui
+	uid = event.sender_id
+	if get_state(uid) != 'members_dashboard' or target not in get_data(uid)['resettable']:
+		return
+	if getattr(event, 'message_id', None) != ui.last_messages.get(uid):
+		return
+	set_state(uid, None)
 	if any(key[0] == target for key in permissions.member_restricted):
 		await permissions.clear_member(target)
 	return await members_dashboard(event, client)
@@ -218,13 +228,13 @@ async def member_manage(event, client):
 	from managers import session_manager
 	if action == 'confirm':
 		return await confirm_purge(event, client, target, tokens[0] if tokens else None)
+	if action == 'reset':
+		return await reset_action(event, client, target)
 	set_state(event.sender_id, None)
 	if action == 'perms':
 		return await member_permissions(event, client, target)
 	if action == 'perm':
 		return await perm_action(event, client, target, tokens)
-	if action == 'reset':
-		return await reset_action(event, client, target)
 	if action == 'show':
 		return await member_card(event, client, target, row)
 	if action == 'purge':
@@ -245,6 +255,6 @@ async def member_manage(event, client):
 def register_owner_handlers(bot):
 	bot.add_event_handler(lambda e: members_dashboard(e, bot), events.CallbackQuery(data=b'owner_members'))
 	bot.add_event_handler(lambda e: add_member_start(e, bot), events.CallbackQuery(data=b'member_add'))
-	bot.add_event_handler(lambda e: member_manage(e, bot), events.CallbackQuery(pattern=b'^member_(?:(?:show|perms|remove|pause|resume|purge)_[0-9]+|perm_[0-9]+_[a-z_]+|confirm_[0-9]+(?:_[0-9a-f]{24})?)$'))
+	bot.add_event_handler(lambda e: member_manage(e, bot), events.CallbackQuery(pattern=b'^member_(?:(?:show|reset|perms|remove|pause|resume|purge)_[0-9]+|perm_[0-9]+_[a-z_]+|confirm_[0-9]+(?:_[0-9a-f]{24})?)$'))
 	bot.add_event_handler(lambda e: add_member_process(e, bot), events.NewMessage(func=lambda e: get_state(e.sender_id) == 'member_add'))
 

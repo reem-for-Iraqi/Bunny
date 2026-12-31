@@ -17,6 +17,7 @@ FEATURES = (
 restricted = set()
 member_restricted = set()
 changes = asyncio.Lock()
+loaded_store = None
 
 
 def store_path():
@@ -27,6 +28,19 @@ def store_path():
 def store_connect():
 	path = store_path()
 	path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+	marker = path.with_name(path.name + '.initialized')
+	if loaded_store == path or marker.exists() or path.exists():
+		conn = sqlite3.connect(path.as_uri() + '?mode=rw', uri=True)
+		try:
+			if conn.execute("SELECT value FROM meta WHERE key='initialized'").fetchone() != ('1',):
+				raise sqlite3.DatabaseError('Invalid permissions metadata')
+			conn.execute('SELECT db_user_id, feature FROM member_restrictions LIMIT 0')
+			if not marker.exists():
+				marker.touch(mode=0o600)
+			return conn
+		except BaseException:
+			conn.close()
+			raise
 	conn = sqlite3.connect(path)
 	conn.execute('CREATE TABLE IF NOT EXISTS meta (key TEXT PRIMARY KEY, value TEXT)')
 	conn.execute("INSERT OR IGNORE INTO meta (key, value) VALUES ('initialized', '1')")
@@ -34,6 +48,7 @@ def store_connect():
 		db_user_id INTEGER NOT NULL, feature TEXT NOT NULL,
 		PRIMARY KEY (db_user_id, feature))''')
 	conn.commit()
+	marker.touch(mode=0o600)
 	return conn
 
 
@@ -84,16 +99,22 @@ async def list_allowed(uid, row):
 
 
 async def load():
+	global loaded_store
 	from managers import client_events
-	rows = await db.fetchall('SELECT feature FROM restricted_features')
-	restricted.clear()
-	restricted.update(row[0] for row in rows)
-	member_restricted.clear()
-	try:
-		member_restricted.update(store_read())
-	except (OSError, sqlite3.Error):
-		# البند 20 مؤجل: تعذّر قراءة الملف لا يفتح ميزات ولا يمنعها؛ تبقى الذاكرة فارغة ويُسجَّل الخطأ.
-		logging.error('تعذّرت قراءة مخزن القيود الفردية')
+	async with changes:
+		rows = await db.fetchall('SELECT feature FROM restricted_features')
+		try:
+			individual = await asyncio.to_thread(store_read)
+		except (OSError, sqlite3.Error):
+			if loaded_store != store_path():
+				raise
+			logging.error('Permission store unavailable, retaining last loaded restrictions')
+			individual = member_restricted.copy()
+		loaded_store = store_path()
+		restricted.clear()
+		restricted.update(row[0] for row in rows)
+		member_restricted.clear()
+		member_restricted.update(individual)
 	client_events.refresh_hooks()
 
 
@@ -108,28 +129,34 @@ async def toggle(feature):
 async def clear_member(uid):
 	# البند 19: الحذف مع البيانات يصفّر قيود العضو الفردية، ولا تعيدها نسخة قديمة لأنها خارج الأرشيف.
 	async with changes:
-		keys = [key for key in member_restricted if key[0] == uid]
-		if keys:
-			# R03: مسح المخزن أولاً؛ فشله يبقي القيود في الذاكرة بدل أن تختفي بلا كتابة.
-			await asyncio.to_thread(store_clear, uid)
-		for key in keys:
-			member_restricted.discard(key)
-		return len(keys)
+		return await db.finish(asyncio.create_task(_clear_member(uid)))
 
 
-async def set_member(uid, feature, restricted_state):
+async def _clear_member(uid):
+	await asyncio.to_thread(store_clear, uid)
+	keys = {key for key in member_restricted if key[0] == uid}
+	member_restricted.difference_update(keys)
+	return len(keys)
+
+
+async def set_member(uid, feature, restricted_state=None):
 	# البنود 17 و22: قيد فردي دائم لا يتجاوز المنع المركزي، ولا يمحو تفضيل العضو عند المنع المركزي.
 	if feature not in FEATURES:
 		raise ValueError('Unknown feature')
 	async with changes:
-		key = (uid, feature)
-		# R03: يُكتب التغيير أولاً ويُلتزم، ثم تُنشر الحالة في الذاكرة؛ فشل الكتابة يبقي الذاكرة السابقة.
-		await db.finish(asyncio.create_task(asyncio.to_thread(store_write, uid, feature, restricted_state)))
-		if restricted_state:
-			member_restricted.add(key)
-		else:
-			member_restricted.discard(key)
-		await db.finish(asyncio.create_task(_apply_member(uid, feature, restricted_state)))
+		if restricted_state is None:
+			restricted_state = (uid, feature) not in member_restricted
+		await db.finish(asyncio.create_task(_persist_member(uid, feature, restricted_state)))
+
+
+async def _persist_member(uid, feature, restricted_state):
+	await asyncio.to_thread(store_write, uid, feature, restricted_state)
+	key = (uid, feature)
+	if restricted_state:
+		member_restricted.add(key)
+	else:
+		member_restricted.discard(key)
+	await _apply_member(uid, feature, restricted_state)
 
 
 async def _apply_member(uid, feature, restricted_state):

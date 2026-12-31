@@ -88,6 +88,37 @@ class Permissions(Case):
 			self.assertIn(b"member_perm_2_send", [item[0].type.data for item in rows])
 			self.assertEqual(buttons[-1][0].text, i18n.text(config.OWNER_ID, "settings.back"))
 
+	async def test_store_loss_does_not_lift_member_denial(self):
+		import sqlite3
+		await policy.set_member(2, 'mute', True)
+		policy.store_path().unlink()
+		await policy.load()
+		with self.assertRaises(sqlite3.Error):
+			await policy.set_member(2, 'mute', False)
+		self.assertFalse(policy.allowed(2, 'mute'))
+		self.assertFalse(policy.store_path().exists())
+		with patch.object(policy, 'loaded_store', None), self.assertRaises(sqlite3.Error):
+			await policy.load()
+		self.assertFalse(policy.store_path().exists())
+
+	async def test_cancel_after_commit_still_enforces(self):
+		committed = asyncio.Event()
+		release = asyncio.Event()
+		async def write(fn, *args):
+			fn(*args)
+			committed.set()
+			await release.wait()
+		with patch.object(asyncio, 'to_thread', write), patch.object(pm, 'cancel_feature') as cancel:
+			task = asyncio.create_task(policy.set_member(2, 'monitor', True))
+			await committed.wait()
+			task.cancel()
+			release.set()
+			with self.assertRaises(asyncio.CancelledError):
+				await task
+			cancel.assert_called_once_with('monitor', only=2)
+		self.assertFalse(policy.allowed(2, 'monitor'))
+		self.assertIn((2, 'monitor'), policy.store_read())
+
 	async def test_member_lifecycle_and_reset(self):
 		from managers import permissions as policy
 		self.enterContext(patch.object(policy, 'member_restricted', set()))
@@ -117,6 +148,10 @@ class Permissions(Case):
 			self.assertTrue(row.style.to_dict()['bg_danger'])
 			# قرار 24: النص لا يتغيّر بالتصفير، ويبقى اسم العضو كما هو.
 			self.assertEqual(row.text, '1 - member')
+		bot = Mock()
+		members.register_owner_handlers(bot)
+		self.assertTrue(any(callable(getattr(c.args[1], 'match', None)) and c.args[1].match(b'member_reset_2')
+			for c in bot.add_event_handler.call_args_list))
 		show.reset_mock()
 		# R03: الزر الملوّن وحده يحمل إجراء التصفير؛ وshow تصفّح فقط.
 		press = Record(sender_id=config.OWNER_ID, data=b'member_reset_2', answer=AsyncMock())
