@@ -27,3 +27,11 @@ class Case(IsolatedAsyncioTestCase):
 			await process_manager.stop(uid)
 		self.assertFalse(process_manager.active_processes)
 		self.assertFalse(exclusions.cache)
+
+	async def reach(self, condition):
+		"""Wait for a state itself, never for a fixed time: disks and runners differ."""
+		for _ in range(2000):
+			if condition():
+				return
+			await asyncio.sleep(.005)
+		self.fail('Timed out waiting for the expected state')

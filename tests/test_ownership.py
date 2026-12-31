@@ -600,15 +600,13 @@ class Ownership(Case):
 	async def test_permission_denial_suspends_and_lifting_resumes(self):
 		await self.incident(501)
 		await permissions.set_member(2, 'transfer', True)
-		await asyncio.sleep(.01)
-		self.assertFalse(ownership.tasks)
+		await self.reach(lambda: not ownership.tasks)
 		self.assertFalse(await ownership.eligible(2))
 		self.assertEqual(len(self.stored()['2']['items']), 1)
 		await permissions.set_member(2, 'transfer', False)
 		self.assertIn(2, ownership.tasks)
 		await permissions.toggle('transfer')
-		await asyncio.sleep(.01)
-		self.assertFalse(ownership.tasks)
+		await self.reach(lambda: not ownership.tasks)
 		await permissions.toggle('transfer')
 		self.assertIn(2, ownership.tasks)
 
