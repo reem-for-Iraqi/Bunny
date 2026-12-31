@@ -24,27 +24,43 @@ def utf16_len(text):
 	return len(str(text).encode('utf-16-le')) // 2
 
 
+def entity_fields(entry):
+	if not isinstance(entry, dict) or not isinstance(entry.get('type'), str):
+		return None
+	cls = ENTITY_TYPES.get(entry['type'])
+	if cls is types.MessageEntityPre:
+		language = entry.get('language')
+		return cls, dict(language=language if isinstance(language, str) else '')
+	if cls is types.MessageEntityTextUrl:
+		url = entry.get('url')
+		if not isinstance(url, str) or not url.strip():
+			return None
+		return cls, dict(url=url)
+	return (cls, {}) if cls else None
+
+
 def build_entities(item, mention_text, prefix, content, suffix, mention_id=None):
-	# البند 164: إعادة بناء إزاحات الكيانات بعد المنشن والبادئة، وإسقاط أي كيان خارج نص العنصر.
 	stored = item.get('entities') if isinstance(item, dict) else None
-	if not stored:
+	if not isinstance(stored, list) or not stored:
 		return None
 	head = utf16_len(mention_text) + utf16_len(prefix)
-	end = head + utf16_len(content)
+	bounds = {0}
+	end = 0
+	for char in content:
+		end += 2 if ord(char) > 65535 else 1
+		bounds.add(end)
 	built = []
 	for entry in stored:
-		cls = ENTITY_TYPES.get(entry.get('type'))
-		if cls is None:
-			continue
-		offset, length = head + entry['offset'], entry['length']
-		if offset < head or length <= 0 or offset + length > end:
+		fields = entity_fields(entry)
+		if not fields:
 			return None
-		extra = {'url': entry['url']} if entry.get('url') else {}
-		if cls is types.MessageEntityPre:
-			# R13: لغة الكتلة جزء من الكيان؛ القديم بلا لغة يُبنى بلغة فارغة صالحة.
-			language = entry.get('language')
-			extra['language'] = language if isinstance(language, str) else ''
-		built.append(cls(offset=offset, length=length, **extra))
+		offset, length = entry.get('offset'), entry.get('length')
+		if type(offset) is not int or type(length) is not int or length <= 0:
+			return None
+		if offset not in bounds or offset + length not in bounds:
+			return None
+		cls, extra = fields
+		built.append(cls(offset=head + offset, length=length, **extra))
 	if mention_id:
 		built.insert(0, types.MessageEntityMentionName(0, utf16_len(mention_text) - 1, mention_id))
 	return built or None
@@ -117,7 +133,7 @@ async def resolve_name(client, mention_id, entities=None):
 		# R12: لا يُستبدل الاسم الغائب برقم؛ يُجرَّب الاسم ثم اللقب ثم المعرّف النصي، وإلا يتوقف الإرسال.
 		name = (getattr(entity, 'first_name', '') or getattr(entity, 'title', '')
 			or getattr(entity, 'username', '') or '')
-		if not name:
+		if not isinstance(name, str) or not name.strip():
 			raise ValueError('No usable name')
 	except Exception as exc:
 		# البند 101: لا يُرسل رقم مكان الاسم؛ تعذّر التحقق يوقف الإرسال برسالة للمالك.
@@ -225,6 +241,9 @@ async def try_item(client, chat_id, item, *args, **kwargs):
 		return False
 	try:
 		await send_item(client, chat_id, item, *args, **kwargs)
+	except TimeoutError:
+		logging.warning('Send outcome unknown after timeout')
+		return False
 	except errors.MessageTooLongError as exc:
 		logging.warning('Item skipped: %s', type(exc).__name__)
 		return False
@@ -243,6 +262,8 @@ async def try_item(client, chat_id, item, *args, **kwargs):
 
 async def resolve_candidate(client, user_id, chat_id, candidate, fallback_mention_id):
 	# R17: حلّ المرجع في دالة واحدة، وفشله يرجع إلى المنشن بلا كسر الحلقة.
+	if candidate is None:
+		return None, fallback_mention_id
 	try:
 		return await reply_target.resolve(client, user_id, chat_id, candidate, fallback_mention_id)
 	except Exception:
@@ -251,6 +272,7 @@ async def resolve_candidate(client, user_id, chat_id, candidate, fallback_mentio
 
 async def task_loop(client, chat_id, user_id, items, prefix, suffix, loop_forever, reply_to, mention_id, fallback_mention_id, is_random, interval):
 	origin = reply_to
+	explicit = mention_id
 	# البند 100: ذاكرة أسماء داخل هذه العملية وحدها، تُحرَّر مع نهايتها.
 	entities = {}
 	try:
@@ -268,10 +290,11 @@ async def task_loop(client, chat_id, user_id, items, prefix, suffix, loop_foreve
 				# البنود 99 و102 مع R12: الرد رابط بصري والمنشن هو المرجع؛ الحل مرة واحدة لكل مرشح
 				# ولا جلب لكل عنصر، ويُعاد فقط عند وصول مرجع جديد من الشخص.
 				if fallback_mention_id:
-					candidate = reply_to or reply_target.anchor(user_id, chat_id, fallback_mention_id) or origin
-					if candidate is not None and candidate != validated:
+					candidate = reply_target.candidate(user_id, chat_id, fallback_mention_id, reply_to, origin)
+					if candidate != validated or candidate is None:
 						validated = candidate
 						reply_to, mention_id = await resolve_candidate(client, user_id, chat_id, candidate, fallback_mention_id)
+						mention_id = explicit or mention_id
 						if asyncio.current_task().cancelling():
 							return
 				if not await try_item(client, chat_id, item, prefix, suffix, reply_to=reply_to, mention_id=mention_id, entities=entities):

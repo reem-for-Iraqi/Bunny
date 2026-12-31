@@ -1,3 +1,4 @@
+import re
 from collections import Counter
 from functools import lru_cache
 
@@ -29,11 +30,13 @@ def find_symbol(text, symbol, start=0):
 	if not symbol:
 		return -1
 	index = start
+	pattern = re.compile(re.escape(symbol), re.I)
 	while True:
-		index = text.find(symbol, index)
-		if index == -1:
+		match = pattern.search(text, index)
+		if not match:
 			return -1
-		if text.startswith(symbol * 2, index):
+		index = match.start()
+		if pattern.match(text, match.end()):
 			index += len(symbol) * 2
 			continue
 		if symbol == '/' and in_url(text, index):

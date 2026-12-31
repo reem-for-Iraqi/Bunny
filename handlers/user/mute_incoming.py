@@ -197,7 +197,8 @@ async def deliver(event, key, settings):
 		queues.pop(key)
 		return
 	task.ready = queues[key].ready
-	await send_from(queues[key], event.client, chat_id, mention_id=event.sender_id, valid=valid)
+	mention = None if getattr(event, 'is_group', False) and event.sender_id == chat_id else event.sender_id
+	await send_from(queues[key], event.client, chat_id, mention_id=mention, valid=valid)
 	if not queues.get(key):
 		queues.pop(key, None)
 

@@ -10,6 +10,39 @@ from managers import access, client_events, process_manager as manager, session_
 from tests.support import Case
 
 class Controls(Case):
+	async def test_deleted_anchor_and_uncertain_item(self):
+		from handlers.user import reply_target as refs
+		client = AsyncMock()
+		refs.remember(2, 5, 12, 7)
+		self.addCleanup(refs.drop_account, 2)
+		calls = []
+		async def send(client, chat, item, *args, **kw):
+			calls.append((item, kw['reply_to']))
+			if item == 'first':
+				refs.forget(2, 5, [12])
+				refs.remember(2, 5, 19, 7)
+				refs.arrived(2, 5, 7, 19)
+			elif item == 'second':
+				raise TimeoutError
+		with patch.object(sending_task, 'send_item', send):
+			await sending_task.task_loop(client, 5, 2, ['first','second','third'], '', '', False, 12, None, 7, False, 0)
+		self.assertEqual(calls, [('first',12), ('second',19), ('third',19)])
+		client.get_messages.assert_not_awaited()
+
+	async def test_formatted_text_round_trip_and_invalid_ranges(self):
+		from handlers.user import list_editor
+		from managers import keywords
+		from telethon import types
+		message = Record(message='😀code', entities=[types.MessageEntityPre(2, 4, 'py')])
+		item, = list_editor.lines_with_entities(message)
+		entity, = sending_task.build_entities(item, '', '!', item['content'], '')
+		self.assertEqual((entity.offset, entity.length, entity.language), (3, 4, 'py'))
+		for invalid in (None, {}, dict(type='pre'), dict(type='bold', offset=1, length=1),
+				dict(type='texturl', offset=2, length=4), dict(type='unknown', offset=0, length=2)):
+			item['entities'] = [invalid]
+			self.assertIsNone(sending_task.build_entities(item, '', '', item['content'], ''))
+		self.assertEqual(keywords.find_symbol('İAxxXxyXX', 'xx'), 7)
+
 	async def test_pause(self):
 		await models.save_session(2, 'demo')
 		await manager.start(2, 3, 'send', asyncio.sleep(30))
@@ -229,7 +262,7 @@ class Controls(Case):
 		update = types.UpdateNewMessage(message=message, pts=1, pts_count=1)
 		client = Mock()
 		client._bunny_bound = False
-		with patch.object(client_events, 'user_message_handler'), patch.object(client_events, 'deleted_handler'), patch.object(client_events, 'migration_handler', Mock()) as handler:
+		with patch.object(client_events, 'user_message_handler'), patch.object(client_events, 'deleted_handler'), patch.object(client_events, 'migration_handler', Mock()):
 			client_events.register_user_client_handlers(client, 2)
 		raw = [call.args[1] for call in client.add_event_handler.call_args_list if call.args[0].keywords.get('db_user_id') == 2 and isinstance(call.args[1], events.Raw)]
 		self.assertEqual(len(raw), 1)

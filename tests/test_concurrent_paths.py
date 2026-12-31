@@ -97,6 +97,30 @@ class InFlight(screens.ScreenCase):
 		mute.revoke('mute')
 		self.assertNotIn(ticket, mute.checking)
 
+	async def test_invalidated_anonymous_commands_never_persist(self):
+		client = AsyncMock()
+		event = Row(client=client, chat_id=7, message=Row(id=18))
+		with patch.dict(sessions.clients, {2:client}), patch.object(mute, 'confirm', {}):
+			await mute.ask_group(2, event, 7, ('chat','target'))
+			first, = mute.confirm
+			await mute.ask_group(2, event, 7, ('chat','target'))
+			self.assertNotIn(first, mute.confirm)
+			record, = mute.confirm.values()
+			for item in (dict(record, client=None), dict(record, target_id=8), dict(record, expires=0)):
+				await mute.confirm_group(item)
+			with patch.object(access, 'membership', AsyncMock(return_value=None)):
+				await mute.confirm_group(record)
+			with patch.object(permissions, 'allowed', return_value=False):
+				await mute.confirm_group(record)
+			self.assertFalse(await models.is_user_muted(2, 7, 7))
+			record['expires'] = 0
+			self.bot.send_message.side_effect = OSError
+			await mute.ask_group(2, event, 7, ('chat','target'))
+			self.assertFalse(mute.confirm)
+			with patch.object(sessions, 'bot_client', None):
+				await mute.ask_group(2, event, 7, ('chat','target'))
+			self.assertFalse(mute.confirm)
+
 	async def test_anonymous_command_requires_consent_before_storage(self):
 		from handlers.user import mute_cmd, mute as panel
 		client = AsyncMock()
@@ -120,7 +144,6 @@ class InFlight(screens.ScreenCase):
 			self.assertFalse(mute.confirm)
 
 	async def test_anonymous_group_mute_needs_confirmation(self):
-		from handlers.user import mute as mute_panel
 		await models.add_muted_user(2, 7, 'test', 7, 'group')
 		event = Row(client=AsyncMock(), chat_id=7, sender_id=7, is_group=True, delete=AsyncMock(), id=40, message=Row(date=None))
 		with patch.multiple(mute, checking={}, pending={}, queues={}, since={}, confirm={}):
@@ -139,6 +162,7 @@ class InFlight(screens.ScreenCase):
 		# الخاص ليس مجموعة: الكتم الشخصي يبقى فورياً بلا تنبيه.
 		await models.add_muted_user(2, 9, 'private', 9, 'person')
 		private = Row(client=AsyncMock(), chat_id=9, sender_id=9, is_private=True, delete=AsyncMock(), id=41, message=Row(date=None))
+		private.client.get_entity.return_value = Row(first_name='Name')
 		with patch.multiple(mute, checking={}, pending={}, queues={}, since={}, confirm={}):
 			self.assertTrue(await mute.process_mute_incoming(private, 2))
 		private.delete.assert_awaited_once()
@@ -408,7 +432,7 @@ class InFlight(screens.ScreenCase):
 		from managers import health, keep_online
 		# البند 146: الانتظار = المدة المطلوبة + هامش 4 ثوانٍ، وقابل للإلغاء.
 		client = AsyncMock()
-		client.is_connected.return_value = True
+		client.is_connected = Mock(return_value=True)
 		client.side_effect = [errors.FloodWaitError(None, capture=200), asyncio.CancelledError]
 		waits = []
 		async def sleep(seconds):

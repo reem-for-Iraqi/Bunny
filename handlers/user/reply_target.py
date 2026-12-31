@@ -1,6 +1,5 @@
 """Resolve a reply only within the original chat and for a known sender."""
-import asyncio
-from telethon import errors, types
+from telethon import types
 
 async def lookup(call):
 	# البند 150: سياسة الانتظار والإعادة مشتركة في managers.retry بدل نسخة خاصة هنا.
@@ -17,11 +16,20 @@ async def sender(event):
 restored = {}
 # البند 98: رسالة الرد تُبنى من بيانات الحدث، فلا جلب لكل إرسال؛ وحدث الحذف يُبطل المرجع.
 known = {}
+deleted = {}
+
+
+def candidate(account, chat, uid, current, original):
+	target = current or original
+	if (account, chat, target) in deleted:
+		return anchor(account, chat, uid)
+	return current or anchor(account, chat, uid) or original
 
 
 def remember(account, chat, message_id, uid):
 	# R12: الحالة لكل حساب وُلدت فيه، فلا تتشاركها الحسابات على المحادثة نفسها.
 	if chat and message_id and uid:
+		deleted.pop((account, chat, message_id), None)
 		known[(account, chat, message_id, uid)] = True
 		if len(known) > 4096:
 			known.pop(next(iter(known)))
@@ -29,6 +37,11 @@ def remember(account, chat, message_id, uid):
 
 def forget(account, chat, message_ids):
 	for message_id in message_ids or ():
+		deleted[account, chat, message_id] = True
+		if len(deleted) > 4096:
+			deleted.pop(next(iter(deleted)))
+		for key in [k for k, mid in fresh.items() if k[:2] == (account, chat) and mid == message_id]:
+			fresh.pop(key, None)
 		for key in [k for k in known if k[0] == account and k[1] == chat and k[2] == message_id]:
 			known.pop(key, None)
 
@@ -38,7 +51,7 @@ fresh = {}
 
 def drop_account(account):
 	# R16: إيقاف الحساب أو إزالته يُفرغ حالته المرجعية، فلا يبقى مرجع قديم بعد إعادة التشغيل.
-	for store in (known, fresh, restored):
+	for store in (known, fresh, restored, deleted):
 		for key in [k for k in store if k[0] == account]:
 			store.pop(key, None)
 
