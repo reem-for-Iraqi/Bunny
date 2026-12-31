@@ -90,8 +90,8 @@ class Upgrade(Case):
 
 	async def test_session_is_part_of_the_comparison(self):
 		await models.save_session(2, 'first')
-		original = {name: migration.columns(db_, name) for db_ in [sqlite3.connect(config.DB_PATH)] for name in migration.tables}
 		with closing(sqlite3.connect(config.DB_PATH)) as conn:
+			original = {name: migration.columns(conn, name) for name in migration.tables}
 			before = migration.fingerprint(conn, original)
 			self.assertEqual(before, migration.fingerprint(conn, original))
 			# إعادة تشفير القيمة نفسها ليست تغييرًا، أما قيمة مختلفة فتغيير.

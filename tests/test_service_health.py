@@ -772,7 +772,7 @@ class Setup(test_setup_env.SetupTests):
 		self.assertFalse(setup_env.SETUP_PENDING.exists())
 
 	def test_changed_settings_file_is_not_overwritten(self):
-		setup_env.ENV.write_text('A=1\n')
+		setup_env.ENV.write_bytes(b'A=1\n')
 		with self.assertRaisesRegex(SystemExit, 'changed during setup'):
 			setup_env.save({'B': '2'}, b'A=0\n')
 		self.assertEqual(setup_env.ENV.read_text(), 'A=1\n')
@@ -965,10 +965,10 @@ class Backups(Case):
 		async def verify(bot_, channel, state, folder):
 			self.assertEqual(backups.state()['pending']['id'], 4)
 			return True
-		with patch.dict(os.environ, BACKUP_PASSWORD='fixture'), patch.object(backups, 'verify_upload', verify):
+		with patch.dict(os.environ, BACKUP_PASSWORD='x'), patch.object(backups, 'verify_upload', verify):
 			await backups.upload(bot, 'channel', data, self.root)
 		self.assertEqual(bot.send_file.await_args.kwargs, dict(force_document=True, silent=True))
-		with patch.dict(os.environ, BACKUP_PASSWORD='fixture'), patch.object(backups, 'verify_upload', AsyncMock(return_value=False)), \
+		with patch.dict(os.environ, BACKUP_PASSWORD='x'), patch.object(backups, 'verify_upload', AsyncMock(return_value=False)), \
 				self.assertRaises(backups.InvalidBackup):
 			await backups.upload(bot, 'channel', data, self.root)
 

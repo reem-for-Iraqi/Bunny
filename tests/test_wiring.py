@@ -275,7 +275,7 @@ class Service(Case):
 		incident.recovered.assert_awaited_once_with()
 
 	async def test_rescue_needs_original_key_and_offers_owner_panel_only(self):
-		with patch.object(config, 'DB_PATH', str(self.root / 'absent.db')), patch.dict(os.environ, BACKUP_PASSWORD='fixture'):
+		with patch.object(config, 'DB_PATH', str(self.root / 'absent.db')), patch.dict(os.environ, BACKUP_PASSWORD='x'):
 			async def check():
 				self.setup_logging.assert_called_once_with()
 				with patch.object(advanced, 'panel', AsyncMock()) as panel, patch.object(start, 'start_handler') as home:

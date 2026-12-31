@@ -577,11 +577,10 @@ class Reminders(Case):
 
 class Upkeep(Case):
 	async def test_process_starts_with_private_files(self):
-		before = os.umask(0o022)
-		self.addCleanup(os.umask, before)
-		with patch.object(main, 'recovery_mode', side_effect=SystemExit), self.assertRaises(SystemExit):
+		# Windows keeps only part of the mask, so the request itself is checked.
+		with patch.object(main.os, 'umask') as mask, patch.object(main, 'recovery_mode', side_effect=SystemExit), self.assertRaises(SystemExit):
 			await main.main()
-		self.assertEqual(os.umask(0o022), 0o077)
+		mask.assert_called_once_with(0o077)
 
 	async def test_existing_database_is_not_recovery_mode(self):
 		with patch.dict(os.environ, BACKUP_PASSWORD='x'):

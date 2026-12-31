@@ -265,7 +265,7 @@ class Storage(Case):
 		await db.cached('SELECT 1')
 		self.assertEqual((await db.cached('SELECT 5'))[0], 5)
 		if db.pool is None:
-			await db.connect() if asyncio.iscoroutinefunction(db.connect) else await asyncio.to_thread(db.connect)
+			await asyncio.to_thread(db.connect)
 		self.addAsyncCleanup(db.close_pool)
 		db.pool.close()
 		self.assertEqual((await db.cached('SELECT 6'))[0], 6)

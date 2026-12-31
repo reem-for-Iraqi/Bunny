@@ -171,7 +171,7 @@ class Storage(Case):
 	async def test_encrypted_writer_reaches_the_disk(self):
 		calls = []
 		path = self.root / 'x'
-		with path.open('wb') as raw, patch.dict(os.environ, BACKUP_PASSWORD='fixture'):
+		with path.open('wb') as raw, patch.dict(os.environ, BACKUP_PASSWORD='x'):
 			file = Record(write=raw.write, flush=lambda: calls.append('flush') or raw.flush(), fileno=raw.fileno, tell=raw.tell)
 			with patch.object(archive.os, 'fsync', side_effect=lambda fd: calls.append('fsync')):
 				writer = archive.Writer(file)
@@ -180,7 +180,7 @@ class Storage(Case):
 		self.assertEqual(calls[-2:], ['flush', 'fsync'])
 
 	async def test_archive_key_cost_is_fixed(self):
-		with patch.dict(os.environ, BACKUP_PASSWORD='fixture'), patch.object(archive, 'Scrypt') as scrypt:
+		with patch.dict(os.environ, BACKUP_PASSWORD='x'), patch.object(archive, 'Scrypt') as scrypt:
 			scrypt.return_value.derive.return_value = b'k' * 32
 			archive.cipher(b's' * 16)
 		scrypt.assert_called_once_with(salt=b's' * 16, length=32, n=65536, r=8, p=1)
