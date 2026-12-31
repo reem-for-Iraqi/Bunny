@@ -52,6 +52,8 @@ def entity_dict(entity, offset, length):
 	if name not in ENTITY_TYPES or offset < 0 or length <= 0:
 		return None
 	entry = dict(type=name, offset=offset, length=length)
+	if name == 'pre':
+		entry['language'] = getattr(entity, 'language', '') or ''
 	url = getattr(entity, 'url', None)
 	if url:
 		entry['url'] = url
@@ -195,19 +197,35 @@ def album_key(event, grouped):
 	return event.sender_id, getattr(event, 'chat_id', None), grouped
 
 
-def buffer_album_part(event, client, data, grouped):
+async def buffer_album_part(event, client, data, grouped):
 	key = album_key(event, grouped)
-	entry = bot_albums.setdefault(key, dict(parts=[], ids=set(), data=data, client=client))
+	entry = bot_albums.get(key)
+	if entry and entry['data'] is not data:
+		drop_album(key)
+		entry = None
+	first = entry is None
+	if first:
+		set_state(event.sender_id, 'list_ask_content', data)
+		task = draft_downloads.enqueue(event, data, download_album, lambda: flush_album(key))
+		if not task:
+			return await show_count(event, client, data, 'failed', draft_downloads.count(data, 0))
+		entry = dict(parts=[], ids=set(), data=data, client=client, task=task)
+		bot_albums[key] = entry
+		task.add_done_callback(lambda done: release_album(key, done))
 	mid = getattr(event.message, 'id', None)
-	if mid is not None and mid in entry['ids']:
+	if mid in entry['ids'] or len(entry['parts']) >= MAX_ALBUM_PARTS:
 		return
 	if mid is not None:
 		entry['ids'].add(mid)
-	if len(entry['parts']) >= MAX_ALBUM_PARTS:
-		return
 	entry['parts'].append(event)
-	if entry.get('task') is None:
-		entry['task'] = asyncio.create_task(flush_album(key))
+	await event.delete()
+	if first and get_data(event.sender_id) is data:
+		await show_count(event, client, data, 'media_added', draft_downloads.count(data, 1))
+
+
+def release_album(key, task):
+	if bot_albums.get(key, {}).get('task') is task:
+		bot_albums.pop(key, None)
 
 
 def drop_album(key):
@@ -225,7 +243,7 @@ async def flush_album(key):
 	parts = sorted(entry['parts'], key=lambda part: getattr(part.message, 'id', 0) or 0)
 	group = SimpleNamespace(client=entry['client'], sender_id=parts[0].sender_id,
 		chat_id=getattr(parts[0], 'chat_id', None), parts=parts, message=parts[0].message)
-	await add_album(group, entry['client'], entry['data'])
+	return group
 
 
 def drop_account(user_id):
@@ -243,23 +261,12 @@ async def flush_pending(user_id):
 			await asyncio.gather(task, return_exceptions=True)
 
 
-async def add_album(event, client, data):
-	task = draft_downloads.enqueue(event, data, download_album)
-	if task is None:
-		return await show_count(event, client, data, 'failed', draft_downloads.count(data, 0))
-	set_state(event.sender_id, 'list_ask_content', data)
-	await asyncio.sleep(0)
-	if task.done() and not task.cancelled() and not task.result():
-		return await show_count(event, client, data, 'failed', draft_downloads.count(data, 0))
-	await show_count(event, client, data, 'media_added', draft_downloads.count(data, 0))
-
-
 async def add_content(event, client, data, text):
 	uid = event.sender_id
 	media = event.message.media
 	grouped = getattr(event.message, 'grouped_id', None)
 	if grouped is not None and not getattr(event, 'parts', None):
-		return buffer_album_part(event, client, data, grouped)
+		return await buffer_album_part(event, client, data, grouped)
 	album = bool(getattr(event, 'parts', None))
 	if album or (media and not isinstance(media, types.MessageMediaWebPage)):
 		task = draft_downloads.enqueue(event, data, download_album if album else download)

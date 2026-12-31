@@ -9,7 +9,7 @@ slots = asyncio.Semaphore(4)
 active = set()
 
 
-def enqueue(event, data, download):
+def enqueue(event, data, download, prepare=None):
 	if len(active) >= TOTAL or len(data.get('downloads', ())) >= PER_DRAFT:
 		return None
 	pending = data.setdefault('downloads', set())
@@ -17,7 +17,7 @@ def enqueue(event, data, download):
 		data['parallel'] = asyncio.Semaphore(2)
 	index = len(data['items'])
 	data['items'].append(None)
-	task = asyncio.create_task(fill(event, data, index, download))
+	task = asyncio.create_task(fill(event, data, index, download, prepare))
 	active.add(task)
 	pending.add(task)
 	task.add_done_callback(active.discard)
@@ -25,8 +25,12 @@ def enqueue(event, data, download):
 	return task
 
 
-async def fill(event, data, index, download):
+async def fill(event, data, index, download, prepare=None):
 	try:
+		if prepare:
+			event = await prepare()
+			if ui.get_data(event.sender_id) is not data:
+				return
 		async with data['parallel'], slots:
 			items = await download(event, data)
 	except Exception as exc:

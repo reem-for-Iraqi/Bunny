@@ -100,8 +100,8 @@ async def check_block_transfer(event, db_user_id):
 		peer = await event.get_input_chat()
 	except Exception:
 		return await unreachable(db_user_id, msg)
-	await db.run(mark(RUNNING))
 	found = await previous_owner.lookup(client, msg, db_user_id, match)
+	await db.run(mark(RUNNING))
 	settled = await reject(client, peer, msg, db_user_id, match, found)
 	await db.run(mark(DONE if settled else RUNNING))
 	if settled and bot and found:
