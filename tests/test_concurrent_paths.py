@@ -341,6 +341,17 @@ class InFlight(screens.ScreenCase):
 		self.assertEqual(rows[1]['entities'][0], dict(type='bold', offset=0, length=5))
 		self.assertNotIn('entities', rows[0])
 
+	async def test_invalid_entities_fall_back_and_keep_the_mention(self):
+		# R13: كيان مخالف يُسقط إلى النص الصرف مع الحفاظ على المنشن المولّد، وبلا إرسال ثانٍ.
+		client = AsyncMock()
+		client.get_entity.return_value = Row(first_name="سام")
+		item = dict(type="text", content="مرحبا", entities=[dict(type="bold", offset=0, length=99)])
+		await sending_task.send_item(client, 7, item, mention_id=9)
+		client.send_message.assert_awaited_once()
+		call = client.send_message.await_args
+		text, entities = call.kwargs["parse_mode"](call.args[1])
+		self.assertEqual(text, "سام مرحبا")
+		self.assertEqual(entities[0].user_id, 9)
 	async def test_pre_entity_keeps_language(self):
 		# R13: لغة كتلة pre تُحفظ، والقديم بلا لغة يُبنى بلغة فارغة صالحة بلا انهيار.
 		from telethon import types as tg_types
