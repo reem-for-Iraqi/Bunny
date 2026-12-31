@@ -96,7 +96,10 @@ async def clear_all_muted(event, client):
 async def group_confirm(event, client, yes):
 	from handlers.user import mute_incoming
 	data = event.data.decode() if isinstance(event.data, bytes) else str(event.data)
-	record = mute_incoming.take_confirm(data.rsplit('_', 1)[-1])
+	token = data.rsplit('_', 1)[-1]
+	if mute_incoming.confirm.get(token, {}).get('user_id') != event.sender_id:
+		return
+	record = mute_incoming.take_confirm(token)
 	try:
 		await event.delete()
 	except Exception:

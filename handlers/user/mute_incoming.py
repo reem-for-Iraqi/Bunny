@@ -216,13 +216,24 @@ def clear_confirms(user_id, chat_id=None, target_id=None):
 		confirm.pop(token, None)
 
 
-async def ask_group(db_user_id, event, target_id):
+def pending_question(uid, chat, target, command):
+	now = time.monotonic()
+	for token, record in list(confirm.items()):
+		if record['expires'] < now:
+			confirm.pop(token, None)
+		elif (record['user_id'], record['chat_id'], record['target_id']) == (uid, chat, target):
+			if command:
+				confirm.pop(token, None)
+			else:
+				return True
+	return len(confirm) >= 512
+
+
+async def ask_group(db_user_id, event, target_id, command=None):
 	# البند 86: هوية مجموعة قد تكون عدة مشرفين، فلا حذف قبل موافقة صريحة، وتنبيه واحد لكل حالة.
 	# R06: تنبيه واحد لكل حالة، ولا يُعاد السؤال لكل رسالة بعد قبول الكتم.
-	for record in confirm.values():
-		if record['user_id'] == db_user_id and record['expires'] >= time.monotonic() \
-			and (record['chat_id'], record['target_id']) == (event.chat_id, target_id):
-			return True
+	if pending_question(db_user_id, event.chat_id, target_id, command):
+		return True
 	from managers import session_manager
 	from telethon import Button
 	from utils import localization as i18n
@@ -231,11 +242,13 @@ async def ask_group(db_user_id, event, target_id):
 		return True
 	token = secrets.token_hex(8)
 	record = dict(user_id=db_user_id, client=event.client, chat_id=event.chat_id, target_id=target_id,
-		message_id=getattr(getattr(event, 'message', None), 'id', None), settings=await models.get_settings(db_user_id),
+		message_id=getattr(getattr(event, 'message', None), 'id', None), command=command,
+		settings=None if command else await models.get_settings(db_user_id),
 		expires=time.monotonic() + CONFIRM_TTL)
 	buttons = [[Button.inline(i18n.text(db_user_id, 'mute.confirm_yes'), f'mute_group_yes_{token}'.encode()),
 		Button.inline(i18n.text(db_user_id, 'mute.confirm_no'), f'mute_group_no_{token}'.encode())]]
 	confirm[token] = record
+	asyncio.get_running_loop().call_later(CONFIRM_TTL, confirm.pop, token, None)
 	try:
 		await bot.send_message(db_user_id, i18n.text(db_user_id, 'mute.confirm_group'), buttons=buttons)
 	except Exception as e:
@@ -245,7 +258,25 @@ async def ask_group(db_user_id, event, target_id):
 	return True
 
 
+async def accept_mute(record):
+	from datetime import datetime, timezone
+	from managers import access, session_manager
+	uid, chat = record['user_id'], record['chat_id']
+	user = await access.membership(uid)
+	if not user or not user['is_approved'] or user['is_paused']:
+		return
+	if chat != record['target_id'] or session_manager.clients.get(uid) is not record['client']:
+		return
+	if uid in process_manager.blocked or not permissions.allowed(uid, 'mute') or time.monotonic() > record['expires']:
+		return
+	chat_name, target_name = record['command']
+	await models.add_muted_user(uid, chat, chat_name, chat, target_name)
+	mark_muted(uid, chat, chat, datetime.now(timezone.utc).replace(microsecond=0), record['message_id'])
+
+
 async def confirm_group(record):
+	if record.get('command'):
+		return await accept_mute(record)
 	# البند 86: بعد «نعم» تُحذف الرسالة وتُعالج كالمسار العادي، وبفشل الحذف لا رد (البند 45).
 	try:
 		await record['client'].delete_messages(record['chat_id'], [record['message_id']])
@@ -329,7 +360,7 @@ async def handle_muted(event, db_user_id: int, ticket, reply_enabled: bool, targ
 	mid = getattr(getattr(event, 'message', None), 'id', None)
 	if before_start(start, date, mid):
 		return True
-	if target_id == chat_id and getattr(event, 'is_group', False) and reply_enabled:
+	if target_id == chat_id and getattr(event, 'is_group', False) and start is None and reply_enabled:
 		return await ask_group(db_user_id, event, target_id)
 	try:
 		await event.delete()

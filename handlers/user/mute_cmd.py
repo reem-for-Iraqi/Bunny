@@ -1,5 +1,5 @@
 from database import models
-from handlers.user.mute_incoming import mark_muted, unmuted
+from handlers.user.mute_incoming import ask_group, mark_muted, unmuted
 from managers import client_events
 
 async def process_mute_command(event, db_user_id, clean_text, mute_kw, unmute_kw):
@@ -19,6 +19,8 @@ async def process_mute_command(event, db_user_id, clean_text, mute_kw, unmute_kw
 					chat_name = getattr(event.chat, 'title', 'Private')
 				
 				if clean_text == mute_kw:
+					if target_id == event.chat_id and getattr(event, 'is_group', False):
+						return await ask_group(db_user_id, event, target_id, (chat_name, target_name))
 					await models.add_muted_user(db_user_id, event.chat_id, chat_name, target_id, target_name)
 					mark_muted(db_user_id, event.chat_id, target_id, getattr(getattr(event, 'message', None), 'date', None),
 						getattr(getattr(event, 'message', None), 'id', None))

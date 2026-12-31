@@ -97,6 +97,28 @@ class InFlight(screens.ScreenCase):
 		mute.revoke('mute')
 		self.assertNotIn(ticket, mute.checking)
 
+	async def test_anonymous_command_requires_consent_before_storage(self):
+		from handlers.user import mute_cmd, mute as panel
+		client = AsyncMock()
+		event = Row(client=client, chat_id=7, chat=None, is_group=True, delete=AsyncMock(),
+			message=Row(id=52, reply_to_msg_id=51), get_reply_message=AsyncMock(return_value=Row(sender_id=7, sender=None)))
+		with patch.dict(sessions.clients, {2:client}), patch.multiple(mute, confirm={}, since={}):
+			for yes in (False, True):
+				await mute_cmd.process_mute_command(event, 2, 'm', 'm', 'u')
+				self.assertFalse(await models.is_user_muted(2, 7, 7))
+				token, = mute.confirm
+				click = Row(sender_id=3, data=f'mute_group_yes_{token}'.encode(), delete=AsyncMock())
+				await panel.group_confirm(click, self.bot, True)
+				self.assertIn(token, mute.confirm)
+				click.sender_id = 2
+				await panel.group_confirm(click, self.bot, yes)
+				self.assertFalse(mute.confirm)
+				self.assertEqual(bool(await models.is_user_muted(2, 7, 7)), yes)
+			client.delete_messages.assert_not_awaited()
+			await mute.process_mute_incoming(Row(client=client, sender_id=7, chat_id=7, message=Row(id=60),
+				is_group=True, delete=AsyncMock()), 2)
+			self.assertFalse(mute.confirm)
+
 	async def test_anonymous_group_mute_needs_confirmation(self):
 		from handlers.user import mute as mute_panel
 		await models.add_muted_user(2, 7, 'test', 7, 'group')
