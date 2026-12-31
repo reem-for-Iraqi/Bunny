@@ -5,7 +5,6 @@ from contextlib import closing
 from pathlib import Path
 import re
 import sys
-import time
 import tempfile
 import warnings
 
@@ -155,7 +154,13 @@ def interactive(automatic, original, missing):
         ar = lang == '1'
         fresh = automatic and not original
         if fresh:
-            check_fresh_install()
+            from database import vault
+            legacy = Path('database/account_manager.db')
+            if legacy.is_file() and not os.path.lexists(vault.key_path()):
+                verify_legacy(legacy)
+                fresh = False
+            else:
+                check_fresh_install()
         values = collect(ar, missing)
         if fresh:
             confirm_install(ar)
@@ -201,13 +206,7 @@ def prepare_storage(fresh):
         raise SystemExit('Setup key path changed. Restore the original key.')
     if create and db.is_file() and db.stat().st_size:
         # البندان 2 و4: نسخة أصلية منفصلة ومتحققة قبل إنشاء المفتاح الجديد، ثم الترقية بلا أمر يدوي.
-        import shutil
-        import sqlite3
-        copy = db.with_name(f'{db.name}-pre-upgrade-{int(time.time())}.sqlite')
-        shutil.copy2(db, copy)
-        with closing(sqlite3.connect(f'file:{copy}?mode=ro', uri=True)) as trial:
-            if trial.execute('PRAGMA integrity_check').fetchone()[0] != 'ok':
-                raise SystemExit('Rollback copy failed verification / فشل التحقق من نسخة الرجوع')
+        copy_legacy(db)
         asyncio.run(prepare(True))
     elif not os.path.lexists(db):
         asyncio.run(prepare(create))
@@ -215,11 +214,34 @@ def prepare_storage(fresh):
         SETUP_PENDING.unlink(missing_ok=True)
 
 
+def copy_legacy(db):
+    import sqlite3
+    from database.migration import columns, fingerprint
+    from database.schema import tables
+    # Keep the read snapshot pinned through backup and comparison, including WAL.
+    with tempfile.NamedTemporaryFile(dir=db.parent, prefix=db.name + '-pre-upgrade-',
+                                     suffix='.sqlite', delete=False) as file:
+        target = Path(file.name)
+    try:
+        with closing(sqlite3.connect(db.resolve().as_uri() + '?mode=ro', uri=True)) as source, \
+                closing(sqlite3.connect(target)) as trial:
+            source.execute('BEGIN')
+            fields = {name: columns(source, name) for name in tables}
+            source.backup(trial)
+            if (trial.execute('PRAGMA integrity_check').fetchall() != [('ok',)]
+                    or fingerprint(source, fields) != fingerprint(trial, fields)):
+                raise SystemExit('Rollback copy failed verification / فشل التحقق من نسخة الرجوع')
+            trial.execute('PRAGMA journal_mode=DELETE')
+    except BaseException:
+        target.unlink(missing_ok=True)
+        raise
+    return target
+
+
 def verify_legacy(db):
     """البندان 2 و3: تحقّق تلقائي من قاعدة قديمة قبل إنشاء المفتاح الجديد. لا يعدّل شيئاً."""
     import sqlite3
-    from database.migration import definitions
-    from database.schema import tables
+    from database.schema import tables, definitions
     try:
         conn = sqlite3.connect(f'file:{db}?mode=ro', uri=True)
     except sqlite3.Error:
@@ -232,7 +254,7 @@ def verify_legacy(db):
         if conn.execute('PRAGMA integrity_check').fetchone()[0] != 'ok':
             raise SystemExit('Legacy database failed the integrity check / فشل فحص سلامة القاعدة القديمة')
         existing = {row[0] for row in conn.execute("SELECT name FROM sqlite_master WHERE type='table'")} - {'sqlite_sequence'}
-        if existing - set(tables):
+        if not existing or existing - set(tables):
             raise SystemExit('Unknown tables in the legacy database / جداول غير معروفة في القاعدة القديمة')
         for name in existing:
             known = {key for key, _ in definitions(tables[name])}

@@ -76,3 +76,9 @@ tables = {
 		PRIMARY KEY (chat_id, message_id)
 	''',
 }
+
+def definitions(body):
+	for line in body.strip().splitlines():
+		line = line.strip().rstrip(',')
+		if not line.startswith(('FOREIGN KEY', 'PRIMARY KEY')):
+			yield line.split()[0], line

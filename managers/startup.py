@@ -103,7 +103,10 @@ def upgrade_report_text(value):
 	failed = side('after', 'failed')
 	decrypted = side('after', 'decrypted')
 	lines.append(f'{i18n.text(config.OWNER_ID, "owner.upgrade_decrypt")}: {decrypted} · {failed}')
-	if any(side(name, key) is None for name in ('before', 'after') for key in ('sessions', 'lists', 'items', 'media')) or failed:
+	keys = ('sessions', 'lists', 'items', 'media', 'decrypted')
+	incomplete = any(side('before', k) is None or side('after', k) is None
+		or side('after', k) < side('before', k) for k in keys)
+	if incomplete or failed != 0 or side('after', 'missing'):
 		lines.append(i18n.text(config.OWNER_ID, 'owner.upgrade_partial'))
 	return '\n'.join(lines)
 
@@ -117,8 +120,8 @@ async def upgrade_report():
 	except (OSError, ValueError):
 		path.unlink(missing_ok=True)
 		return
-	await notify('Bunny · ' + upgrade_report_text(value))
-	path.unlink(missing_ok=True)
+	if await notify('Bunny · ' + upgrade_report_text(value)):
+		path.unlink(missing_ok=True)
 
 async def restore_report():
 	# البند 141: علامة استعادة متبقية تعني قطعاً قبل تثبيت القاعدة؛ يُبلَّغ المالك وتُغلق العلامة قبل بدء الجلسات.

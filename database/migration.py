@@ -6,16 +6,10 @@ from pathlib import Path
 from contextlib import closing
 import config
 from database import vault, snapshots
-from database.schema import tables
+from database.schema import tables, definitions
 
 def columns(conn, table):
 	return [row[1] for row in conn.execute(f"PRAGMA table_info({table})")]
-
-def definitions(body):
-	for line in body.strip().splitlines():
-		line = line.strip().rstrip(',')
-		if not line.startswith(('FOREIGN KEY', 'PRIMARY KEY')):
-			yield line.split()[0], line
 
 def needs_update(conn):
 	for name, body in tables.items():
@@ -102,12 +96,15 @@ def counts(conn):
 		except sqlite3.Error:
 			return None
 	items = 0
+	missing = 0
+	from database.media import paths
 	try:
 		for (content,) in conn.execute('SELECT content FROM lists'):
 			try:
 				items += len(json.loads(content or '[]'))
-			except (TypeError, ValueError):
-				pass
+				missing += sum(not path.is_file() or not path.stat().st_size for path in paths(content))
+			except (TypeError, ValueError, OSError):
+				missing += 1
 	except sqlite3.Error:
 		items = None
 	media = 0
@@ -127,7 +124,7 @@ def counts(conn):
 	except sqlite3.Error:
 		decrypted = failed = None
 	return {'sessions': total('sessions'), 'lists': total('lists'), 'items': items,
-		'media': media, 'decrypted': decrypted, 'failed': failed}
+		'media': media, 'missing': missing, 'decrypted': decrypted, 'failed': failed}
 
 def report(before, after):
 	path = Path(config.DB_PATH).resolve().parent / '.upgrade-report.json'

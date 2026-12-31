@@ -133,7 +133,7 @@ class SetupTests(unittest.TestCase):
         self.assertFalse(Path('test.key').exists())
 
     def test_legacy_upgrade_creates_snapshot_before_key(self):
-        from database import snapshots, vault
+        from database import vault
         self.legacy(["INSERT INTO sessions (user_id, session_string) VALUES (5, 'demo')"])
         os.environ['BACKUP_PASSWORD'] = os.urandom(16).hex()
         with patch('config.DB_PATH', 'database/account_manager.db'):
@@ -147,6 +147,16 @@ class SetupTests(unittest.TestCase):
         with closing(sqlite3.connect('database/account_manager.db')) as conn:
             value = conn.execute('SELECT session_string FROM sessions').fetchone()[0]
         self.assertTrue(value.startswith(vault.prefix))
+
+    def test_copy_includes_committed_wal(self):
+        db = self.legacy()
+        with closing(sqlite3.connect(db)) as conn:
+            conn.execute('PRAGMA journal_mode=WAL')
+            conn.execute('PRAGMA wal_autocheckpoint=0')
+            conn.execute("INSERT INTO sessions(user_id,session_string) VALUES (5,'demo')")
+            conn.commit()
+            with closing(sqlite3.connect(wizard.copy_legacy(db))) as trial:
+                self.assertEqual(trial.execute('SELECT user_id FROM sessions').fetchall(), [(5,)])
 
     def test_encrypted_legacy_sessions_stop(self):
         self.legacy(["INSERT INTO sessions (user_id, session_string) VALUES (5, 'bunny:v1:abc')"])
