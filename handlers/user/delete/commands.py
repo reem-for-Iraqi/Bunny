@@ -112,6 +112,31 @@ def classify(clean_text, commands, reply_id):
 			return 'delete_count'
 		return 'delete_range' if reply_id else 'delete_all'
 
+async def end_range(event, db_user_id, feature):
+	# R17: نهاية النطاق في دالة واحدة، بكل رفض مقصود قبل أي حذف.
+	edge_id = reply_target(event) or event.message.id
+	key = (db_user_id, event.chat_id)
+	entry = range_starts.get(key)
+	if not entry or entry[1].when() <= asyncio.get_running_loop().time():
+		forget(key)
+		await send_notification(db_user_id, i18n.text(db_user_id, 'delete.range_no_start'))
+		return True
+	low, high = sorted((entry[0], edge_id))
+	from .tasks import message_topic
+	stored = range_targets.get(key) or {}
+	current = message_topic(event.message)
+	if stored.get('topic') is not None and current is not None and stored['topic'] != current:
+		# R01: زوج العلامتين عبر موضوعين مختلفين مرفوض، ولا يبقى النطاق القديم متاحاً.
+		forget(key)
+		await send_notification(db_user_id, i18n.text(db_user_id, 'delete.topic'))
+		return True
+	target_id = stored.get('target')
+	work = handle_delete_range(event, db_user_id, low, high, cmd_msg_id=event.message.id, target_id=target_id)
+	if await _start_delete_task(db_user_id, event.chat_id, work, feature):
+		forget(key)
+	return True
+
+
 async def run_delete(event, db_user_id, clean_text, commands, feature):
 	delete_kw, range_start_kw, range_end_kw, delete_me_kw, exclude_kw = commands
 	if exclude_kw and clean_text == exclude_kw and reply_target(event):
@@ -135,27 +160,7 @@ async def run_delete(event, db_user_id, clean_text, commands, feature):
 		return True
 
 	if range_end_kw and clean_text == range_end_kw:
-		edge_id = reply_target(event) or event.message.id
-		key = (db_user_id, event.chat_id)
-		entry = range_starts.get(key)
-		if not entry or entry[1].when() <= asyncio.get_running_loop().time():
-			forget(key)
-			await send_notification(db_user_id, i18n.text(db_user_id, 'delete.range_no_start'))
-			return True
-		low, high = sorted((entry[0], edge_id))
-		from .tasks import message_topic
-		stored = range_targets.get(key) or {}
-		current = message_topic(event.message)
-		if stored.get('topic') is not None and current is not None and stored['topic'] != current:
-			# R01: زوج العلامتين عبر موضوعين مختلفين مرفوض، ولا يبقى النطاق القديم متاحاً.
-			forget(key)
-			await send_notification(db_user_id, i18n.text(db_user_id, 'delete.topic'))
-			return True
-		target_id = stored.get('target')
-		work = handle_delete_range(event, db_user_id, low, high, cmd_msg_id=event.message.id, target_id=target_id)
-		if await _start_delete_task(db_user_id, event.chat_id, work, feature):
-			forget(key)
-		return True
+		return await end_range(event, db_user_id, feature)
 
 	delme_count = parse_count_arg(clean_text, delete_me_kw)
 	if (delete_me_kw and clean_text == delete_me_kw) or delme_count is not None:

@@ -1,6 +1,5 @@
 from utils import localization as i18n
 from managers.alerts import critical
-import asyncio
 import time
 from handlers.user import previous_owner
 from handlers.user.transfer_delete import resolve_transfer
@@ -93,15 +92,6 @@ async def check_block_transfer(event, db_user_id):
 			return True
 		return update
 
-	def release(conn):
-		# R07: فشل محلي قبل أي إرسال يُحرّر الحجز، فيُعاد فوراً بلا انتظار مهلة.
-		row = conn.execute("SELECT recent_transfers FROM settings WHERE user_id = ?", (db_user_id,)).fetchone()
-		states = load_states(row[0]) if row else {}
-		if states.get(str(msg.id), {}).get('state') == RESERVED:
-			states.pop(str(msg.id), None)
-			save_states(conn, db_user_id, states)
-		return True
-
 	if not await db.run(reserve):
 		return True
 	from managers import session_manager
@@ -109,10 +99,7 @@ async def check_block_transfer(event, db_user_id):
 	try:
 		peer = await event.get_input_chat()
 	except Exception:
-		await db.run(release)
-		await send_notification(db_user_id, i18n.text(db_user_id, 'block_transfer.inspect'), urgent=True)
-		await critical('owner.transfer_fault', db_user_id)
-		return True
+		return await unreachable(db_user_id, msg)
 	await db.run(mark(RUNNING))
 	found = await previous_owner.lookup(client, msg, db_user_id, match)
 	settled = await reject(client, peer, msg, db_user_id, match, found)
@@ -120,6 +107,22 @@ async def check_block_transfer(event, db_user_id):
 	if settled and bot and found:
 		await previous_owner.notify(bot, client, db_user_id, match[1], found[1])
 	return True
+
+async def unreachable(db_user_id, msg):
+	# R07: فشل محلي قبل أي إرسال يُحرّر الحجز، فيُعاد فوراً بلا انتظار مهلة.
+	# R17: الدالة تجمع التحرير والتنبيه في مكان واحد.
+	def release(conn):
+		row = conn.execute("SELECT recent_transfers FROM settings WHERE user_id = ?", (db_user_id,)).fetchone()
+		states = load_states(row[0]) if row else {}
+		if states.get(str(msg.id), {}).get('state') == RESERVED:
+			states.pop(str(msg.id), None)
+			save_states(conn, db_user_id, states)
+		return True
+	await db.run(release)
+	await send_notification(db_user_id, i18n.text(db_user_id, 'block_transfer.inspect'), urgent=True)
+	await critical('owner.transfer_fault', db_user_id)
+	return True
+
 
 async def reject(client, peer, msg, db_user_id, match, found=None):
 	kind, name, data = match

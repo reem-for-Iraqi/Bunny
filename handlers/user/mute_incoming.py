@@ -225,37 +225,18 @@ async def process_mute_incoming(event, db_user_id: int, *, reply_enabled: bool =
 	finally:
 		checking.pop(ticket, None)
 
-async def handle_muted(event, db_user_id: int, ticket, reply_enabled: bool, target_id) -> bool:
-	chat_id = event.chat_id
-	if not target_id or not await models.is_user_muted(db_user_id, chat_id, target_id):
+def before_start(start, date, mid):
+	# R17: رسالة سابقة للحظة الكتم لا تُحذف، وفي الثانية نفسها يحكم ترتيب المعرّف داخل المحادثة.
+	if start is None or date is None:
 		return False
-	if ticket not in checking:
+	start_date, start_id = start if isinstance(start, tuple) else (start, None)
+	if start_date is not None and date < start_date:
 		return True
-	# البند 84: رسالة سابقة للحظة تنفيذ الكتم لا تُحذف ولا تستهلك عنصراً من القائمة.
-	start = since.get((db_user_id, chat_id, target_id))
-	date = getattr(getattr(event, 'message', None), 'date', None)
-	mid = getattr(getattr(event, 'message', None), 'id', None)
-	if start is not None and date is not None:
-		start_date, start_id = start if isinstance(start, tuple) else (start, None)
-		if start_date is not None and date < start_date:
-			return True
-		# R06: الرسالة الأقدم في الثانية نفسها تُعرف بترتيب المعرّف داخل المحادثة، لا بالوقت وحده.
-		if start_date is not None and date == start_date and start_id is not None and mid is not None and mid <= start_id:
-			return True
-	if target_id == chat_id and getattr(event, 'is_group', False) and reply_enabled:
-		return await ask_group(db_user_id, event, target_id)
-	try:
-		await event.delete()
-	except Exception as e:
-		# البند 45: عند فشل الحذف أو فقدان الصلاحية أو الانقطاع لا رد ولا استهلاك لعنصر،
-		# وسجل الكتم لا يتغيّر؛ تُحاول الرسالة التالية الحذف من جديد بلا فحص مسبق.
-		logging.warning("Mute delete failed: %s", type(e).__name__)
-		return True
-	if not reply_enabled:
-		return True
-	settings = await models.get_settings(db_user_id)
-	if ticket not in checking or not settings or not settings['mute_reply'] or not settings['active_list_id'] or db_user_id in process_manager.blocked:
-		return True
+	return bool(start_date is not None and date == start_date and start_id is not None and mid is not None and mid <= start_id)
+
+
+async def send_reply(event, db_user_id, chat_id, target_id, settings, ticket):
+	# R17: مهمة الرد تُسجَّل وتُنظَّف في مكان واحد، والإلغاء لا يُبتلع.
 	key = (db_user_id, chat_id, settings['active_list_id'])
 	task = asyncio.create_task(reply(event, key, settings, target_id))
 	task.target_id = target_id
@@ -270,4 +251,33 @@ async def handle_muted(event, db_user_id: int, ticket, reply_enabled: bool, targ
 		logging.warning("Mute reply failed: %s", type(e).__name__)
 	finally:
 		pending.pop(task, None)
+
+
+async def handle_muted(event, db_user_id: int, ticket, reply_enabled: bool, target_id) -> bool:
+	chat_id = event.chat_id
+	if not target_id or not await models.is_user_muted(db_user_id, chat_id, target_id):
+		return False
+	if ticket not in checking:
+		return True
+	# البند 84: رسالة سابقة للحظة تنفيذ الكتم لا تُحذف ولا تستهلك عنصراً من القائمة.
+	start = since.get((db_user_id, chat_id, target_id))
+	date = getattr(getattr(event, 'message', None), 'date', None)
+	mid = getattr(getattr(event, 'message', None), 'id', None)
+	if before_start(start, date, mid):
+		return True
+	if target_id == chat_id and getattr(event, 'is_group', False) and reply_enabled:
+		return await ask_group(db_user_id, event, target_id)
+	try:
+		await event.delete()
+	except Exception as e:
+		# البند 45: عند فشل الحذف أو فقدان الصلاحية أو الانقطاع لا رد ولا استهلاك لعنصر،
+		# وسجل الكتم لا يتغيّر؛ تُحاول الرسالة التالية الحذف من جديد بلا فحص مسبق.
+		logging.warning("Mute delete failed: %s", type(e).__name__)
+		return True
+	if not reply_enabled:
+		return True
+	settings = await models.get_settings(db_user_id)
+	if ticket not in checking or not settings or not settings['mute_reply'] or not settings['active_list_id'] or db_user_id in process_manager.blocked:
+		return True
+	await send_reply(event, db_user_id, chat_id, target_id, settings, ticket)
 	return True

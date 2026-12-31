@@ -169,13 +169,49 @@ async def member_permissions(event, client, target):
 	await send_or_edit(event, client, i18n.text(uid, 'owner.perms_title', target=target), buttons, parse_mode=None)
 
 
+async def perm_action(event, client, target, tokens):
+	# R17: تبديل صلاحية واحدة ثم إعادة عرض الصلاحيات.
+	from managers import permissions
+	feature = '_'.join(tokens)
+	if feature in permissions.FEATURES:
+		await permissions.set_member(target, feature, (target, feature) not in permissions.member_restricted)
+	return await member_permissions(event, client, target)
+
+
+async def reset_action(event, client, target):
+	# البند 24 وR03: التصفير إجراء مقصود وحده، ويُعاد فيه فحص الهدف وحالة القيود الحالية.
+	from managers import permissions
+	if any(key[0] == target for key in permissions.member_restricted):
+		await permissions.clear_member(target)
+	return await members_dashboard(event, client)
+
+
+def manageable(row, target):
+	# R17: شرط واحد مقروء للهدف الصالح، بدل ثلاث شروط في مكان واحد.
+	return bool(row and row['is_approved'] and target != config.OWNER_ID)
+
+
+async def member_card(event, client, target, row):
+	# R17: بطاقة العضو في دالة واحدة، فهي عرض لا يمسّ القيود.
+	# R03: الرجوع والصفحة تصفّح فقط، ولا يمسّان القيود إطلاقاً.
+	toggle = (i18n.text(event.sender_id, 'owner.resume'), 'resume') if row['is_paused'] else (i18n.text(event.sender_id, 'owner.pause'), 'pause')
+	buttons = [
+		[styled_button(i18n.text(event.sender_id, 'owner.remove'), f'member_remove_{target}'.encode(), bg_danger=True)],
+		[styled_button(i18n.text(event.sender_id, 'owner.purge'), f'member_purge_{target}'.encode(), bg_danger=True)],
+		[Button.inline(toggle[0], f'member_{toggle[1]}_{target}'.encode())],
+		[Button.inline(i18n.text(event.sender_id, 'owner.perms_btn'), f'member_perms_{target}'.encode())],
+		get_back_button(i18n.text(event.sender_id, 'settings.return'), b'owner_members')
+	]
+	return await send_or_edit(event, client, f"{row['username'] or ''} · {target}", buttons, parse_mode=None)
+
+
 async def member_manage(event, client):
 	if event.sender_id != config.OWNER_ID:
 		return
 	_, action, number, *tokens = event.data.decode().split('_')
 	target = int(number)
 	row = await models.get_user(target)
-	if not row or not row['is_approved'] or target == config.OWNER_ID:
+	if not manageable(row, target):
 		return await members_dashboard(event, client)
 
 	from database import db
@@ -186,28 +222,11 @@ async def member_manage(event, client):
 	if action == 'perms':
 		return await member_permissions(event, client, target)
 	if action == 'perm':
-		from managers import permissions
-		feature = '_'.join(tokens)
-		if feature in permissions.FEATURES:
-			await permissions.set_member(target, feature, (target, feature) not in permissions.member_restricted)
-		return await member_permissions(event, client, target)
+		return await perm_action(event, client, target, tokens)
 	if action == 'reset':
-		# البند 24 وR03: التصفير إجراء مقصود وحده، ويُعاد فيه فحص الهدف وحالة القيود الحالية.
-		from managers import permissions
-		if any(key[0] == target for key in permissions.member_restricted):
-			await permissions.clear_member(target)
-		return await members_dashboard(event, client)
+		return await reset_action(event, client, target)
 	if action == 'show':
-		# R03: الرجوع والصفحة تصفّح فقط، ولا يمسّان القيود إطلاقاً.
-		toggle = (i18n.text(event.sender_id, 'owner.resume'), 'resume') if row['is_paused'] else (i18n.text(event.sender_id, 'owner.pause'), 'pause')
-		buttons = [
-			[styled_button(i18n.text(event.sender_id, 'owner.remove'), f'member_remove_{target}'.encode(), bg_danger=True)],
-			[styled_button(i18n.text(event.sender_id, 'owner.purge'), f'member_purge_{target}'.encode(), bg_danger=True)],
-			[Button.inline(toggle[0], f'member_{toggle[1]}_{target}'.encode())],
-			[Button.inline(i18n.text(event.sender_id, 'owner.perms_btn'), f'member_perms_{target}'.encode())],
-			get_back_button(i18n.text(event.sender_id, 'settings.return'), b'owner_members')
-		]
-		return await send_or_edit(event, client, f"{row['username'] or ''} · {target}", buttons, parse_mode=None)
+		return await member_card(event, client, target, row)
 	if action == 'purge':
 		token = secrets.token_hex(12)
 		set_state(event.sender_id, 'member_purge', dict(target=target, token=token, expires=time.monotonic()+60))
