@@ -160,6 +160,11 @@ async def flush_album(key: tuple):
 	parts = albums.pop(key, None)
 	if not parts:
 		return
+	# R11: يُعاد فحص الجلسة والسياسة بعد التجميع، فلا يُستهلك ألبوم حساب أُوقف أو استُبدل عميله.
+	from managers import session_manager
+	current = session_manager.clients.get(key[0])
+	if key[0] != config.OWNER_ID and (key[0] in process_manager.blocked or (current is not None and current is not parts[0].client)):
+		return
 	if not owner_hooks:
 		refresh_hooks()
 	with process_manager.track_handler(key[0]):

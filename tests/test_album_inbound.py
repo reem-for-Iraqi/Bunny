@@ -53,6 +53,17 @@ class Album(Case):
 			event.delete.assert_awaited_once()
 		self.send.assert_not_awaited()
 
+	async def test_buffered_album_is_dropped_when_the_session_stops(self):
+		# R11: فحص الجلسة بعد التجميع — ألبوم حساب أُوقف لا يُستهلك ولا يُحذف.
+		await models.add_muted_user(2, 7, "lab", 5, "test")
+		parts = [part(1, 71), part(2, 71)]
+		for event in parts:
+			await client_events._handle_message(event, 2)
+		process_manager.blocked.add(2)
+		await asyncio.sleep(0.05)
+		for event in parts:
+			event.delete.assert_not_awaited()
+		self.assertFalse(client_events.albums)
 	async def test_failed_part_delete_blocks_reply(self):
 		await models.add_muted_user(2, 7, 'lab', 5, 'test')
 		await models.add_list(2, 'lab', ['A', 'B'])
