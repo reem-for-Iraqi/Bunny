@@ -21,6 +21,61 @@ confirm = {}
 # R06: تأكيد المجهولة مؤقّت ومحدود، وكل تأكيد مربوط برمز فريد لحالته.
 CONFIRM_TTL = 600
 
+# R06: ترتيب الردود يتبع وصول الرسائل، ويُسجَّل قبل أول انتظار متغيّر (الحذف المؤجّل).
+sequence = {}
+numbers = {}
+counter = 0
+
+
+def reserve(ticket, key):
+	# رقم متزايد لكل رسالة، ويُحفظ الدور لكل (حساب، محادثة، شخص).
+	global counter
+	counter += 1
+	state = sequence.setdefault(key, {"next": counter, "waiters": {}})
+	state["waiters"][counter] = asyncio.Event()
+	numbers[ticket] = (key[0], counter)
+	return counter
+
+
+async def turn(key, number):
+	# يُسلَّم الدور بالترتيب: الأقدم يمر أولاً، والباقي ينتظر إشارة الخروج.
+	while True:
+		state = sequence.get(key)
+		if state is None or state["next"] == number:
+			return
+		waiter = state["waiters"].get(number)
+		if waiter is None:
+			return
+		await waiter.wait()
+
+
+def release(key, number):
+	# التحرير يقع دائماً، حتى لو لم يُرسل رد، فلا ينتظر أحد إلى الأبد.
+	state = sequence.get(key)
+	if state is None:
+		return
+	state["waiters"].pop(number, None)
+	if state["next"] <= number:
+		state["next"] = number + 1
+	waiter = state["waiters"].get(state["next"])
+	if waiter is not None:
+		waiter.set()
+	if not state["waiters"]:
+		sequence.pop(key, None)
+
+
+def drop_sequence(user_id):
+	# R06: إيقاف الحساب أو سحب صلاحيته يُفرغ أدوار الرد ويوقظ المنتظرين، فلا يبقى أحد معلّقاً.
+	for ticket, (uid, _) in list(numbers.items()):
+		if uid == user_id:
+			numbers.pop(ticket, None)
+	for key, state in list(sequence.items()):
+		if key[0] == user_id:
+			for waiter in state["waiters"].values():
+				waiter.set()
+			sequence.pop(key, None)
+
+
 class ReplyQueue(deque):
 	def __init__(self, items, ready):
 		super().__init__(items)
@@ -83,6 +138,7 @@ async def clear_queues(user_id=None, list_id=None):
 			queues.pop(key, None)
 	if user_id is not None:
 		clear_confirms(user_id)
+		drop_sequence(user_id)
 	await cancel_pending(lambda task, key: matches(key))
 
 async def cancel_pending(matches):
@@ -220,9 +276,13 @@ async def process_mute_incoming(event, db_user_id: int, *, reply_enabled: bool =
 	ticket = object()
 	target_id = client_events.identity(event)
 	checking[ticket] = (db_user_id, event.chat_id, target_id)
+	key = (db_user_id, event.chat_id, target_id)
+	number = reserve(ticket, key)
 	try:
 		return await handle_muted(event, db_user_id, ticket, reply_enabled, target_id)
 	finally:
+		release(key, number)
+		numbers.pop(ticket, None)
 		checking.pop(ticket, None)
 
 def before_start(start, date, mid):
@@ -238,6 +298,10 @@ def before_start(start, date, mid):
 async def send_reply(event, db_user_id, chat_id, target_id, settings, ticket):
 	# R17: مهمة الرد تُسجَّل وتُنظَّف في مكان واحد، والإلغاء لا يُبتلع.
 	key = (db_user_id, chat_id, settings['active_list_id'])
+	# R06: الرد ينتظر دوره قبل إنشاء المهمة، فلا يسبق ردُّ رسالةٍ متأخرةٍ ردَّ رسالةٍ أقدم.
+	entry = numbers.get(ticket)
+	if entry is not None:
+		await turn((db_user_id, chat_id, target_id), entry[1])
 	task = asyncio.create_task(reply(event, key, settings, target_id))
 	task.target_id = target_id
 	pending[task] = key

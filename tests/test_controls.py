@@ -309,6 +309,53 @@ class Controls(Case):
 		self.assertEqual(len(buttons[0]), 1)
 		self.assertEqual(client.get_messages.await_count, 1)
 
+	async def test_reply_order_follows_arrival_across_delayed_deletes(self):
+		# R06: تأخّر حذف الأقدم لا يقدّم ردّ الأحدث؛ الترتيب يُسجَّل عند الوصول لا عند الحذف.
+		await models.add_muted_user(2, 7, "lab", 5, "test")
+		await models.add_list(2, "lab", ["A"])
+		await models.update_settings(2, mute_reply=1, active_list_id=1)
+		gate = asyncio.Event()
+		async def slow_delete():
+			await gate.wait()
+		first = Record(chat_id=7, sender_id=5, is_group=True, message=Record(id=1, date=None), delete=AsyncMock(side_effect=slow_delete))
+		second = Record(chat_id=7, sender_id=5, is_group=True, message=Record(id=2, date=None), delete=AsyncMock())
+		seen = []
+		async def fake_reply(event, key, settings, target_id):
+			seen.append(event.message.id)
+		with patch.object(mute_incoming, "reply", fake_reply):
+			one = asyncio.create_task(mute_incoming.process_mute_incoming(first, 2))
+			await asyncio.sleep(0.01)
+			two = asyncio.create_task(mute_incoming.process_mute_incoming(second, 2))
+			await asyncio.sleep(0.01)
+			gate.set()
+			await asyncio.gather(one, two)
+		self.assertEqual(seen, [1, 2])
+	async def test_reply_turn_edges_stay_safe(self):
+		# R06: أدوار الرد لا تعلّق ولا ترفع استثناءً في الحالات الحدّية.
+		from handlers.user import mute_incoming
+		await mute_incoming.turn((9, 9, 9), 1)
+		ticket = object()
+		mute_incoming.reserve(ticket, (2, 8, 5))
+		await mute_incoming.turn((2, 8, 5), 999)
+		mute_incoming.release((9, 9, 8), 1)
+		mute_incoming.drop_sequence(77)
+		self.assertFalse([key for key in mute_incoming.sequence if key[0] == 9])
+		mute_incoming.drop_sequence(2)
+		self.assertNotIn(ticket, mute_incoming.numbers)
+	async def test_stop_clears_reply_turns(self):
+		# R06: إيقاف الحساب يُفرغ أدوار الرد ويوقظ المنتظرين، فلا يبقى أحد معلّقاً.
+		from handlers.user import mute_incoming
+		first, second = object(), object()
+		mute_incoming.reserve(first, (2, 7, 5))
+		later = mute_incoming.reserve(second, (2, 7, 5))
+		waiter = asyncio.create_task(mute_incoming.turn((2, 7, 5), later))
+		await asyncio.sleep(0)
+		self.assertFalse(waiter.done())
+		await mute_incoming.clear_queues(2)
+		await asyncio.wait_for(waiter, 1)
+		self.assertNotIn(first, mute_incoming.numbers)
+		self.assertNotIn(second, mute_incoming.numbers)
+		self.assertFalse([key for key in mute_incoming.sequence if key[0] == 2])
 	async def test_removal_cancels_only_that_account(self):
 		# البند 57: العمل المعلّق مربوط بالحساب والمستهدف، ويُلغى عند الإزالة دون أن يمس حساباً آخر.
 		first = asyncio.create_task(asyncio.sleep(30))
