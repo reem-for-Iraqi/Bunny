@@ -73,9 +73,11 @@ class Operations(Case):
 
 	async def test_range_person(self):
 		client = History(20012)
+		client.data[17].sender_id = 7
 		with patch.object(engine, 'send_notification', AsyncMock()):
 			await tasks.handle_delete_range(Record(client=client, chat_id=10), 2, 20011, 2, target_id=7)
 		self.assertEqual(client.options, {'from_user': 7})
+		self.assertEqual(client.targets(), [17])
 		self.assertTrue(client.targets())
 
 	async def test_album(self):

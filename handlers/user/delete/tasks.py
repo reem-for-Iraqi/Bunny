@@ -14,6 +14,14 @@ def message_topic(msg):
 		return None
 	return getattr(reply, 'reply_to_top_id', None) or getattr(reply, 'reply_to_msg_id', None)
 
+def matches(msg, chat_id, low, high, cmd_id, sender):
+	if msg.id == cmd_id or msg.id < low or (high and msg.id >= high):
+		return False
+	if getattr(msg, 'chat_id', chat_id) != chat_id:
+		return False
+	return sender in (None, 'me') or getattr(msg, 'sender_id', None) == sender
+
+
 async def messages_in_range(client, chat_id, low, high, cmd_id, own, topic=None, from_user=None):
 	me = await client.get_me() if own and not from_user else None
 	options = {'min_id': max(0, low - 1), 'max_id': high}
@@ -22,7 +30,7 @@ async def messages_in_range(client, chat_id, low, high, cmd_id, own, topic=None,
 	history = client.iter_messages(chat_id, **options)
 	async with aclosing(history) if hasattr(history, 'aclose') else nullcontext(history):
 		async for msg in history:
-			if msg.id == cmd_id or getattr(msg, 'chat_id', chat_id) != chat_id:
+			if not matches(msg, chat_id, low, high, cmd_id, from_user):
 				continue
 			if topic is not None and message_topic(msg) != topic:
 				continue
@@ -30,15 +38,23 @@ async def messages_in_range(client, chat_id, low, high, cmd_id, own, topic=None,
 				continue
 			yield msg
 
-async def history_state(client, chat_id, count):
-	"""البند 107 وR01: هل الرقم أصغر من السجل، أو يغطيه، أم غير معروف؟ قراءة فاشلة ليست «أصغر»."""
+async def history_state(client, chat_id, count, high=0, cmd_id=None, topic=None):
+	# Read the same scope and album units as execution, with a fixed work ceiling.
 	try:
-		recent = await client.get_messages(chat_id, limit=count + 1)
+		seen = set()
+		async with aclosing(messages_in_range(client, chat_id, 0, high, cmd_id, False, topic)) as rows:
+			scanned = 0
+			async for msg in rows:
+				gid = getattr(msg, 'grouped_id', None)
+				seen.add(('g', gid) if gid else ('m', msg.id))
+				if len(seen) > count:
+					return 'smaller'
+				scanned += 1
+				if scanned >= 10000:
+					return 'unknown'
+		return 'covers'
 	except Exception:
 		return 'unknown'
-	if len([m for m in recent if m is not None]) <= count:
-		return 'covers'
-	return 'smaller'
 
 
 async def covers_history(client, chat_id, count):
@@ -68,11 +84,6 @@ async def run_delete(event, user_id, count, cmd_id, own=False, edges=None, start
 		if start:
 			# قرار المالك 31 ديسمبر 2026: الرسالة المردود عليها تُحذف أيضاً، فالحدّ شامل لها.
 			high = start + 1
-		if count is not None and not own and await history_state(client, chat_id, count) != 'smaller':
-			# R01: نتيجة مجهولة لا تمنح سلطة العدد حذفاً قد يغطي السجل كله؛ تُشترط صلاحية حذف الكل.
-			from managers import permissions
-			if not await permissions.require(user_id, 'delete_all'):
-				return
 		if edges:
 			start, end = sorted(edges)
 			low, high = start, end + 1
@@ -90,6 +101,11 @@ async def run_delete(event, user_id, count, cmd_id, own=False, edges=None, start
 				return await send_notification(user_id, i18n.text(user_id, 'delete.topic'))
 		elif own and isinstance(chat, (types.Channel, types.Chat)):
 			from_user = 'me'
+		if count is not None and not own and await history_state(client, chat_id, count, high, cmd_id, topic) != 'smaller':
+			from managers import permissions, process_manager
+			process_manager.tag('delete_all')
+			if not await permissions.require(user_id, 'delete_all'):
+				return
 		if target_id and not own:
 			from_user = target_id
 		async with aclosing(messages_in_range(client, chat_id, low, high, cmd_id, own, topic, from_user)) as messages:

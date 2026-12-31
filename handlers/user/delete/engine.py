@@ -33,15 +33,18 @@ async def batches(messages, count):
 		yield batch
 
 async def send_batch(client, chat, chat_id, batch, entry, progress, own):
+	excluded = 0
 	for attempt in range(2):
 		if not await has_delete_permission(client, chat, chat_id, own):
 			progress.reason = 'delete.permission'
 			return False
 		async with exclusions.lock(chat_id):
 			_, ids, groups = entry
-			selected = [mid for gid, unit in batch if gid not in groups and ids.isdisjoint(unit) for mid in unit]
+			eligible = [unit for gid, unit in batch if gid not in groups and ids.isdisjoint(unit)]
+			selected = [mid for unit in eligible for mid in unit]
+			progress.excluded += len(batch) - len(eligible) - excluded
+			excluded = len(batch) - len(eligible)
 		if not selected:
-			progress.excluded += len(batch)
 			return True
 		units = {mid: ('g', gid) if gid else ('m', mid) for gid, unit in batch for mid in unit}
 		progress.begin(selected, units)

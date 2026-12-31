@@ -54,6 +54,15 @@ class Deletion(Case):
 		client.remove_event_handler.assert_called_once()
 		self.assertEqual(client.add_event_handler.call_count, 1)
 
+	async def test_album_is_one_history_unit_and_sender_filter_is_local(self):
+		client = History(3, (1, 2, 3))
+		self.assertEqual(await tasks.history_state(client, 10, 1), 'covers')
+		self.assertEqual([m.id async for m in tasks.messages_in_range(client, 10, 0, 4, None, False, from_user=2)], [2])
+		with patch('managers.permissions.require', AsyncMock(return_value=False)) as require:
+			await tasks.run_delete(Record(chat_id=10, client=client, delete=AsyncMock()), 2, 1, 4)
+			require.assert_awaited_once_with(2, 'delete_all')
+			self.assertFalse(client.sent)
+
 	async def test_unknown_history_needs_delete_all(self):
 		# R01: قراءة سجل فاشلة مع رقم كبير وصلاحية عدد فقط لا تحذف شيئاً.
 		from handlers.user.delete import tasks as delete_tasks

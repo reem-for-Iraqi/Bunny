@@ -22,12 +22,12 @@ def remember(key, edge, target=None, topic=None):
 	# R01: الحدّ والمستهدف والموضوع تُخزَّن معاً، فلا يُستهلك نطاق في موضوع آخر.
 	range_targets[key] = {'target': target, 'topic': topic}
 	loop = asyncio.get_running_loop()
-	range_starts[key] = edge, loop.call_later(900, range_starts.pop, key, None)
+	range_starts[key] = edge, loop.call_later(900, forget, key)
 
 UNRESOLVED = object()
 
 
-async def reply_sender(event):
+async def reply_sender(event, bounds=None):
 	# البند 106: نطاق الحذف يستهدف رسائل الشخص المردود عليه وحده، لا كل رسائل النطاق.
 	# R01: «لا رد» و«رد لم يُحلّ صاحبه» حالتان مختلفتان، فلا يتحول فشل البحث إلى حذف بلا تقييد.
 	fetch = getattr(event, 'get_reply_message', None)
@@ -37,8 +37,19 @@ async def reply_sender(event):
 		message = await fetch()
 	except Exception:
 		return UNRESOLVED
-	if message is None:
+	if message is None or getattr(message, 'id', reply_target(event)) != reply_target(event):
 		return UNRESOLVED
+	if getattr(message, 'chat_id', event.chat_id) != event.chat_id:
+		return UNRESOLVED
+	if bounds is not None and getattr(message, 'grouped_id', None):
+		from .checks import resolve_message_group
+		try:
+			ids, gid = await resolve_message_group(event.client, event.chat_id, message.id)
+		except Exception:
+			return UNRESOLVED
+		if gid != message.grouped_id:
+			return UNRESOLVED
+		bounds.extend((min(ids), max(ids)))
 	return client_events.identity(message) or UNRESOLVED
 
 
@@ -48,7 +59,7 @@ def reply_target(event):
 	if header is None:
 		return getattr(event.message, 'reply_to_msg_id', None)
 	top = getattr(header, 'reply_to_top_id', None)
-	if top and top == getattr(header, 'reply_to_msg_id', None):
+	if (top and top == getattr(header, 'reply_to_msg_id', None)) or (not top and getattr(header, 'forum_topic', False)):
 		return None
 	return getattr(event.message, 'reply_to_msg_id', None)
 
@@ -112,6 +123,13 @@ def classify(clean_text, commands, reply_id):
 			return 'delete_count'
 		return 'delete_range' if reply_id else 'delete_all'
 
+def range_topic(message):
+	from .tasks import message_topic
+	header = getattr(message, 'reply_to', None)
+	if getattr(header, 'forum_topic', False) or getattr(header, 'reply_to_top_id', None):
+		return message_topic(message)
+
+
 async def end_range(event, db_user_id, feature):
 	# R17: نهاية النطاق في دالة واحدة، بكل رفض مقصود قبل أي حذف.
 	edge_id = reply_target(event) or event.message.id
@@ -122,9 +140,11 @@ async def end_range(event, db_user_id, feature):
 		await send_notification(db_user_id, i18n.text(db_user_id, 'delete.range_no_start'))
 		return True
 	low, high = sorted((entry[0], edge_id))
-	from .tasks import message_topic
 	stored = range_targets.get(key) or {}
-	current = message_topic(event.message)
+	if stored.get('bounds'):
+		low = min(low, stored['bounds'][0])
+		high = max(high, stored['bounds'][1])
+	current = range_topic(event.message)
 	if stored.get('topic') is not None and current is not None and stored['topic'] != current:
 		# R01: زوج العلامتين عبر موضوعين مختلفين مرفوض، ولا يبقى النطاق القديم متاحاً.
 		forget(key)
@@ -148,14 +168,16 @@ async def run_delete(event, db_user_id, clean_text, commands, feature):
 
 	if range_start_kw and clean_text == range_start_kw:
 		edge_id = reply_target(event) or event.message.id
-		target_id = await reply_sender(event) if reply_target(event) else None
+		bounds = []
+		forget((db_user_id, event.chat_id))
+		target_id = await reply_sender(event, bounds) if reply_target(event) else None
 		if target_id is UNRESOLVED:
 			# R01: علامة بداية مربوطة بردّ لم يُحلّ صاحبه لا تُخزَّن، ولا يبقى بديلها القديم متاحاً بالخطأ.
 			forget((db_user_id, event.chat_id))
 			await _delete_cmd_msg(event)
 			return True
-		from .tasks import message_topic
-		remember((db_user_id, event.chat_id), edge_id, target_id, message_topic(event.message))
+		remember((db_user_id, event.chat_id), edge_id, target_id, range_topic(event.message))
+		range_targets[db_user_id, event.chat_id]['bounds'] = bounds
 		await _delete_cmd_msg(event)
 		return True
 
