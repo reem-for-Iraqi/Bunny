@@ -398,7 +398,7 @@ class Members(ScreenCase):
 		self.assertRegex(token, r'^[0-9a-f]{24}$')
 		self.assertEqual(self.rows(), [[f'member_confirm_2_{token}'.encode()], [b'member_show_2']])
 		self.assertEqual(self.text(), t(1, 'owner.question', target=2))
-		self.assertTrue(59 < ui.get_data(1)['expires'] - time.monotonic() <= 60)
+		self.assertAlmostEqual(ui.get_data(1)['expires'] - time.monotonic(), 60, delta=1)
 
 	async def test_individual_permission_screen(self):
 		permissions.restricted.add('kick')
@@ -697,7 +697,7 @@ class Advanced(ScreenCase):
 			token = advanced.confirmation['token']
 			self.assertRegex(token, '^[0-9a-f]{16}$')
 			self.assertEqual((text, rows), (advanced.label('confirm_stop', count=3, users=2), [[f'advanced_halt_{token}'.encode()], [b'advanced_cancel']]))
-			self.assertTrue(59 < advanced.confirmation['expires'] - time.monotonic() <= 60)
+			self.assertAlmostEqual(advanced.confirmation['expires'] - time.monotonic(), 60, delta=1)
 			await self.press('halt_wrong')
 			stop.assert_not_awaited()
 			self.assertEqual((await self.press('halt_' + token))[0], advanced.label('stopped', count=3))
