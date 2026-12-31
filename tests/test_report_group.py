@@ -172,6 +172,17 @@ class Report(Case):
 		self.assertEqual(screen.await_args.args[2], i18n.text(2, 'report.stopped', msgs=1, done=0, sent=1,
 			unknown=1, total=config.REPORT_MAX_COUNT, error=i18n.text(2, 'report.rejected')))
 
+	async def test_partial_confirmation_survives_worker(self):
+		bot = AsyncMock()
+		self.client.side_effect = [types.ReportResultReported(), types.ReportResultReported()]
+		data = dict(peer=channel(), ids=[55, 56], submitted=[55])
+		with patch.object(config, 'REPORT_MAX_COUNT', 1):
+			await flow.advance_report(message(), bot, data, types.ReportResultReported())
+			await process_manager.active_processes[2][flow.REPORT_PROCESS_KEY]
+		self.assertEqual([call.args[0].id for call in self.client.await_args_list], [[56], [56]])
+		self.assertEqual(bot.edit_message.await_args.args[2],
+			i18n.text(2, 'report.done', msgs=2, done=2, total=2, sent=2, unknown=0))
+
 	async def test_launch_starts_task(self):
 		bot = AsyncMock()
 		self.client.side_effect = [types.ReportResultReported(), types.ReportResultReported()]

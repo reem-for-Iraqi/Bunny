@@ -268,10 +268,10 @@ async def launch(event, client, data):
 	error = process_manager.unavailable(user_id, REPORT_PROCESS_KEY)
 	if error:
 		return await screen(event, client, i18n.text(user_id, error))
-	from handlers.user.report.task import progress_text, run_report_task
+	from handlers.user.report.task import initial_progress, progress_text, run_report_task
 	buttons = [[Button.inline(i18n.text(user_id, 'report.stop_btn'), b'report_stop')]]
 	progress = await send_or_edit(event, client,
-		progress_text(user_id, {'done': 0, 'total': config.REPORT_MAX_COUNT, 'msgs': len(data['ids'])}),
+		progress_text(user_id, initial_progress(data)),
 		buttons=buttons, parse_mode=None)
 	if not progress:
 		return

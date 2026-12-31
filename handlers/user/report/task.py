@@ -66,9 +66,16 @@ async def rounds(bot_client, user_id, data, message_id, progress):
 	return ''
 
 
+def initial_progress(data):
+	confirmed = set(data.get('confirmed_ids', ()))
+	prior = int(bool(confirmed))
+	return dict(done=prior, total=max(1, int(config.REPORT_MAX_COUNT)) + prior,
+		msgs=len(confirmed.union(data['ids'])), sent=prior, unknown=0)
+
+
 async def run_report_task(bot_client, user_id, data, message_id):
 	buttons = [get_back_button(i18n.text(user_id, 'report.cancel_btn'), b'main_menu')]
-	progress = {'done': 0, 'total': max(1, int(config.REPORT_MAX_COUNT)), 'msgs': len(data['ids']), 'sent': 0, 'unknown': 0}
+	progress = initial_progress(data)
 	try:
 		error = await rounds(bot_client, user_id, data, message_id, progress)
 		if error is None:
@@ -88,5 +95,7 @@ async def run_report_task(bot_client, user_id, data, message_id):
 		await edit(bot_client, user_id, message_id, summary(user_id, 'report.stopped', progress, error=reason), buttons)
 	except Exception as e:
 		logging.error('Report task failed: %s', type(e).__name__)
+		if isinstance(e, TimeoutError):
+			progress['unknown'] += 1
 		reason = i18n.text(user_id, 'report.unknown')
 		await edit(bot_client, user_id, message_id, summary(user_id, 'report.stopped', progress, error=reason), buttons)
