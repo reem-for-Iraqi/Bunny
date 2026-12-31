@@ -1,5 +1,4 @@
 """R17: سلوك الدوال المساعدة التي قُسمت إليها المسارات الملموسة، بما فيها مسارات الفشل."""
-import asyncio
 from types import SimpleNamespace as Record
 from unittest.mock import AsyncMock, patch
 
@@ -7,7 +6,7 @@ from telethon import errors
 
 from database import models
 from handlers.owner import members
-from handlers.user import block_transfer, kick_all, mute_incoming, sending_task
+from handlers.user import block_transfer, kick_all, sending_task
 from tests.support import Case
 
 
