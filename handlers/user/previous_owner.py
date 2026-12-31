@@ -1,9 +1,9 @@
 from utils import localization as i18n
 import asyncio
 import logging
-import re
 from telethon import Button, errors, types, utils
 from handlers.user.transfer_delete import search, enabled
+from managers.ownership import public_name
 
 async def lookup(client, msg, owner, match):
 	try:
@@ -27,8 +27,8 @@ async def contact(client, uid, user, owner=None):
 		name = ' '.join(utils.get_display_name(user).split())[:80]
 		if name:
 			text += ' · ' + name
-		username = user.username or next((x.username for x in user.usernames or [] if x.active), None)
-		if re.fullmatch('[a-zA-Z0-9_]{1,32}', username or ''):
+		username = public_name(user)
+		if username:
 			return text + ' · @' + username, Button.url(label, 'https://t.me/' + username)
 	profile = types.InputInlineButtonTypeUserProfile(types.InputUser(uid, 0))
 	return text, types.KeyboardInlineButton(label, profile)

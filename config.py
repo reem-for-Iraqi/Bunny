@@ -22,6 +22,7 @@ OWNER_ID = numeric_id(os.environ["OWNER_ID"]) if os.getenv("OWNER_ID") else 0
 ADMIN_USERNAME_TO_CONNECT = os.getenv("ADMIN_USERNAME_TO_CONNECT", "your_admin_username")
 DB_PATH = "database/account_manager.db"
 MEMBER_PERMISSIONS = "data/member_permissions.db"
+TRANSFER_REMINDERS = "data/transfer_reminders.json"
 
 DELETE_BATCH_SIZE = 50
 DELETE_BATCH_DELAY = 2

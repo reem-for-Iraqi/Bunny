@@ -8,7 +8,7 @@ from weakref import WeakValueDictionary
 from telethon import TelegramClient, errors, functions
 from telethon.sessions import StringSession
 from database import models, db, vault
-from managers import process_manager, keep_online, linking
+from managers import process_manager, keep_online, linking, ownership
 from utils.ui import send_notification, set_state, last_messages
 import config
 
@@ -23,7 +23,7 @@ stalled = set()
 stopped = {}
 
 def tracked_users():
-	return set(workers) | stalled
+	return set(workers) | stalled | set(ownership.tasks)
 
 network = None
 locks = WeakValueDictionary()
@@ -57,6 +57,7 @@ async def start_session(user_id):
 			process_manager.blocked.discard(user_id)
 			ready[user_id] = asyncio.Event()
 			spawn_worker(user_id)
+		await ownership.resume(user_id)
 		return True
 
 
@@ -264,6 +265,7 @@ async def shutdown(user_id):
 		task.cancel()
 	await linking.cancel(user_id)
 	await clear_tasks(user_id)
+	await ownership.suspend(user_id)
 	if task:
 		await asyncio.gather(task, return_exceptions=True)
 	await disconnect(clients.pop(user_id, None))
@@ -274,6 +276,7 @@ async def shutdown(user_id):
 async def logout_client(user_id):
 	async with locks.setdefault(user_id, asyncio.Lock()):
 		await shutdown(user_id)
+		await ownership.forget(user_id)
 		await db.execute("UPDATE sessions SET logout_pending = 1 WHERE user_id = ?", (user_id,))
 		row = await db.fetchone("SELECT session_string FROM sessions WHERE user_id = ?", (user_id,))
 		if not row:

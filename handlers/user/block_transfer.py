@@ -2,7 +2,7 @@ from utils import localization as i18n
 from managers.alerts import critical
 import time
 from handlers.user import previous_owner
-from handlers.user.transfer_delete import resolve_transfer
+from handlers.user.transfer_delete import resolve_transfer, REJECTED, CONTAINED
 import json
 from telethon import events, functions
 from database import models, db
@@ -104,7 +104,8 @@ async def check_block_transfer(event, db_user_id):
 	await db.run(mark(RUNNING))
 	settled = await reject(client, peer, msg, db_user_id, match, found)
 	await db.run(mark(DONE if settled else RUNNING))
-	if settled and bot and found:
+	# الاحتواء له تنبيهه المستقل، ولا يُعرض كنجاح للرفض.
+	if settled not in (None, CONTAINED) and bot and found:
 		await previous_owner.notify(bot, client, db_user_id, match[1], found[1])
 	return True
 
@@ -137,22 +138,23 @@ async def reject(client, peer, msg, db_user_id, match, found=None):
 	return settled
 
 async def verify(client, peer, msg, db_user_id, match, found=None):
+	"""نتيجة المسار، أو None عند تعذّر التأكيد."""
 	kind, name, data = match
 	try:
 		updated = await client.get_messages(peer, ids=msg.id)
 	except Exception:
-		return False
+		return None
 	if not original(updated) or updated.id != msg.id or updated.date != msg.date:
-		return False
+		return None
 	state = classify(updated)
 	if state == (kind, name, None):
-		return True
+		return REJECTED
 	if state == match:
 		try:
-			return bool(await resolve_transfer(client, peer, msg, db_user_id, match, found))
+			return await resolve_transfer(client, peer, msg, db_user_id, match, found)
 		except Exception:
-			return False
-	return False
+			return None
+	return None
 
 def register_block_transfer_handlers(bot):
 	bot.add_event_handler(lambda e: toggle_block_transfer(e, bot), events.CallbackQuery(data=b'settings_block_transfer'))

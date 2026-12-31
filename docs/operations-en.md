@@ -6,6 +6,8 @@
 
 Keep both files with the installation when moving servers. The member restrictions live in `data/member_permissions.db`. The empty file `data/member_permissions.db.initialized` records that the store has been initialized. Both stay outside portable restores. If only the marker remains, recover the original permissions database before starting. Deleting both files makes the installation indistinguishable from first use.
 
+Ownership reminders live in a separate file, `data/transfer_reminders.json`. It is not part of backups or restores. To keep pending reminders on a new server, copy the file yourself while the bot is stopped. A damaged file is kept aside with `damaged` in its name and a new one is started.
+
 ## Choose your starting point
 
 | Situation | First step |
@@ -17,7 +19,9 @@ Keep both files with the installation when moving servers. The member restrictio
 
 ## Review before enabling
 
-Transfer protection watches new messages from 777000. A matching notification triggers one rejection attempt. If its button remains unchanged, the fallback can permanently delete a channel or supergroup for everyone. It checks the current owner, a matching pair of admin events near the notification, the notification again and the setting. A known count above six blocks deletion. **When a count is unavailable, retry after one second and then two seconds. Only a known count above six blocks deletion; if the count stays unknown after the three attempts, deletion stays allowed.** Membership can change between checks. Turn the feature off before an intentional transfer. Use only disposable chats for live tests.
+Transfer protection watches new messages from 777000. A matching notification triggers one rejection attempt. If its button remains unchanged, the fallback can permanently delete a channel or supergroup for everyone. It checks the current owner, a matching pair of admin events near the notification, the notification again and the setting. **Deletion requires two successful counts of at most six, the second one right before the request, within three reads for the whole operation. A count above six, or a count that cannot be confirmed, never deletes the chat.** Bunny contains it instead: it demotes every administrator including bots, cancels the scheduled messages the account can access and, in supergroups, locks the general member permissions. Bunny does not undo these changes after confirmation. If ownership cannot be proven, nothing is changed and the account holder is alerted. Membership can change between checks. Turn the feature off before an intentional transfer. Use only disposable chats for live tests.
+
+After containment, the account holder gets one alert at once and then every 30 seconds, combining all pending chats of that account. The check button closes only its own chat. Each repeat first verifies ownership in one batched request and closes a chat automatically once lost ownership or deletion is proven. A failed check does not close it. Pausing the session, removing the membership or revoking the feature suspends reminders. Restored members need verified ownership before reminders resume. Logging out or removing a member with data erases them. A temporary disconnect, a restart or the member turning the option off does not stop pending reminders, and containment is never repeated. Basic groups that are not supergroups only get the rejection attempt and the alert.
 
 The service allows five simultaneous operations per user, one per chat. The minimum send interval is 100 ms. Continuous lists repeat until stopped. Changing reply mode applies to new operations. Shared deletion exclusions are scoped to the chat. Range starts expire after 15 minutes. An unqualified delete can target the entire history. Test moderation only in a chat you control.
 

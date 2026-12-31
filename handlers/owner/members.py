@@ -120,7 +120,7 @@ async def add_member_process(event, client):
 
 async def purge_member(target):
 	from database import db
-	from managers import process_manager, session_manager
+	from managers import ownership, process_manager, session_manager
 	await db.execute("UPDATE users SET is_paused = 1 WHERE user_id = ?", (target,))
 	# البند 57: إزالة العضو تُلغي عمله المعلّق (طوابير الكتم وردودها) لهذا الحساب وحده.
 	from handlers.user import mute_incoming
@@ -129,6 +129,8 @@ async def purge_member(target):
 		await session_manager.logout_client(target)
 		# No stored session is also a valid state for a member who never linked.
 		if await db.fetchone('SELECT 1 FROM sessions WHERE user_id=?', (target,)):
+			return False
+		if not await ownership.forget(target):
 			return False
 		await models.remove_user(target, require_signed_out=True)
 	except Exception as exc:

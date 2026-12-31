@@ -19,7 +19,7 @@ import config
 from database import db, models
 from utils import localization as i18n
 from utils.logger import setup_logging
-from managers import session_manager, startup, list_notices, profile, linking
+from managers import session_manager, startup, list_notices, profile, linking, ownership
 
 from handlers.common.start import register_start_handler
 from handlers.common import guide
@@ -160,6 +160,7 @@ def register(bot):
 	register_commands_handlers(bot)
 	register_mute_handlers(bot)
 	register_block_transfer_handlers(bot)
+	ownership.register(bot)
 	register_report_handlers(bot)
 	register_monitor_handlers(bot)
 

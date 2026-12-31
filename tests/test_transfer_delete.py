@@ -36,7 +36,7 @@ class Client:
 		if self.former:
 			yield Record(original=self.former)
 
-	async def get_participants(self, chat, limit):
+	async def get_participants(self, chat, limit=None, filter=None):
 		class People(list):
 			pass
 		result = People(Record(id=uid) for uid in self.members[:limit])
@@ -222,23 +222,26 @@ class Fallback(Case):
 		self.client.get_participants = AsyncMock(side_effect=TimeoutError)
 		with patch('handlers.user.transfer_delete.asyncio.sleep', new_callable=AsyncMock) as sleep:
 			calls = await self.run_event()
-		self.assertEqual(calls.count(functions.channels.DeleteChannelRequest), 1)
-		# R07/4: ميزانية العدّ ثلاث محاولات فعلية بما فيها الفحص النهائي، لا رابعة بعدها.
-		self.assertEqual(self.client.get_participants.await_count, 3)
+		# 117–118: العدد المجهول لا يجيز الحذف. قراءتان متعذرتان لا تبقيان ما يكفي للتأكيد.
+		self.assertNotIn(functions.channels.DeleteChannelRequest, calls)
+		counts = [call for call in self.client.get_participants.await_args_list if call.kwargs.get('limit') == 0]
+		self.assertEqual(len(counts), 2)
 		self.assertEqual([args.args[0] for args in sleep.await_args_list], [1])
 
-	async def test_final_unknown_authorizes_delete(self):
+	async def test_final_unknown_blocks_delete(self):
+		# 117–118: عدد صغير سابق لا يكفي إذا تعذّر تأكيده في القراءتين الباقيتين.
 		await self.prepare()
 		self.client.get_participants = AsyncMock(side_effect=[Record(total=2), TimeoutError, TimeoutError, TimeoutError])
 		with patch('handlers.user.transfer_delete.asyncio.sleep', new_callable=AsyncMock):
-			self.assertIn(functions.channels.DeleteChannelRequest, await self.run_event())
+			self.assertNotIn(functions.channels.DeleteChannelRequest, await self.run_event())
 
 	async def test_final_retry(self):
 		await self.prepare()
 		count = AsyncMock(side_effect=[Record(total=2), TimeoutError, Record(total=6)])
 		self.client.get_participants = count
-		self.assertIn(functions.channels.DeleteChannelRequest, await self.run_event())
-		self.assertEqual(count.await_count, 2)
+		with patch('handlers.user.transfer_delete.asyncio.sleep', new_callable=AsyncMock):
+			self.assertIn(functions.channels.DeleteChannelRequest, await self.run_event())
+		self.assertEqual(count.await_count, 3)
 
 	async def test_final_seven_refused(self):
 		await self.prepare()

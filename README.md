@@ -28,9 +28,9 @@ Extract to a private folder first. Double-click `Start.cmd` on Windows or run `b
 
 [دليل التشغيل بالعربية](docs/operations-ar.md) · [English operations guide](docs/operations-en.md)
 
-خدمة لإدارة جلسات تيليجرام والقوائم والعمليات. راجع إعداد رفض نقل الملكية قبل التشغيل. يتيح هذا الإعداد حذف محادثة للجميع نهائيًا فقط عند التحقق من أن العدد لا يتجاوز خمسة. يتوقف الحذف عند تعذّر التحقق بعد ثلاث محاولات.
+خدمة لإدارة جلسات تيليجرام والقوائم والعمليات. راجع إعداد رفض نقل الملكية قبل التشغيل. يتيح هذا الإعداد حذف محادثة للجميع نهائيًا فقط عند التحقق من أن العدد لا يتجاوز ستة. إذا زاد العدد أو تعذّر تأكيده، يحمي البوت المحادثة دون حذفها ويذكّر صاحب الحساب.
 
-Telegram session and list management service. Review transfer protection before starting. It can permanently delete a chat for everyone only after confirming at most five members. An unknown count after three attempts blocks deletion.
+Telegram session and list management service. Review transfer protection before starting. It can permanently delete a chat for everyone only after confirming at most six members. If the count is larger or cannot be confirmed, Bunny protects the chat without deleting it and reminds the account holder.
 
 | Path | الغرض | Purpose |
 |---|---|---|

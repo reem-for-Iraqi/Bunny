@@ -167,6 +167,9 @@ async def _apply_member(uid, feature, restricted_state):
 		if feature == 'online':
 			from managers import keep_online
 			await keep_online.resume_member(uid)
+		elif feature == 'transfer':
+			from managers import ownership
+			await ownership.resume(uid)
 		return
 	from managers import keep_online, process_manager
 	process_manager.cancel_feature(feature, only=uid)
@@ -190,6 +193,9 @@ async def _apply(feature):
 		client_events.refresh_hooks()
 		if feature == 'online':
 			await keep_online.resume_members()
+		elif feature == 'transfer':
+			from managers import ownership
+			await ownership.resume_members()
 		return
 	await db.execute('INSERT OR IGNORE INTO restricted_features(feature) VALUES (?)', (feature,))
 	restricted.add(feature)

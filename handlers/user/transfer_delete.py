@@ -3,6 +3,14 @@ from datetime import datetime, timezone
 from telethon import errors, functions, types, utils
 from database import db
 from handlers.user.transfer_checks import SERVICE, classify, normalize
+from handlers.user.transfer_contain import protect
+
+# البند 117: ستة أعضاء فأقل. وثلاث قراءات للعملية كلها بما فيها التأكيد.
+DELETE_LIMIT = 6
+COUNT_READS = 3
+REJECTED = 'rejected'
+DELETED = 'deleted'
+CONTAINED = 'contained'
 
 def matches(chat, kind, name, handles):
 	if not isinstance(chat, (types.Channel, types.Chat)):
@@ -106,45 +114,60 @@ async def search(client, msg, user_id, match):
 		return None
 	return chat, proof
 
+async def owns(client, channel, user_id):
+	member = (await client(functions.channels.GetParticipantRequest(channel, types.InputPeerSelf()))).participant
+	return isinstance(member, types.ChannelParticipantCreator) and member.user_id == user_id
+
 async def resolve_transfer(client, peer, msg, user_id, match, found=None):
+	"""يعيد REJECTED أو DELETED أو CONTAINED، أو None عند تعذّر الإثبات دون أي إجراء."""
 	if not recent(msg) or not await enabled(user_id):
-		return False
+		return None
 	kind, name, _ = match
 	if found:
 		chat, proof = found
 	else:
 		chat = await target(client, msg, kind, name)
 		if not chat:
-			return False
+			return None
 		proof = await identify(client, chat, user_id, msg.date)
+	if not proof or not proof[0]:
+		return None
 	channel = utils.get_input_channel(chat)
 	async with asyncio.TaskGroup() as tasks:
-		role = tasks.create_task(client(functions.channels.GetParticipantRequest(channel, types.InputPeerSelf())))
-		participants = tasks.create_task(verified_count(client, chat, 2))
-	initial, tried = participants.result()
-	if not proof or not proof[0] or (initial is not None and initial >= 7):
-		return False
-	member = role.result().participant
-	if not isinstance(member, types.ChannelParticipantCreator) or member.user_id != user_id:
-		return False
-	return await confirm_transfer(client, peer, msg, user_id, match, chat, channel, tried)
+		role = tasks.create_task(owns(client, channel, user_id))
+		# الحذف يحتاج قراءتين ناجحتين، فإذا تعذّرت الأوليان لم تبقَ قراءة تكفي للتأكيد.
+		participants = tasks.create_task(verified_count(client, chat, COUNT_READS - 1))
+	if not role.result():
+		return None
+	count, tried = participants.result()
+	return await confirm_transfer(client, peer, msg, user_id, match, chat, channel, count, tried, proof)
 
-async def confirm_transfer(client, peer, msg, user_id, match, chat, channel, tried=1):
+async def confirmed_small(client, chat, count, tried):
+	# قراءة كبيرة واحدة تمنع الحذف لبقية الواقعة، والعدد الصغير السابق وحده لا يكفي.
+	if count is None or count > DELETE_LIMIT:
+		return False
+	total, _ = await verified_count(client, chat, COUNT_READS - tried)
+	return total is not None and total <= DELETE_LIMIT
+
+async def confirm_transfer(client, peer, msg, user_id, match, chat, channel, count=None, tried=COUNT_READS, proof=None):
 	kind, name, _ = match
 	current = await client.get_messages(peer, ids=msg.id)
 	if not current or current.id != msg.id or current.chat_id != SERVICE or current.sender_id != SERVICE:
-		return False
+		return None
 	if current.out or current.fwd_from or current.date != msg.date:
-		return False
+		return None
 	state = classify(current)
 	if state == (kind, name, None):
-		return True
+		return REJECTED
 	if state != match:
-		return False
-	final = await member_count(client, chat) if tried < 3 else None
-	if final is not None and final >= 7:
-		return False
+		return None
+	small = await confirmed_small(client, chat, count, tried)
 	if not await enabled(user_id) or not recent(msg):
-		return False
-	await client(functions.channels.DeleteChannelRequest(channel))
-	return True
+		return None
+	if small:
+		await client(functions.channels.DeleteChannelRequest(channel))
+		return DELETED
+	if not await owns(client, channel, user_id):
+		return None
+	await protect(client, chat, user_id, proof, msg.date)
+	return CONTAINED

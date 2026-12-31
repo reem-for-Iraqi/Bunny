@@ -104,22 +104,25 @@ class Ownership(Case):
 		self.assertFalse(await decision.resolve_transfer(c, None, msg, 2, match))
 		self.assertIsNone(await previous_owner.lookup(c, msg, 2, match))
 
-	async def test_unknown_count_spends_three_attempts_in_total(self):
-		# R07: العدد المجهول يُحاول ثلاث مرات فعلياً بما فيها الفحص النهائي، لا رابع بعدها.
+	async def test_count_never_exceeds_three_attempts_in_total(self):
+		# 117–118: ثلاث قراءات للعملية كلها بما فيها التأكيد، ثم الاحتواء دون حذف.
 		msg = notice()
 		c = Client(msg)
 		await models.update_settings(2, block_transfer=1)
 		calls = []
 
-		async def unknown(chat, limit):
+		async def unknown(chat, limit=None, filter=None):
+			if limit != 0:
+				return []
 			calls.append(limit)
-			return Row()
+			return Row(total=5) if len(calls) == 1 else Row()
 
 		c.get_participants = unknown
 		match = checks.classify(msg)
 		with patch.object(decision.asyncio, 'sleep', AsyncMock()):
-			self.assertTrue(await decision.resolve_transfer(c, None, msg, 2, match))
+			self.assertEqual(await decision.resolve_transfer(c, None, msg, 2, match), decision.CONTAINED)
 		self.assertEqual(len(calls), 3)
+		self.assertNotIn('DeleteChannelRequest', [type(call).__name__ for call in c.calls])
 
 	async def test_contact_fallback_and_opt_out(self):
 		c = AsyncMock()
