@@ -1,4 +1,5 @@
 import json
+import re
 from database import models
 from managers import permissions
 from managers import process_manager
@@ -27,8 +28,9 @@ async def process_start_command(event, db_user_id, clean_text, text, start_kw, p
 		items = json.loads(list_data['content'])
 		if not items: return True
 
-		idx = text.lower().find(start_kw.lower())
-		remainder = text[idx + len(start_kw):] if idx != -1 else ""
+		# R13: البحث على النص الأصلي نفسه بمطابقة حالة الأحرف، فلا يُقصّ بمؤشر من نص مُطبَّع مختلف الحجم.
+		found = re.search(re.escape(start_kw), text, re.IGNORECASE)
+		remainder = text[found.end():] if found else ""
 		prefix = ""
 		suffix = ""
 		
