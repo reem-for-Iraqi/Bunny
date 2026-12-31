@@ -34,9 +34,9 @@ class Recovery(Case):
 		from database import restore
 		from managers import startup
 		# البند 141: علامة استعادة متبقية تُبلَّغ وتُغلق قبل بدء الجلسات.
-		restore.write_marker('files')
+		self.journal('committed', [self.entry(self.path, 'identical')])
 		self.assertTrue(restore.marker_path().is_file())
-		self.assertEqual(restore.read_marker()['phase'], 'files')
+		self.assertEqual(restore.read_marker()['phase'], 'committed')
 		with patch.object(startup, 'notify', AsyncMock()) as notify:
 			await startup.restore_report()
 		notify.assert_awaited_once()
@@ -86,37 +86,48 @@ class Recovery(Case):
 		self.assertNotIn("session_string", text)
 		restore.clear_marker()
 
+	def entry(self, path, kind):
+		return dict(name=path.relative_to('data').as_posix(), kind=kind, sha256=archive.digest(path))
+
+	def journal(self, phase, files):
+		with closing(sqlite3.connect(config.DB_PATH)) as conn:
+			current = restore.identity(conn)
+		restore.write_marker(phase, 'a' * 64, 'merge', before=current,
+			after=current if phase == 'committed' else 'b' * 64, files=files)
+
 	async def test_reconcile_matches_committed_identity(self):
-		# R09/4: مطابقة هوية ما بعد تعني نجاحاً، فتُغلق العلامة بلا حذف ملفات.
-		current = archive.digest(Path(config.DB_PATH).resolve())
-		restore.write_marker("committed", "a" * 64, "merge", after=current,
-			files=[{"name": "media/2/demo", "kind": "new"}])
-		self.assertEqual(restore.reconcile(), "finished")
+		self.journal('committed', [self.entry(self.path, 'new')])
+		self.assertEqual(restore.reconcile(), 'finished')
 		self.assertTrue(self.path.exists())
 
+	async def test_reconcile_requires_media(self):
+		self.journal('committed', [self.entry(self.path, 'new')])
+		self.path.unlink()
+		self.assertEqual(restore.reconcile(), 'blocked')
+		self.assertTrue(restore.marker_path().exists())
+
 	async def test_reconcile_rolls_back_only_files_the_operation_created(self):
-		# R09/4: هوية قبل مطابقة + ملفات جديدة مسجّلة = رجوع مُثبت يزيل ما أنشأته العملية وحدها.
-		before = archive.digest(Path(config.DB_PATH).resolve())
-		fresh = Path("data/media/2/fresh")
-		fresh.write_bytes(b"x")
-		restore.write_marker("files", "a" * 64, "merge", before=before, files=[
-			{"name": "media/2/fresh", "kind": "new"},
-			{"name": "media/2/demo", "kind": "identical"},
-		])
-		self.assertEqual(restore.reconcile(), "rolled_back")
+		fresh = self.path.with_name('fresh')
+		fresh.write_bytes(b'x')
+		self.journal('files', [self.entry(fresh, 'new'), self.entry(self.path, 'identical')])
+		self.assertEqual(restore.reconcile(), 'rolled_back')
 		self.assertFalse(fresh.exists())
 		self.assertTrue(self.path.exists())
 		self.assertIsNone(restore.read_marker())
 
+	async def test_placeholder_rollback_is_repeatable(self):
+		self.journal('files', [self.entry(self.path, 'placeholder')])
+		self.assertEqual(restore.reconcile(), 'rolled_back')
+		self.assertEqual(self.path.read_bytes(), b'')
+		self.assertEqual(restore.reconcile(), 'none')
+
 	async def test_reconcile_ignores_untrusted_paths_in_the_record(self):
-		# R09/2: السجل لا يُصدَّق كمسارات حرة؛ الاسم المخالف لا يُحذف.
-		before = archive.digest(Path(config.DB_PATH).resolve())
-		outside = self.root / "outside.txt"
-		outside.write_text("keep")
-		restore.write_marker("files", "a" * 64, "merge", before=before,
-			files=[{"name": "media/../outside.txt", "kind": "new"}])
-		self.assertEqual(restore.reconcile(), "rolled_back")
+		outside = self.root / 'outside.txt'
+		outside.write_text('keep')
+		self.journal('files', [dict(name='media/../outside.txt', kind='new', sha256=archive.digest(outside))])
+		self.assertEqual(restore.reconcile(), 'blocked')
 		self.assertTrue(outside.exists())
+		self.assertIsNotNone(restore.read_marker())
 
 	async def test_corrupted_record_blocks_and_is_preserved(self):
 		# R09/4: سجل تالف أو بلا هوية لا يُحكم بالمرحلة، ويبقى دليلاً.

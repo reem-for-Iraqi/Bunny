@@ -1,3 +1,4 @@
+import hashlib
 import json
 import logging
 import os
@@ -37,6 +38,8 @@ def file_kinds(stage, files):
 			manifest.append({"name": name, "kind": "identical"})
 		else:
 			raise ValueError("Media conflict")
+	for entry in manifest:
+		entry['sha256'] = archive.digest(stage / entry['name'])
 	return manifest
 
 
@@ -66,56 +69,91 @@ def clear_marker():
 			pass
 
 
-def rollback_files(manifest):
-	# R09: تُزال الملفات التي ثبت أن العملية أنشأتها وحدها، وبأسماء مُتحقَّقة من السجل.
-	root = Path("data/media").resolve()
-	for entry in manifest or ():
-		name = entry.get("name") if isinstance(entry, dict) else None
-		if entry.get("kind") != "new" or not isinstance(name, str) or not SAFE.match(name):
+def identity(conn):
+	# Stable across SQLite backup, page layout changes and WAL checkpoints.
+	h = hashlib.sha256()
+	for line in conn.iterdump():
+		h.update(line.encode() + b'\0')
+	return h.hexdigest()
+
+
+def manifest_entry(entry):
+	name = entry['name']
+	if not SAFE.fullmatch(name) or entry['kind'] not in ('new', 'placeholder', 'identical'):
+		raise ValueError('Invalid restore entry')
+	root = Path('data/media').resolve()
+	target = root / name[6:]
+	if target.resolve() != target or target.is_symlink() or not re.fullmatch('[a-f0-9]{64}', entry['sha256']):
+		raise ValueError('Invalid restore path or digest')
+	return target
+
+
+def settle_files(entries, committed):
+	# Validate the entire manifest before mutating any file.
+	actions = []
+	for entry in entries:
+		target = manifest_entry(entry)
+		kind = entry['kind']
+		present = target.exists()
+		if committed or kind == 'identical':
+			if not present or archive.digest(target) != entry['sha256']:
+				raise ValueError('Missing or changed media')
 			continue
-		target = root / name.split("media/", 1)[1]
-		try:
-			target.unlink(missing_ok=True)
-		except OSError as exc:
-			logging.warning("Rollback cleanup failed: %s", type(exc).__name__)
+		if kind == 'placeholder' and present and target.stat().st_size == 0:
+			continue
+		if present and archive.digest(target) != entry['sha256']:
+			raise ValueError('Conflicting media')
+		actions.append((target, kind))
+	for target, kind in actions:
+		target.unlink(missing_ok=True)
+		if kind == 'placeholder':
+			target.touch(exist_ok=False)
 
 
 def reconcile():
-	"""R09: تُسوّى الحالة الفعلية بالهوية المسجّلة لا بالمرحلة؛ وإن غابت الهوية تُحفظ الأدلة وتُمنع الإقلاعة."""
 	value = read_marker()
 	if value is None:
-		return "none"
-	if not isinstance(value, dict) or not value.get("id"):
-		# R09: سجل تالف أو علامة قديمة بلا هوية لا تُحكم بالمرحلة، وتبقى دليلاً.
-		return "blocked"
-	dest = Path(config.DB_PATH).resolve()
-	current = archive.digest(dest) if dest.is_file() else None
-	if value.get("after") and current == value["after"]:
-		clear_marker()
-		return "finished"
-	if value.get("before") and current == value["before"]:
-		rollback_files(value.get("files"))
-		clear_marker()
-		return "rolled_back"
-	if current is None:
-		return "blocked"
+		return 'none'
 	try:
+		result = reconcile_record(value)
+		marker_path().unlink()
+		return result
+	except (OSError, TypeError, KeyError, ValueError, sqlite3.Error) as exc:
+		logging.error('Restore blocked: %s', type(exc).__name__)
+		return 'blocked'
+
+
+def reconcile_record(value):
+	if legacy_path().exists() or not isinstance(value, dict) or not value.get('id'):
+		raise ValueError('Unverifiable journal')
+	dest = Path(config.DB_PATH).resolve()
+	entries = value['files']
+	if not isinstance(entries, list) or not value.get('digest') or not value.get('after'):
+		raise ValueError('Missing evidence')
+	current = None
+	if dest.is_file():
 		with closing(sqlite3.connect(dest)) as conn:
 			migration.check(conn)
-	except Exception as exc:
-		logging.error("Restore reconciliation blocked: %s", type(exc).__name__)
-		return "blocked"
-	if value.get("before") or value.get("after"):
-		# هوية مسجّلة ولا تطابق الحالة: لا يُحكم بالمرحلة، ويبقى الدليل.
-		return "blocked"
-	clear_marker()
-	return "finished"
+			current = identity(conn)
+			names = set(archive.media_files(conn))
+	if current == value['after'] and (current != value.get('before') or value['phase'] == 'committed'):
+		if names != {entry['name'] for entry in entries}:
+			raise ValueError('Media inventory mismatch')
+		settle_files(entries, True)
+		return 'finished'
+	if current != value.get('before') or value['phase'] != 'files':
+		raise ValueError('Unverified database')
+	if current is None and value['mode'] != 'recovery':
+		raise ValueError('Missing database')
+	settle_files(entries, False)
+	return 'rolled_back'
 
 
 def read_marker():
 	for path in (marker_path(), legacy_path()):
 		try:
-			return json.loads(path.read_text())
+			value = json.loads(path.read_text())
+			return value if isinstance(value, dict) else {}
 		except FileNotFoundError:
 			continue
 		except (OSError, ValueError):
@@ -180,7 +218,17 @@ def preserve_access(source, current):
 		current.execute('SELECT user_id,session_string,logout_pending FROM sessions'))
 	source.commit()
 
+def committed():
+	value = read_marker()
+	value['phase'] = 'committed'
+	snapshots.atomic(marker_path(), json.dumps(value).encode())
+	if reconcile() != 'finished':
+		raise ValueError('Restore requires reconciliation')
+
+
 def apply(path, digest, recovery=False):
+	if read_marker() is not None and reconcile() == 'blocked':
+		raise ValueError('Pending restore')
 	if archive.digest(path) != digest:
 		raise ValueError('Backup changed')
 	dest = Path(config.DB_PATH).resolve()
@@ -192,8 +240,7 @@ def apply(path, digest, recovery=False):
 			if any(os.path.lexists(str(dest)+suffix) for suffix in ('','-wal','-shm','-journal')):
 				raise ValueError('Recovery needs a clean destination')
 			# R09: هوية بعد موثّقة قبل التغيير، وبلا هوية قبل لأن الوجهة نظيفة.
-			import hashlib
-			write_marker('files', digest, 'recovery', after=hashlib.sha256(data).hexdigest(), files=file_kinds(stage, files))
+			write_marker('files', digest, 'recovery', after=identity(source), files=file_kinds(stage, files))
 			try:
 				install_files(stage, files, rollback)
 				try:
@@ -204,7 +251,7 @@ def apply(path, digest, recovery=False):
 			except BaseException:
 				# R09: لا يُمحى الدليل عند الفشل؛ تُترك العلامة حتى تُسوّى الحالة عند الإقلاع.
 				raise
-			clear_marker()
+			committed()
 			return
 		with closing(sqlite3.connect(dest)) as current:
 			migration.check(current)
@@ -214,19 +261,16 @@ def apply(path, digest, recovery=False):
 			source.commit()
 			current_files = archive.validate(source)
 			files = {n:p for n,p in files.items() if n in current_files}
-			before = archive.digest(dest)
+			before = identity(current)
 			manifest = file_kinds(stage, files)
-			write_marker('files', digest, 'merge', before=before, files=manifest)
+			write_marker('files', digest, 'merge', before=before, after=identity(source), files=manifest)
 			try:
 				install_files(stage, files, rollback)
 				source.backup(current)
 				rollback.pop_all()
-				# R09: تُسجَّل هوية ما بعد الدمج قبل محو السجل، فتُطابق عند الإقلاع التالي.
-				write_marker('committed', digest, 'merge', before=before, after=archive.digest(dest), files=manifest)
 			except BaseException:
-				# R09: التراجع يجري عند الخروج؛ العلامة تبقى دليلاً حتى التحقق من الحالة.
 				raise
-			clear_marker()
+			committed()
 		try:
 			snapshots.prune()
 		except Exception as exc:

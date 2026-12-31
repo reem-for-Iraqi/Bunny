@@ -166,6 +166,9 @@ def register(bot):
 def run(first_install):
 	try:
 		from utils.setup_env import prepare_storage
+		from database import restore
+		if restore.read_marker() is not None:
+			asyncio.run(startup.restore_report())
 		prepare_storage(first_install)
 		asyncio.run(main())
 	finally:
