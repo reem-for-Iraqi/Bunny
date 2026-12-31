@@ -1,9 +1,11 @@
 import asyncio
+import logging
 from datetime import datetime, timezone
 from telethon import errors, functions, types, utils
 from database import db
 from handlers.user.transfer_checks import SERVICE, classify, normalize
-from handlers.user.transfer_contain import protect
+from handlers.user.transfer_contain import REQUEST_TIMEOUT, protect
+from managers import retry
 
 # البند 117: ستة أعضاء فأقل. وثلاث قراءات للعملية كلها بما فيها التأكيد.
 DELETE_LIMIT = 6
@@ -149,6 +151,15 @@ async def confirmed_small(client, chat, count, tried):
 	total, _ = await verified_count(client, chat, COUNT_READS - tried)
 	return total is not None and total <= DELETE_LIMIT
 
+async def delete_chat(client, channel):
+	# البند 166: الطلب مرة واحدة. الرفض أو المهلة لا يُعاد بعدهما الحذف، ويُحسم الأمر بقراءة الملكية.
+	try:
+		await asyncio.wait_for(client(functions.channels.DeleteChannelRequest(channel)), REQUEST_TIMEOUT)
+		return True
+	except Exception as exc:
+		logging.warning('Transferred chat not deleted: %s', type(exc).__name__)
+		return False
+
 async def confirm_transfer(client, peer, msg, user_id, match, chat, channel, count=None, tried=COUNT_READS, proof=None):
 	kind, name, _ = match
 	current = await client.get_messages(peer, ids=msg.id)
@@ -164,10 +175,9 @@ async def confirm_transfer(client, peer, msg, user_id, match, chat, channel, cou
 	small = await confirmed_small(client, chat, count, tried)
 	if not await enabled(user_id) or not recent(msg):
 		return None
-	if small:
-		await client(functions.channels.DeleteChannelRequest(channel))
+	if small and await delete_chat(client, channel):
 		return DELETED
-	if not await owns(client, channel, user_id):
+	if not await retry.read(lambda: asyncio.wait_for(owns(client, channel, user_id), REQUEST_TIMEOUT)):
 		return None
 	await protect(client, chat, user_id, proof, msg.date)
 	return CONTAINED

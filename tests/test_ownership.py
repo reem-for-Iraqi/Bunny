@@ -201,6 +201,17 @@ class Ownership(Case):
 
 	# الاحتواء
 
+	async def test_refused_deletion_protects_and_reminds(self):
+		client = self.telegram(total=5)
+		client.fail[channels.DeleteChannelRequest] = errors.ChatAdminRequiredError(None)
+		await self.receive(client)
+		self.assertEqual(len(client.seen(channels.DeleteChannelRequest)), 1)
+		self.assertEqual(set(client.admins), {2})
+		self.assertIn('فعّلت الحماية الوقائية', self.current().text)
+		self.assertEqual(len(self.stored()['2']['items']), 1)
+		await self.receive(client)
+		self.assertEqual(len(client.seen(channels.DeleteChannelRequest)), 1)
+
 	async def test_large_chat_is_contained_not_deleted(self):
 		client = self.telegram(total=8)
 		await self.receive(client)

@@ -63,6 +63,46 @@ class Guard(Case):
 				self.assertEqual(self.protect.await_count, int(expected == transfer_delete.CONTAINED))
 				self.assertEqual(self.client.counts, reads)
 
+	async def test_undeleted_chat_is_contained_only_when_still_owned(self):
+		# البند 166: الرفض والمهلة لا يعيدان الحذف، وقراءة الملكية تحسم ما بعدهما.
+		member = types.ChannelParticipant(2, START)
+		for problem in (errors.ChatAdminRequiredError(None), errors.FloodWaitError(None, capture=90), TimeoutError(), ConnectionError()):
+			for kept in (True, False):
+				self.make()
+				self.protect.reset_mock()
+				self.client.fail[channels.DeleteChannelRequest] = problem
+				if not kept:
+					answer = self.client.answer
+
+					def lost(request):
+						return Record(participant=member) if self.deleted() else answer(request)
+					self.client.answer = lost
+				with self.subTest(problem=type(problem).__name__, kept=kept), self.assertLogs(level='WARNING'):
+					self.assertEqual(await self.resolve(), transfer_delete.CONTAINED if kept else None)
+					self.assertEqual((len(self.deleted()), self.protect.await_count), (1, int(kept)))
+
+	async def test_ownership_read_after_a_failed_delete_is_retried_then_left_unknown(self):
+		for failures, expected in ((2, transfer_delete.CONTAINED), (3, None)):
+			self.make()
+			self.protect.reset_mock()
+			self.client.fail[channels.DeleteChannelRequest] = TimeoutError()
+			self.client.fail[channels.GetParticipantRequest] = [None] + [ConnectionError()] * failures
+			with patch.object(block_transfer, 'original', return_value=True), self.assertLogs(level='WARNING'):
+				self.assertEqual(await block_transfer.verify(self.client, 'p', self.client.msg, 2, self.match), expected)
+			self.assertEqual((len(self.deleted()), self.protect.await_count), (1, int(expected is not None)))
+
+	async def test_silent_delete_request_does_not_block_protection(self):
+		class Silent(Telegram):
+			async def __call__(self, request):
+				if isinstance(request, channels.DeleteChannelRequest):
+					self.calls.append(request)
+					await asyncio.Event().wait()
+				return await super().__call__(request)
+		self.client = Silent(self.client.msg, total=5)
+		with patch.object(transfer_delete, 'REQUEST_TIMEOUT', .01), self.assertLogs(level='WARNING'):
+			self.assertEqual(await self.resolve(), transfer_delete.CONTAINED)
+		self.assertEqual(len(self.deleted()), 1)
+
 	async def test_age_limit(self):
 		for age, expected in ((180, transfer_delete.DELETED), (181, None), (-1, None)):
 			self.make(age=age)
