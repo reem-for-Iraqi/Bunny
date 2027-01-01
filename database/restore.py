@@ -8,6 +8,7 @@ import sqlite3
 import tempfile
 import time
 import uuid
+from collections.abc import Iterable
 from contextlib import ExitStack, closing
 from pathlib import Path
 from typing import Any
@@ -45,7 +46,7 @@ def file_kinds(stage: Path, files: dict[str, Path]) -> list[dict[str, str]]:
 	return manifest
 
 
-def write_marker(phase: str, digest: str | None = None, mode: str | None = None, *, before: str | None = None, after: str | None = None, files: list[dict[str, str]] | None = None) -> None:
+def write_marker(phase: str, digest: str | None = None, mode: str | None = None, *, before: str | None = None, after: str | None = None, files: list[dict[str, str]] | None = None, missing: Iterable[str] = ()) -> None:
 	# R09: هوية العملية وبصمة الأرشيف والوضع والهوية قبل/بعد وبيان محدود للملفات المتأثرة، بلا أسرار ولا محتوى قاعدة.
 	path = marker_path()
 	path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
@@ -60,6 +61,8 @@ def write_marker(phase: str, digest: str | None = None, mode: str | None = None,
 		payload["after"] = after
 	if files is not None:
 		payload["files"] = list(files)
+		# البند 206: النسخة الجزئية تسمي وسائطها الناقصة، فتُقبل هي وحدها عند المطابقة.
+		payload["missing"] = sorted(missing)
 	snapshots.atomic(path, json.dumps(payload).encode())
 
 
@@ -131,6 +134,13 @@ def checked_entries(value: dict[str, Any]) -> list[dict[str, str]]:
 	return entries
 
 
+def expected_names(value: dict[str, Any], entries: list[dict[str, str]]) -> set[str]:
+	restored, missing = {entry['name'] for entry in entries}, value.get('missing', [])
+	if not isinstance(missing, list) or restored & set(missing):
+		raise ValueError('Invalid missing media')
+	return restored | set(missing)
+
+
 def database_state() -> tuple[str | None, set[str] | None]:
 	dest = Path(config.DB_PATH).resolve()
 	if not dest.is_file():
@@ -145,7 +155,7 @@ def reconcile_record(value: dict[str, Any]) -> str:
 	current, names = database_state()
 	before, phase = value.get('before'), value['phase']
 	if current == value['after'] and (current != before or phase == 'committed'):
-		if names != {entry['name'] for entry in entries}:
+		if names != expected_names(value, entries):
 			raise ValueError('Media inventory mismatch')
 		settle_files(entries, True)
 		return 'finished'
@@ -248,7 +258,7 @@ def apply(path: Path, digest: str, recovery: bool = False) -> bool | None:
 			if any(os.path.lexists(str(dest)+suffix) for suffix in ('','-wal','-shm','-journal')):
 				raise ValueError('Recovery needs a clean destination')
 			# R09: هوية بعد موثّقة قبل التغيير، وبلا هوية قبل لأن الوجهة نظيفة.
-			write_marker('files', digest, 'recovery', after=identity(source), files=file_kinds(stage, files))
+			write_marker('files', digest, 'recovery', after=identity(source), files=file_kinds(stage, files), missing=archive.media_files(source).keys() - files)
 			install_files(stage, files, rollback)
 			try:
 				snapshots.atomic(dest, data, exclusive=True)
@@ -267,7 +277,7 @@ def apply(path: Path, digest: str, recovery: bool = False) -> bool | None:
 			files = {n:p for n,p in files.items() if n in current_files}
 			before = identity(current)
 			manifest = file_kinds(stage, files)
-			write_marker('files', digest, 'merge', before=before, after=identity(source), files=manifest)
+			write_marker('files', digest, 'merge', before=before, after=identity(source), files=manifest, missing=current_files.keys() - files)
 			install_files(stage, files, rollback)
 			source.backup(current)
 			rollback.pop_all()

@@ -1,4 +1,5 @@
 import asyncio
+import json
 import os
 import sqlite3
 import tempfile
@@ -77,6 +78,36 @@ class Recovery(Archives):
 		self.assertFalse(restore.marker_path().is_file())
 		await startup.restore_report()
 		self.assertFalse(restore.marker_path().is_file())
+
+	async def test_partial_archive_restores_without_its_missing_media(self):
+		await models.add_list(2, 'more', [dict(file_path='data/media/2/gone', type='media')])
+		digest = await self.create()
+		await models.update_settings(2, interval_ms=777)
+		await db.close_pool()
+		await db.archive_job(restore.apply, self.file, digest)
+		self.assertNotEqual((await models.get_settings(2))['interval_ms'], 777)
+		self.assertIsNone(restore.read_marker())
+		self.assertEqual(restore.reconcile(), 'none')
+		with patch.object(config, 'DB_PATH', str(self.root / 'clean' / 'bot.db')):
+			(self.root / 'clean').mkdir()
+			restore.apply(self.file, digest, True)
+			self.assertIsNone(restore.read_marker())
+			with closing(sqlite3.connect(config.DB_PATH)) as conn:
+				self.assertEqual(set(archive.media_files(conn)), {'media/2/demo', 'media/2/gone'})
+
+	async def test_only_the_recorded_media_may_be_missing(self):
+		await models.add_list(2, 'more', [dict(file_path='data/media/2/gone', type='media')])
+		with closing(sqlite3.connect(config.DB_PATH)) as conn:
+			after = restore.identity(conn)
+		good = self.entry(self.path, 'identical')
+		for missing, result in ((['media/2/gone'], 'finished'), ([], 'blocked'), (['media/2/other'], 'blocked'), ('media/2/gone', 'blocked'),
+				(['media/2/gone', 'media/2/demo'], 'blocked'), (['media/2/gone', 'media/2/extra'], 'blocked')):
+			with self.subTest(missing=missing):
+				restore.write_marker('committed', 'a' * 64, 'merge', before=after, after=after, files=[good])
+				value = json.loads(restore.marker_path().read_text())
+				restore.marker_path().write_text(json.dumps(value | dict(missing=missing)))
+				self.assertEqual(restore.reconcile(), result)
+				clear_marker()
 
 	async def test_rollback_notice_is_distinct_from_commit(self):
 		from managers import startup

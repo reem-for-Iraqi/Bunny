@@ -37,13 +37,12 @@ def release(key: tuple[Any, ...], number: int) -> None:
 	if state is None:
 		return
 	state["waiters"].pop(number, None)
-	if state["next"] <= number:
-		state["next"] = number + 1
-	waiter = state["waiters"].get(state["next"])
-	if waiter is not None:
-		waiter.set()
 	if not state["waiters"]:
 		sequence.pop(key, None)
+		return
+	# البند 207: العدّاد مشترك بين الجميع، فالتالي هو أصغر رقم باقٍ لهذا الشخص لا الرقم الذي بعده.
+	state["next"] = min(state["waiters"])
+	state["waiters"][state["next"]].set()
 
 
 def drop_sequence(user_id: int) -> None:

@@ -469,6 +469,34 @@ class Muting(Actions):
 		for module, store in ((mute_incoming, 'pending'), (mute_incoming, 'checking'), (mute_incoming, 'locks'), (mute_order, 'sequence'), (mute_order, 'numbers')):
 			self.assertFalse(getattr(module, store), store)
 
+	async def test_other_people_between_two_messages_do_not_freeze_replies(self):
+		release = asyncio.Event()
+		slow = self.incoming(50)
+		slow.delete.side_effect = release.wait
+		first = asyncio.create_task(mute_incoming.process_mute_incoming(slow, ME))
+		await self.reach(lambda: slow.delete.await_count)
+		await mute_incoming.process_mute_incoming(self.incoming(51, sender=7), ME)
+		second = asyncio.create_task(mute_incoming.process_mute_incoming(self.incoming(52), ME))
+		await asyncio.sleep(.05)
+		self.assertEqual(self.replies(), [])
+		release.set()
+		self.assertEqual(await asyncio.wait_for(asyncio.gather(first, second), 2), [True, True])
+		await asyncio.wait_for(mute_incoming.process_mute_incoming(self.incoming(53), ME), 2)
+		self.assertEqual(self.replies(), ['Dana one', 'Dana two', 'Dana three'])
+		self.assertFalse(mute_order.sequence)
+
+	async def test_failed_later_deletion_keeps_the_earlier_reply(self):
+		release = asyncio.Event()
+		slow = self.incoming(50)
+		slow.delete.side_effect = release.wait
+		first = asyncio.create_task(mute_incoming.process_mute_incoming(slow, ME))
+		await self.reach(lambda: slow.delete.await_count)
+		with self.assertLogs(level='WARNING'):
+			await mute_incoming.process_mute_incoming(self.incoming(51, fail=OSError()), ME)
+		release.set()
+		await asyncio.wait_for(first, 2)
+		self.assertEqual(self.replies(), ['Dana one'])
+
 	async def test_unmute_cancels_a_reply_waiting_for_its_turn(self):
 		sending, finish = asyncio.Event(), asyncio.Event()
 
