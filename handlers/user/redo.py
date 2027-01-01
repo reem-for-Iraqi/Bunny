@@ -1,10 +1,10 @@
 """البندان 181 و182: زر «إعادة العملية» تحت إشعار التوقف. يعمل مرة واحدة ولصاحبه."""
-import logging
 import secrets
 import time
 from telethon import Button, events
 from managers import limits, notices, process_manager
 from utils import localization as i18n
+from utils.ui import discard
 
 LIMIT = 512
 records = {}
@@ -44,10 +44,7 @@ async def press(event):
 	records.pop(token, None)
 	await event.answer()
 	notices.forget(uid, getattr(event, 'message_id', None))
-	try:
-		await event.delete()
-	except Exception as exc:
-		logging.warning('Redo notice cleanup failed: %s', type(exc).__name__)
+	await discard(event, 'Redo notice')
 	await record['run'](client)
 
 

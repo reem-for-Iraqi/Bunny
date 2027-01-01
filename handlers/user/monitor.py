@@ -1,7 +1,7 @@
 from utils.setup_env import numeric_id
 from telethon import events, Button, types
 from utils import localization as i18n
-from utils.ui import send_or_edit, set_state, get_state, get_back_button
+from utils.ui import discard, send_or_edit, set_state, get_state, get_back_button
 from database import models
 from handlers.user import paging
 from managers import notices
@@ -122,10 +122,7 @@ async def add_monitor_process(event, client):
 
 async def delete_notification(event, client):
 	notices.forget(event.sender_id, getattr(event, 'message_id', None))
-	try:
-		await event.delete()
-	except Exception:
-		pass
+	await discard(event, 'Notice')
 
 MEDIA_KINDS = ('photo', 'video', 'sticker', 'voice', 'audio', 'gif', 'document')
 NAME_PERIOD = 21600

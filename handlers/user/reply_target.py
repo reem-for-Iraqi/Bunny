@@ -13,6 +13,12 @@ async def sender(event):
 	except Exception:
 		return None
 
+async def command_target(event):
+	"""مرجع الرد وصاحبه. المرجع دون صاحب معروف يوقف الأمر."""
+	reply_to = event.message.reply_to_msg_id
+	target = await sender(event) if reply_to else None
+	return reply_to, target, not reply_to or bool(target)
+
 restored = {}
 # البند 98: رسالة الرد تُبنى من بيانات الحدث، فلا جلب لكل إرسال؛ وحدث الحذف يُبطل المرجع.
 known = {}

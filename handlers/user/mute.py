@@ -1,7 +1,7 @@
 import logging
 from telethon import events, Button
 from utils import localization as i18n
-from utils.ui import send_or_edit, get_back_button
+from utils.ui import discard, send_or_edit, get_back_button
 from database import models
 from handlers.user import paging
 from handlers.user.mute_incoming import unmuted
@@ -99,10 +99,7 @@ async def group_confirm(event, client, yes):
 	if mute_incoming.confirm.get(token, {}).get('user_id') != event.sender_id:
 		return
 	record = mute_incoming.take_confirm(token)
-	try:
-		await event.delete()
-	except Exception:
-		pass
+	await discard(event, 'Question')
 	# R06: الرمز يخص حالته؛ رمز حساب آخر أو قديم لا ينفّذ شيئاً.
 	if record and record['user_id'] != event.sender_id:
 		return

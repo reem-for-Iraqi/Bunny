@@ -6,7 +6,7 @@ from telethon import Button, types, errors, events, utils
 from telethon.tl.functions.messages import ReportRequest
 from managers import session_manager, process_manager
 from handlers.user.report import REPORT_COMMENT, REPORT_LINKS, REPORT_REASON
-from utils.ui import send_or_edit, set_state, get_state, get_data, get_back_button
+from utils.ui import discard, send_or_edit, set_state, get_state, get_data, get_back_button
 import config
 
 REPORT_PROCESS_KEY = -998
@@ -57,13 +57,6 @@ async def screen(event, client, text, buttons=None):
 	await send_or_edit(event, client, text, buttons=rows, parse_mode=None)
 
 
-async def discard(event):
-	try:
-		await event.delete()
-	except Exception:
-		pass
-
-
 async def start_report_flow(event, client):
 	user_id = event.sender_id
 	await event.answer()
@@ -75,7 +68,7 @@ async def handle_links_input(event, client):
 	user_id = event.sender_id
 	if get_state(user_id) != REPORT_LINKS:
 		return
-	await discard(event)
+	await discard(event, 'Report input')
 	data = get_data(user_id)
 	links = data.setdefault('links', [])
 	lines = unique(event.message.text)
@@ -255,7 +248,7 @@ async def comment(event, client):
 	user_id = event.sender_id
 	if get_state(user_id) != REPORT_COMMENT:
 		return
-	await discard(event)
+	await discard(event, 'Report input')
 	data = get_data(user_id)
 	data['comment'] = (event.message.text or '').strip()
 	set_state(user_id, None)

@@ -69,6 +69,20 @@ async def discover(client, msg, owner):
 		and normalize(dialog.entity.title) and normalize(dialog.entity.title) in title]
 	return await prove(client, chats, owner, msg.date)
 
+def role_change(log):
+	"""المستخدم ودوره قبل التغيير وبعده، أو None إذا لم يكن السجل تغيير دور واضحًا لشخص واحد."""
+	if not isinstance(log.action, types.ChannelAdminLogEventActionParticipantToggleAdmin):
+		return None
+	before, after = log.action.prev_participant, log.action.new_participant
+	uid = getattr(after, 'user_id', None)
+	return (uid, before, after) if uid and getattr(before, 'user_id', None) == uid else None
+
+def became_owner(before, after):
+	return isinstance(after, types.ChannelParticipantCreator) and not isinstance(before, types.ChannelParticipantCreator)
+
+def stepped_down(before, after):
+	return isinstance(before, types.ChannelParticipantCreator) and isinstance(after, types.ChannelParticipantAdmin)
+
 async def identify(client, chat, owner, date):
 	received = set()
 	former = {}
@@ -77,26 +91,21 @@ async def identify(client, chat, owner, date):
 		diff = (log.date - date).total_seconds()
 		if diff < -2:
 			break
-		if not isinstance(log.action, types.ChannelAdminLogEventActionParticipantToggleAdmin):
+		change = role_change(log)
+		if not change:
 			continue
-		before = log.action.prev_participant
-		after = log.action.new_participant
-		uid = getattr(after, 'user_id', None)
-		if not uid or getattr(before, 'user_id', None) != uid:
-			continue
+		uid, before, after = change
 		if diff > 2:
 			if uid == owner or isinstance(after, types.ChannelParticipantCreator):
 				return None
-			continue
-		if uid == owner and isinstance(after, types.ChannelParticipantCreator) and not isinstance(before, types.ChannelParticipantCreator):
+		elif uid == owner and became_owner(before, after):
 			received.add((log.date, log.user_id))
-		if uid != owner and log.user_id == uid and isinstance(before, types.ChannelParticipantCreator) and isinstance(after, types.ChannelParticipantAdmin):
+		elif uid != owner and log.user_id == uid and stepped_down(before, after):
 			former[log.date, uid] = getattr(entry, 'entities', {}).get(uid)
 	if len(received) != 1 or len(former) != 1:
 		return None
 	stamp, uid = received.pop()
-	if (stamp, uid) in former:
-		return uid, former[stamp, uid]
+	return (uid, former[stamp, uid]) if (stamp, uid) in former else None
 
 async def enabled(user_id):
 	return await db.fetchone(

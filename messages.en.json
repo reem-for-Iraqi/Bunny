@@ -98,7 +98,6 @@
 		"ask_content": "Send text, a UTF-8 text file, voice messages, stickers, videos, animations or photos. Tap Save when finished.",
 		"added_success": "Text added. Total items: {count}",
 		"too_long": "Added {count}. Items longer than 2500 characters were skipped.",
-		"voice_added": "Voice added. Total items: {count}",
 		"media_added": "Media added. Total items: {count}",
 		"save": "Save",
 		"cancel": "Cancel",
@@ -120,7 +119,6 @@
 	"owner": {
 		"partial_backup": "Some media is missing or empty. Available data was saved. Any last complete backup is protected.",
 		"ask_member": "Send a username or numeric user ID.",
-		"member_added": "Member added. They can now use the bot.",
 		"add_member_btn": "Add member",
 		"perms_btn": "Edit permissions",
 		"perms_title": "Permissions for member {target}, tap a feature to toggle it:",
@@ -404,7 +402,6 @@
 		"report": "Reports",
 		"monitor": "Monitoring",
 		"owner": "Owner only",
-		"everyone": "Everyone",
 		"contact": "Contact owner",
 		"denied": "Only the owner can use “{name}”.",
 		"short_all": "All",

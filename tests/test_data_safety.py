@@ -11,7 +11,7 @@ from unittest.mock import patch
 from cryptography.exceptions import InvalidTag
 from database import archive, db, migration, models, restore, snapshots, vault
 from tests import test_recovery
-from tests.support import Case
+from tests.support import Case, clear_marker
 import config
 
 
@@ -467,7 +467,7 @@ class Restore(test_recovery.Archives):
 		restore.marker_path().unlink()
 		self.assertEqual(restore.read_marker(), {})
 		self.assertEqual(restore.reconcile(), 'blocked')
-		restore.clear_marker()
+		clear_marker()
 		self.assertEqual(restore.reconcile(), 'none')
 
 	async def test_recovery_record_without_database_rolls_back(self):
@@ -482,7 +482,7 @@ class Restore(test_recovery.Archives):
 	async def test_marker_that_cannot_be_deleted_is_not_fatal(self):
 		restore.write_marker('files')
 		with patch.object(Path, 'unlink', side_effect=PermissionError):
-			restore.clear_marker()
+			clear_marker()
 		self.assertIsNotNone(restore.read_marker())
 
 	async def test_archive_with_broken_relations_or_old_schema_is_refused(self):

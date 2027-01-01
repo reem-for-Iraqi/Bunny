@@ -175,8 +175,8 @@ class Deletion(Actions):
 		chat = Chat(message(uid) for uid in range(1, 9))
 		with patch.object(deletion, 'message_topic', side_effect=OSError), patch.object(deletion, 'messages_in_range', side_effect=OSError):
 			self.assertEqual(await deletion.history_state(chat, CHAT, 1), 'unknown')
-		self.assertFalse(await deletion.covers_history(chat, CHAT, 7))
-		self.assertTrue(await deletion.covers_history(chat, CHAT, 8))
+		self.assertEqual(await deletion.history_state(chat, CHAT, 7), 'smaller')
+		self.assertEqual(await deletion.history_state(chat, CHAT, 8), 'covers')
 		with patch.object(deletion, 'range', create=True), patch.object(deletion, 'messages_in_range') as rows:
 			async def endless():
 				for _ in range(10001):

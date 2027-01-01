@@ -38,17 +38,7 @@ def change(conn, chat_id, ids, group_id):
 
 async def toggle(chat_id, ids, group_id):
 	async with lock(chat_id):
-		task = asyncio.create_task(commit(chat_id, ids, group_id))
-		cancelled = False
-		while not task.done():
-			try:
-				await asyncio.shield(task)
-			except asyncio.CancelledError:
-				cancelled = True
-		result = task.result()
-		if cancelled:
-			raise asyncio.CancelledError
-		return result
+		return await db.finish(asyncio.create_task(commit(chat_id, ids, group_id)))
 
 async def commit(chat_id, ids, group_id):
 	found, count = await db.run(lambda conn: change(conn, chat_id, ids, group_id))

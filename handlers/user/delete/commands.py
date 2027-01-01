@@ -1,11 +1,10 @@
 import asyncio
-import logging
 from telethon import utils
 from handlers.user import confirmation
 from managers.keywords import parse_count_arg
 from managers import process_manager, permissions, client_events
 from utils import localization as i18n
-from utils.ui import send_notification
+from utils.ui import discard, send_notification
 from .exclusions import handle_toggle_exclude
 from .tasks import handle_delete_messages, handle_delete_my_messages, handle_delete_range
 
@@ -76,13 +75,6 @@ def external_reply(event):
 	except (TypeError, ValueError):
 		return True
 
-async def _delete_cmd_msg(event):
-	# البند 129: فشل حذف رسالة الأمر تجميلي وله بديل (الأمر يُنفَّذ)، لكنه يُسجَّل ولا يُبتلع صامتاً.
-	try:
-		await event.delete()
-	except Exception as e:
-		logging.warning("Command message delete failed: %s", type(e).__name__)
-
 async def _start_delete_task(db_user_id, chat_id, coro, feature):
 	await confirmation.supersede(db_user_id, chat_id)
 	return await process_manager.start(db_user_id, chat_id, 'delete', coro, feature=feature)
@@ -113,7 +105,7 @@ async def process_delete_command(event, db_user_id, cmds_dict, is_outgoing):
 		return True
 	if feature == 'delete_all' and getattr(event, 'is_private', False) is True:
 		# البند 183: حذف السجل الكامل معطّل في الخاص. يُحذف الأمر وحده.
-		await _delete_cmd_msg(event)
+		await discard(event, 'Command message')
 		await send_notification(db_user_id, i18n.text(db_user_id, 'delete.private_full'), group='delete')
 		return True
 	if external_reply(event):
@@ -168,63 +160,62 @@ async def end_range(event, db_user_id, feature):
 	return True
 
 
+async def mark_start(event, db_user_id):
+	edge_id = reply_target(event) or event.message.id
+	key = db_user_id, event.chat_id
+	bounds = []
+	target_id = await reply_sender(event, bounds) if reply_target(event) else None
+	if target_id is UNRESOLVED:
+		# R01: علامة بداية مربوطة بردّ لم يُحلّ صاحبه لا تُخزَّن، ولا يبقى بديلها القديم متاحاً بالخطأ.
+		forget(key)
+	else:
+		remember(key, edge_id, target_id, range_topic(event.message))
+		range_targets[key]['bounds'] = bounds
+	await discard(event, 'Command message')
+
+
+async def exclude_reply(event, db_user_id):
+	async def exclude():
+		await discard(event, 'Command message')
+		await handle_toggle_exclude(event, db_user_id, reply_target(event))
+	await client_events.dispatch(db_user_id, 'exclude', exclude)
+
+
+async def delete_from_reply(event, db_user_id, feature):
+	mid = event.message.id
+	target_id = await reply_sender(event)
+	if target_id is UNRESOLVED:
+		# R01: ردّ بلا صاحب محدد لا يُنشئ أي حذف، ولا يسقط إلى حذف الكل.
+		await discard(event, 'Command message')
+		return
+	work = handle_delete_range(event, db_user_id, reply_target(event), mid, cmd_msg_id=mid, target_id=target_id)
+	await _start_delete_task(db_user_id, event.chat_id, work, feature)
+
+
+async def delete_counted(event, db_user_id, clean_text, word, feature, handler):
+	"""أمر الحذف وحده أو مع عدد. يعيد False إذا لم يكن النص أمرًا لهذه الكلمة."""
+	count = parse_count_arg(clean_text, word)
+	if count is None and (not word or clean_text != word):
+		return False
+	work = handler(event, db_user_id, count=count, cmd_msg_id=event.message.id, start=reply_target(event))
+	await _start_delete_task(db_user_id, event.chat_id, work, feature)
+	return True
+
+
 async def run_delete(event, db_user_id, clean_text, commands, feature):
 	delete_kw, range_start_kw, range_end_kw, delete_me_kw, exclude_kw = commands
-	if exclude_kw and clean_text == exclude_kw and reply_target(event):
-		async def exclude():
-			await _delete_cmd_msg(event)
-			await handle_toggle_exclude(event, db_user_id, reply_target(event))
-		await client_events.dispatch(db_user_id, 'exclude', exclude)
+	replied = bool(reply_target(event))
+	if replied and clean_text and clean_text == exclude_kw:
+		await exclude_reply(event, db_user_id)
 		return True
-
-	if range_start_kw and clean_text == range_start_kw:
-		edge_id = reply_target(event) or event.message.id
-		bounds = []
-		target_id = await reply_sender(event, bounds) if reply_target(event) else None
-		if target_id is UNRESOLVED:
-			# R01: علامة بداية مربوطة بردّ لم يُحلّ صاحبه لا تُخزَّن، ولا يبقى بديلها القديم متاحاً بالخطأ.
-			forget((db_user_id, event.chat_id))
-			await _delete_cmd_msg(event)
-			return True
-		remember((db_user_id, event.chat_id), edge_id, target_id, range_topic(event.message))
-		range_targets[db_user_id, event.chat_id]['bounds'] = bounds
-		await _delete_cmd_msg(event)
+	if clean_text and clean_text == range_start_kw:
+		await mark_start(event, db_user_id)
 		return True
-
-	if range_end_kw and clean_text == range_end_kw:
+	if clean_text and clean_text == range_end_kw:
 		return await end_range(event, db_user_id, feature)
-
-	delme_count = parse_count_arg(clean_text, delete_me_kw)
-	if (delete_me_kw and clean_text == delete_me_kw) or delme_count is not None:
-		await _start_delete_task(
-			db_user_id,
-			event.chat_id,
-			handle_delete_my_messages(event, db_user_id, count=delme_count, cmd_msg_id=event.message.id, start=reply_target(event)), feature,
-		)
+	if await delete_counted(event, db_user_id, clean_text, delete_me_kw, feature, handle_delete_my_messages):
 		return True
-
-	if delete_kw and clean_text == delete_kw and reply_target(event):
-		reply_id = reply_target(event)
-		msg_id = event.message.id
-		target_id = await reply_sender(event)
-		if target_id is UNRESOLVED:
-			# R01: ردّ بلا صاحب محدد لا يُنشئ أي حذف، ولا يسقط إلى حذف الكل.
-			await _delete_cmd_msg(event)
-			return True
-		await _start_delete_task(
-			db_user_id,
-			event.chat_id,
-			handle_delete_range(event, db_user_id, reply_id, msg_id, cmd_msg_id=msg_id, target_id=target_id), feature,
-		)
+	if replied and clean_text and clean_text == delete_kw:
+		await delete_from_reply(event, db_user_id, feature)
 		return True
-
-	del_count = parse_count_arg(clean_text, delete_kw)
-	if (delete_kw and clean_text == delete_kw) or del_count is not None:
-		await _start_delete_task(
-			db_user_id,
-			event.chat_id,
-			handle_delete_messages(event, db_user_id, count=del_count, cmd_msg_id=event.message.id, start=reply_target(event)), feature,
-		)
-		return True
-
-	return False
+	return await delete_counted(event, db_user_id, clean_text, delete_kw, feature, handle_delete_messages)

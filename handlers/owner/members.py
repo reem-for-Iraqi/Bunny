@@ -64,59 +64,38 @@ async def lookup_target(client, target_user):
 	return None
 
 
+async def member_error(event, client, key):
+	uid = event.sender_id
+	set_state(uid, None)
+	await send_or_edit(event, client, i18n.text(uid, key), buttons=[get_back_button(i18n.text(uid, 'settings.back'), b'member_add')])
+
+
+async def add_member(event, client, text):
+	entity = await lookup_target(client, numeric_id(text) if text.lstrip('-').isdigit() else text)
+	if entity is None:
+		return await member_error(event, client, 'owner.lookup_error')
+	if not isinstance(entity, types.User) or entity.bot or entity.deleted:
+		return await members_dashboard(event, client)
+	existing = await models.get_user(entity.id)
+	if existing and existing['is_approved']:
+		return await member_error(event, client, 'owner.member_exists')
+	await models.add_user(entity.id, getattr(entity, 'first_name', '') or getattr(entity, 'username', str(entity.id)))
+	from managers import session_manager
+	await session_manager.start_session(entity.id)
+	await members_dashboard(event, client)
+
+
 async def add_member_process(event, client):
 	user_id = event.sender_id
 	if user_id != config.OWNER_ID or get_state(user_id) != 'member_add':
 		return
-		
 	text = event.message.text.strip()
 	await event.delete()
-	
 	try:
-		if text.lstrip('-').isdigit():
-			target_user = numeric_id(text)
-		else:
-			target_user = text
-			
-		entity = await lookup_target(client, target_user)
-
-		if entity is None:
-			set_state(user_id, None)
-			await send_or_edit(
-				event, client,
-				i18n.text(user_id, 'owner.lookup_error'),
-				buttons=[get_back_button(i18n.text(user_id, 'settings.back'), b'member_add')]
-			)
-			return
-
-		if not isinstance(entity, types.User) or entity.bot or entity.deleted:
-			return await members_dashboard(event, client)
-		existing_user = await models.get_user(entity.id)
-		if existing_user and existing_user['is_approved']:
-			await send_or_edit(
-				event, client,
-				i18n.text(user_id, 'owner.member_exists'),
-				buttons=[get_back_button(i18n.text(user_id, 'settings.back'), b'member_add')]
-			)
-			set_state(user_id, None)
-			return
-
-		name_to_save = getattr(entity, 'first_name', '')
-		if not name_to_save:
-			name_to_save = getattr(entity, 'username', str(entity.id))
-			
-		await models.add_user(entity.id, name_to_save)
-		from managers import session_manager
-		await session_manager.start_session(entity.id)
-
-		await members_dashboard(event, client)
-	except Exception:
-		set_state(user_id, None)
-		await send_or_edit(
-			event, client,
-			i18n.text(user_id, 'owner.lookup_error'),
-			buttons=[get_back_button(i18n.text(user_id, 'settings.back'), b'member_add')]
-		)
+		await add_member(event, client, text)
+	except Exception as exc:
+		logging.warning('Member addition failed: %s', type(exc).__name__)
+		await member_error(event, client, 'owner.lookup_error')
 
 async def purge_member(target):
 	from database import db
@@ -218,34 +197,18 @@ async def member_card(event, client, target, row):
 	return await send_or_edit(event, client, f"{row['username'] or ''} · {target}", buttons, parse_mode=None)
 
 
-async def member_manage(event, client):
-	if event.sender_id != config.OWNER_ID:
-		return
-	_, action, number, *tokens = event.data.decode().split('_')
-	target = int(number)
-	row = await models.get_user(target)
-	if not manageable(row, target):
-		return await members_dashboard(event, client)
+async def ask_purge(event, client, target):
+	uid = event.sender_id
+	token = secrets.token_hex(12)
+	set_state(uid, 'member_purge', dict(target=target, token=token, expires=time.monotonic()+60))
+	buttons = [[styled_button(i18n.text(uid, 'owner.confirm'), f'member_confirm_{target}_{token}'.encode(), bg_danger=True)],
+		get_back_button(i18n.text(uid, 'settings.back'), f'member_show_{target}'.encode())]
+	return await send_or_edit(event, client, i18n.text(uid, 'owner.question', target=target), buttons)
 
+
+async def change_access(event, client, target, action):
 	from database import db
 	from managers import session_manager
-	if action == 'confirm':
-		return await confirm_purge(event, client, target, tokens[0] if tokens else None)
-	if action == 'reset':
-		return await reset_action(event, client, target)
-	set_state(event.sender_id, None)
-	if action == 'perms':
-		return await member_permissions(event, client, target)
-	if action == 'perm':
-		return await perm_action(event, client, target, tokens)
-	if action == 'show':
-		return await member_card(event, client, target, row)
-	if action == 'purge':
-		token = secrets.token_hex(12)
-		set_state(event.sender_id, 'member_purge', dict(target=target, token=token, expires=time.monotonic()+60))
-		buttons = [[styled_button(i18n.text(event.sender_id, 'owner.confirm'), f'member_confirm_{target}_{token}'.encode(), bg_danger=True)],
-			get_back_button(i18n.text(event.sender_id, 'settings.back'), f'member_show_{target}'.encode())]
-		return await send_or_edit(event, client, i18n.text(event.sender_id, 'owner.question', target=target), buttons)
 	if action == 'resume':
 		await db.execute("UPDATE users SET is_paused = 0 WHERE user_id = ?", (target,))
 		await session_manager.start_session(target)
@@ -254,6 +217,35 @@ async def member_manage(event, client):
 		await db.execute("UPDATE users SET is_paused = ?, is_approved = ? WHERE user_id = ?", (paused, paused, target))
 		await session_manager.stop_session(target)
 	await members_dashboard(event, client)
+
+
+async def member_action(event, client, target, action, tokens, row):
+	set_state(event.sender_id, None)
+	if action == 'perms':
+		return await member_permissions(event, client, target)
+	if action == 'perm':
+		return await perm_action(event, client, target, tokens)
+	if action == 'show':
+		return await member_card(event, client, target, row)
+	if action == 'purge':
+		return await ask_purge(event, client, target)
+	return await change_access(event, client, target, action)
+
+
+async def member_manage(event, client):
+	if event.sender_id != config.OWNER_ID:
+		return
+	_, action, number, *tokens = event.data.decode().split('_')
+	target = int(number)
+	row = await models.get_user(target)
+	if not manageable(row, target):
+		return await members_dashboard(event, client)
+	# التأكيد والتصفير يقرآن حالة الشاشة، فلا تُمسح قبلهما.
+	if action == 'confirm':
+		return await confirm_purge(event, client, target, tokens[0] if tokens else None)
+	if action == 'reset':
+		return await reset_action(event, client, target)
+	return await member_action(event, client, target, action, tokens, row)
 
 def register_owner_handlers(bot):
 	bot.add_event_handler(lambda e: members_dashboard(e, bot), events.CallbackQuery(data=b'owner_members'))

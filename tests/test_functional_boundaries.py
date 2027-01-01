@@ -71,14 +71,14 @@ class LocalPreview(Case):
 
 	async def test_command_extraction_uses_the_original_text(self):
 		# R13: الاستخراج من النص الأصلي بمطابقة حالة الأحرف، والبادئة تُستهلك كاملة قبل البحث عن اللاحقة.
-		from handlers.user import start_cmd
+		from handlers.user import active_list, start_cmd
 		captured = {}
 		async def fake_start(event, reply_to, user_id, settings, items, prefix, suffix, **kw):
 			captured["prefix"], captured["suffix"] = prefix, suffix
 		event = Record(chat_id=7, sender_id=2, message=Record(id=5, reply_to_msg_id=None), delete=AsyncMock())
 		settings = {"active_list_id": 1, "reply_status": "continuous", "random_send": False}
-		with patch.object(start_cmd.models, "get_list", AsyncMock(return_value={"content": json.dumps(["a"])})), \
-			patch.object(start_cmd.permissions, "list_allowed", AsyncMock(return_value=True)), \
+		with patch.object(active_list.models, "get_list", AsyncMock(return_value={"content": json.dumps(["a"])})), \
+			patch.object(active_list.permissions, "list_allowed", AsyncMock(return_value=True)), \
 			patch.object(start_cmd, "start_sending_task", fake_start):
 			await start_cmd.process_start_command(event, 2, "start[Ab//C/D]", "START[Ab//C/D]", "start", "[", "]", settings)
 		self.assertEqual(captured["prefix"], "Ab/C/D")

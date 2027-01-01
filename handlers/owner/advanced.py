@@ -123,10 +123,7 @@ async def preview(event, bot, item=None, message=None):
 	await show(event, bot, label('checking'), back=None)
 	members, files, token = await recovery.preview(bot,item,message)
 	if message:
-		try:
-			await message.delete()
-		except Exception as exc:
-			logging.warning('Restore attachment cleanup: %s',type(exc).__name__)
+		await ui.discard(message, 'Restore attachment')
 	text = label('confirm_restore',members=members,files=files)
 	if item:
 		text = stamp(item) + '\n' + text
@@ -143,10 +140,7 @@ async def receive(event, bot):
 	try:
 		if state == 'backup_bind':
 			await backups.bind(bot,event)
-			try:
-				await event.delete()
-			except Exception as exc:
-				logging.warning('Backup input cleanup: %s', type(exc).__name__)
+			await ui.discard(event, 'Backup input')
 			await data(event,bot)
 		else:
 			await preview(event,bot,message=event.message)

@@ -43,5 +43,5 @@ class GuideTests(unittest.TestCase):
             source = 'messages.json' if lang == 'ar' else 'messages.en.json'
             labels = json.loads(guides.read(guides.ROOT.parent / source))['permissions']
             page = guides.read(guides.GUIDE / lang / 'permissions.md')
-            for key in (*FEATURES, 'everyone', 'owner', 'contact'):
+            for key in (*FEATURES, 'owner', 'contact'):
                 self.assertIn(labels[key], page)

@@ -18,7 +18,7 @@ from handlers.user import (auth, block_transfer, draft_downloads, interaction_re
 from handlers.user.report import flow
 from handlers.user.delete import checks, commands as delete, engine, exclusions as exclude, progress as deletion, tasks
 from managers import client_events, limits, permissions, process_manager as jobs, session_manager as sessions
-from tests.support import Case
+from tests.support import Case, clear_marker
 from tests.test_screens import ScreenCase, t
 from tests.test_functional_ui import event
 from utils import localization as i18n, ui
@@ -285,8 +285,8 @@ class Restoring(Case):
 			with self.assertRaises(ValueError):
 				restore.settle_files([dict(kind='new', sha256=digest)], False)
 			self.assertEqual(target.read_bytes(), b'changed')
-		restore.clear_marker()
-		restore.clear_marker()
+		clear_marker()
+		clear_marker()
 
 	async def test_identity_depends_on_every_row(self):
 		def value(*rows):
@@ -624,7 +624,7 @@ class Deletion(Case):
 		command = Record(chat_id=1, message=Record(id=9, reply_to_msg_id=None, reply_to=None), client='c')
 		key = 2, 1
 		self.addCleanup(delete.forget, key)
-		with patch.object(delete, '_delete_cmd_msg', AsyncMock()), patch.object(delete, 'send_notification', AsyncMock()) as notice, patch.object(client_events, 'dispatch', AsyncMock()) as dispatch, \
+		with patch.object(delete, 'discard', AsyncMock()), patch.object(delete, 'send_notification', AsyncMock()) as notice, patch.object(client_events, 'dispatch', AsyncMock()) as dispatch, \
 				patch.object(delete, '_start_delete_task', AsyncMock(return_value=True)) as begin:
 			self.assertIs(await delete.run_delete(command, 2, 'other', words, 'x'), False)
 			self.assertIs(await delete.run_delete(command, 2, 'other', ('', '', '', '', ''), 'x'), False)

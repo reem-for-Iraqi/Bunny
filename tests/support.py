@@ -4,9 +4,13 @@ import tempfile
 from pathlib import Path
 from unittest import IsolatedAsyncioTestCase
 from unittest.mock import patch
-from database import db, models, vault, exclusions
+from database import db, models, restore, vault, exclusions
 from managers import notices, process_manager
 import config
+
+def clear_marker():
+	for path in (restore.marker_path(), restore.legacy_path()):
+		path.unlink(missing_ok=True)
 
 class Case(IsolatedAsyncioTestCase):
 	async def asyncSetUp(self):

@@ -250,7 +250,7 @@ class Tasks(Case):
 		await jobs.stop(2)
 		jobs.blocked.add(2)
 		self.assertIs(await jobs.start(2, 9, 'send', work()), False)
-		self.notice.assert_awaited_with(2, i18n.text(2, 'tasks.paused'), topic='tasks.paused')
+		self.notice.assert_awaited_with(2, i18n.text(2, 'tasks.paused'), topic='tasks.paused', group='work')
 		jobs.blocked.clear()
 		permissions.member_restricted.add((2, 'send'))
 		with patch.object(permissions, 'require', AsyncMock()) as require:

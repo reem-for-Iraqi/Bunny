@@ -9,7 +9,7 @@ from unittest.mock import AsyncMock, patch
 from cryptography.exceptions import InvalidTag
 from database import db, models, archive, restore, snapshots
 from managers import backups, recovery
-from tests.support import Case
+from tests.support import Case, clear_marker
 import config
 
 class Archives(Case):
@@ -123,7 +123,7 @@ class Recovery(Archives):
 		self.assertEqual(record["files"], [{"name": "media/2/demo", "kind": "new"}])
 		text = restore.marker_path().read_text()
 		self.assertNotIn("session_string", text)
-		restore.clear_marker()
+		clear_marker()
 
 	async def test_reconcile_matches_committed_identity(self):
 		self.journal('committed', [self.entry(self.path, 'new')])
@@ -226,7 +226,7 @@ class Recovery(Archives):
 		restore.marker_path().write_text("{not json")
 		self.assertEqual(restore.reconcile(), "blocked")
 		self.assertTrue(restore.marker_path().is_file())
-		restore.clear_marker()
+		clear_marker()
 	async def test_snapshot(self):
 		digest = await self.create()
 		content = self.path.read_bytes()

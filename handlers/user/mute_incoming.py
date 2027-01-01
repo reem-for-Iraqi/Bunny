@@ -78,21 +78,29 @@ ReplyQueue = ListCycle
 finished = {ready: ReplyQueue((), ready) for ready in (False, True)}
 
 
+def affected(uid, only):
+	return uid != config.OWNER_ID and (only is None or uid == only)
+
+
+def revoke_checks(only):
+	for ticket, peer in list(checking.items()):
+		if affected(peer[0], only):
+			checking.pop(ticket)
+	for token, record in list(confirm.items()):
+		if affected(record['user_id'], only):
+			confirm.pop(token, None)
+
+
 def revoke(feature, only=None):
 	# A reply may be waiting on the database and not yet have a pending task.
 	# البند 48: سحب الكتم نفسه يلغي فحص الكتم؛ وسحب الرد وحده يترك الفحص والحذف يكتملان.
 	if feature == 'mute':
-		for ticket, peer in list(checking.items()):
-			if peer[0] != config.OWNER_ID and (only is None or peer[0] == only):
-				checking.pop(ticket)
-		for token in [key for key, record in confirm.items()
-				if record['user_id'] != config.OWNER_ID and (only is None or record['user_id'] == only)]:
-			confirm.pop(token, None)
+		revoke_checks(only)
 	for key, queue in list(queues.items()):
-		if key[0] != config.OWNER_ID and (only is None or key[0] == only) and (feature != 'ready' or queue.ready):
+		if affected(key[0], only) and (feature != 'ready' or queue.ready):
 			queues.pop(key)
 	for task, key in list(pending.items()):
-		if key[0] != config.OWNER_ID and (only is None or key[0] == only) and (feature != 'ready' or getattr(task, 'ready', False)):
+		if affected(key[0], only) and (feature != 'ready' or getattr(task, 'ready', False)):
 			pending.pop(task)
 			if not task.cancelling():
 				task.cancel()

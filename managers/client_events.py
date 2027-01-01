@@ -8,6 +8,7 @@ from telethon import events, types
 from telethon.errors.rpcerrorlist import AuthKeyDuplicatedError
 from database import models
 from managers import process_manager, permissions
+from utils.ui import discard
 import config
 
 handlers = process_manager.handlers
@@ -248,23 +249,19 @@ async def run_command(event, db_user_id, cmds, text, clean_text):
 	from handlers.user.kick_all import handle_kickall
 	if clean_text == kickall_kw:
 		async def kick():
-			# البند 129: حذف رسالة الأمر تجميلي (kickall يعمل بعدها)، ويُسجَّل فشله.
-			try:
-				await event.delete()
-			except Exception as e:
-				logging.warning("Command message delete failed: %s", type(e).__name__)
+			await discard(event, 'Command message')
 			await handle_kickall(event, db_user_id)
 		from handlers.user import confirmation
 		await confirmation.supersede(db_user_id, chat_id)
 		await process_manager.start(db_user_id, chat_id, 'kick', kick())
 		return
 
-	from handlers.user.mute_cmd import process_mute_command, discard_command
+	from handlers.user.mute_cmd import process_mute_command
 	if clean_text in (mute_kw, unmute_kw):
 		feature = 'mute' if clean_text == mute_kw else 'unmute'
 		if not permissions.allowed(db_user_id, feature):
 			# البند 185: الأمر يُحذف في كل الحالات، ومنها الميزة الممنوعة.
-			await discard_command(event)
+			await discard(event, 'Mute command')
 			await permissions.require(db_user_id, feature)
 		else:
 			await dispatch(db_user_id, feature, process_mute_command, event, db_user_id, clean_text, mute_kw, unmute_kw)

@@ -8,7 +8,7 @@ from handlers.user import confirmation, redo
 from handlers.user.kick_sweep import Bar, Sweep
 from managers import limits, notices, process_manager, session_manager
 from utils import localization as i18n
-from utils.ui import send_notification
+from utils.ui import discard, send_notification
 
 async def finish(user_id, status, text):
 	if status:
@@ -103,13 +103,6 @@ async def halted(uid, status, chat_id, name, sweep, total, stop):
 	await send_notification(uid, text, urgent=True, rows=redo.buttons(uid, chat_id, again, stop.seconds), group='kick', chat_id=chat_id)
 	if status:
 		await discard(status)
-
-
-async def discard(status):
-	try:
-		await status.delete()
-	except Exception as exc:
-		logging.debug("Cleanup failed: %s", type(exc).__name__)
 
 
 async def execute(uid, chat_id, status, sweep, lower, name, total):

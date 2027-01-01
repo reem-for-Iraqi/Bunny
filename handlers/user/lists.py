@@ -8,7 +8,7 @@ from collections import Counter
 
 from managers import process_manager, permissions
 from managers import list_notices
-from handlers.user import paging
+from handlers.user import active_list, paging
 from handlers.user.mute_incoming import clear_queues
 from handlers.user.sending_task import stored_items
 from handlers.user.list_editor import create_list_start, create_list_process, save_list, list_back
@@ -26,19 +26,14 @@ async def lists_dashboard(event, client):
 	set_state(user_id, None)
 	
 	settings = await models.get_settings(user_id)
-	active_list_name = None
-	if settings and settings['active_list_id']:
-		list_data = await models.get_list(settings['active_list_id'], user_id)
-		if list_data:
-			active_list_name = list_label(list_data)
-		else:
-			# البند 9: القائمة النشطة غير موجودة — يُفرَّغ الحقل وحده ويبقى الاختيار للعضو.
-			await models.update_settings(user_id, active_list_id=None)
-			logging.info('Active list cleared on screen: %s', settings['active_list_id'])
-			
+	row = await active_list.chosen(user_id, settings)
 	title_text = i18n.text(user_id, 'lists.title')
-	if active_list_name:
-		title_text = i18n.text(user_id, 'lists.title_active').replace('{list_name}', active_list_name)
+	if row:
+		title_text = i18n.text(user_id, 'lists.title_active').replace('{list_name}', list_label(row))
+	elif settings and settings['active_list_id']:
+		# البند 9: القائمة النشطة غير موجودة — يُفرَّغ الحقل وحده ويبقى الاختيار للعضو.
+		await models.update_settings(user_id, active_list_id=None)
+		logging.info('Active list cleared on screen: %s', settings['active_list_id'])
 	
 	buttons = [
 		[Button.inline(i18n.text(user_id, 'lists.choose_ready'), b'lists_ready')],

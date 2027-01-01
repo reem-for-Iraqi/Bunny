@@ -61,14 +61,6 @@ def write_marker(phase, digest=None, mode=None, *, before=None, after=None, file
 	snapshots.atomic(path, json.dumps(payload).encode())
 
 
-def clear_marker():
-	for path in (marker_path(), legacy_path()):
-		try:
-			path.unlink(missing_ok=True)
-		except OSError:
-			pass
-
-
 def identity(conn):
 	# Stable across SQLite backup, page layout changes and WAL checkpoints.
 	h = hashlib.sha256()
@@ -123,10 +115,10 @@ def reconcile():
 		return 'blocked'
 
 
-def reconcile_record(value):
+def checked_entries(value):
+	"""قائمة ملفات السجل بعد التحقق من اكتمال دليله."""
 	if legacy_path().exists() or not isinstance(value, dict) or not value.get('id'):
 		raise ValueError('Unverifiable journal')
-	dest = Path(config.DB_PATH).resolve()
 	entries = value['files']
 	if not isinstance(entries, list) or not value.get('digest') or not value.get('after'):
 		raise ValueError('Missing evidence')
@@ -134,18 +126,28 @@ def reconcile_record(value):
 		raise ValueError('Invalid restore phase')
 	if len(entries) != len({entry['name'] for entry in entries}):
 		raise ValueError('Duplicate restore entry')
-	current = None
-	if dest.is_file():
-		with closing(sqlite3.connect(dest)) as conn:
-			migration.check(conn)
-			current = identity(conn)
-			names = set(archive.media_files(conn))
-	if current == value['after'] and (current != value.get('before') or value['phase'] == 'committed'):
+	return entries
+
+
+def database_state():
+	dest = Path(config.DB_PATH).resolve()
+	if not dest.is_file():
+		return None, None
+	with closing(sqlite3.connect(dest)) as conn:
+		migration.check(conn)
+		return identity(conn), set(archive.media_files(conn))
+
+
+def reconcile_record(value):
+	entries = checked_entries(value)
+	current, names = database_state()
+	before, phase = value.get('before'), value['phase']
+	if current == value['after'] and (current != before or phase == 'committed'):
 		if names != {entry['name'] for entry in entries}:
 			raise ValueError('Media inventory mismatch')
 		settle_files(entries, True)
 		return 'finished'
-	if current != value.get('before') or value['phase'] != 'files':
+	if current != before or phase != 'files':
 		raise ValueError('Unverified database')
 	if current is None and value['mode'] != 'recovery':
 		raise ValueError('Missing database')

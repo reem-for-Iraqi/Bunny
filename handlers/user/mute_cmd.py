@@ -5,14 +5,7 @@ from handlers.user.delete.commands import reply_target
 from handlers.user.mute_incoming import ask_group, mark_muted, unmuted
 from managers import client_events
 from utils import localization as i18n
-from utils.ui import send_notification
-
-
-async def discard_command(event):
-	try:
-		await event.delete()
-	except Exception as exc:
-		logging.warning('Mute command cleanup failed: %s', type(exc).__name__)
+from utils.ui import discard, send_notification
 
 
 async def missing_right(event):
@@ -54,7 +47,7 @@ async def process_mute_command(event, db_user_id, clean_text, mute_kw, unmute_kw
 	if clean_text not in (mute_kw, unmute_kw):
 		return False
 	muting = clean_text == mute_kw
-	await discard_command(event)
+	await discard(event, 'Mute command')
 	message, target, problem = await find_target(event, muting)
 	chat_name = getattr(event.chat, 'title', 'Private') if event.chat else ''
 	if problem:

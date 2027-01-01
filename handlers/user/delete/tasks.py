@@ -6,7 +6,7 @@ from dataclasses import dataclass, replace
 from database import exclusions
 from handlers.user import confirmation, redo
 from managers import limits, permissions, process_manager
-from utils.ui import send_notification
+from utils.ui import discard, send_notification
 from telethon import types
 from .engine import batches, execute_delete_units
 from .checks import has_delete_permission, get_chat_info, resolve_message_group
@@ -76,9 +76,6 @@ async def history_state(client, chat_id, count, high=0, cmd_id=None, topic=None)
 		return 'unknown'
 
 
-async def covers_history(client, chat_id, count):
-	return await history_state(client, chat_id, count) == 'covers'
-
 class Refused(Exception):
 	"""The reason is already a message key."""
 
@@ -145,11 +142,7 @@ async def admit(event, chat, own, cmd_id):
 		return
 	if not await has_delete_permission(event.client, chat, event.chat_id, own):
 		raise Refused('delete.permission')
-	# البند 129: فشل حذف رسالة الأمر تجميلي وله بديل، ويُسجَّل بدل ابتلاعه.
-	try:
-		await event.delete()
-	except Exception as e:
-		logging.warning("Command message delete failed: %s", type(e).__name__)
+	await discard(event, 'Command message')
 
 
 async def full_allowed(client, chat_id, user_id, scope):

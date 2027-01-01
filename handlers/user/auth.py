@@ -5,7 +5,7 @@ from telethon import events, errors
 from utils import localization as i18n
 from database import db, models
 from managers import session_manager, linking
-from utils.ui import send_or_edit, set_state, get_state, get_back_button, send_notification
+from utils.ui import discard, send_or_edit, set_state, get_state, get_back_button, send_notification
 
 states = ('auth_phone', 'auth_code', 'auth_password')
 ERASE_DELAYS = (1, 2, 4)
@@ -36,19 +36,11 @@ async def auth_start(event, client):
 	set_state(user_id, 'auth_phone')
 	await screen(event, client, i18n.text(user_id, 'auth.ask_phone'))
 
-async def erase(event):
-	try:
-		await event.delete()
-		return True
-	except Exception as exc:
-		logging.warning("Link input cleanup failed: %s", type(exc).__name__)
-		return False
-
 async def erase_later(event):
 	# البند 189: ثلاث إعادات صامتة، ثم تنبيه واحد لأن كلمة المرور ما زالت ظاهرة. الربط لا ينتظرها.
 	for delay in ERASE_DELAYS:
 		await asyncio.sleep(delay)
-		if await erase(event):
+		if await discard(event, 'Link input'):
 			return
 	await send_notification(event.sender_id, i18n.text(event.sender_id, 'auth.erase_failed'), urgent=True)
 
@@ -58,7 +50,7 @@ async def auth_input(event, client):
 	value = event.raw_text or ''
 	if state not in states or re.match(r'/start(?:\s|$)', value):
 		return
-	if not await erase(event) and state == 'auth_password':
+	if not await discard(event, 'Link input') and state == 'auth_password':
 		task = asyncio.create_task(erase_later(event))
 		erasing.add(task)
 		task.add_done_callback(erasing.discard)

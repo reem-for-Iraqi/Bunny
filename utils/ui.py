@@ -83,6 +83,16 @@ async def remove_stale(client, user_id, message_id):
 		return False
 
 
+async def discard(message, what='Message'):
+	"""البند 201: حذف رسالة أمر أو إدخال. فشله تجميلي، فيُسجَّل ولا يوقف العمل."""
+	try:
+		await message.delete()
+		return True
+	except Exception as exc:
+		logging.warning('%s cleanup failed: %s', what, type(exc).__name__)
+		return False
+
+
 def get_back_button(text: str, data: bytes):
 	from telethon import Button
 	return [Button.inline(text, data)]
