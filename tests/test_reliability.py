@@ -10,9 +10,11 @@ from unittest.mock import AsyncMock, patch
 from telethon import events
 import main
 from database import db, models, media, snapshots
-from handlers.owner import advanced
-from handlers.user import interaction_reply, reply_target, start_cmd, list_editor
-from managers import access, backups, health, session_manager as sessions, process_manager
+from handlers.owner import backup_job
+from handlers.user import interaction_reply, reply_target, start_cmd
+from handlers.user import list_text
+from managers import access, backups, health, process_manager
+from managers import session_link
 from tests import check_quality
 from tests.support import Case
 from utils import logger, setup_env
@@ -55,7 +57,7 @@ class Reliability(Case):
 
 	async def test_closing(self):
 		bot = Record(closing=True)
-		self.assertFalse(advanced.launch(bot))
+		self.assertFalse(backup_job.launch(bot))
 		with self.assertRaises(RuntimeError):
 			await backups.save(bot)
 
@@ -112,10 +114,10 @@ class Reliability(Case):
 	async def test_retry_session(self):
 		await models.update_settings(2, is_active=1)
 		with patch.object(models, 'get_session', side_effect=[sqlite3.OperationalError('busy')]*6 + ['ok']), patch.object(asyncio, 'sleep', AsyncMock()) as wait:
-			self.assertEqual(await sessions.read_session(2), 'ok')
+			self.assertEqual(await session_link.read_session(2), 'ok')
 			self.assertEqual([c.args[0] for c in wait.await_args_list], [1,2,5,10,30,30])
 			process_manager.blocked.add(2)
-			self.assertIsNone(await sessions.read_session(2))
+			self.assertIsNone(await session_link.read_session(2))
 
 	async def test_lost_database(self):
 		with patch.object(main.config, 'DB_PATH', str(self.root / 'missing.db')), patch.dict(os.environ, BACKUP_PASSWORD=''):
@@ -161,9 +163,9 @@ class Reliability(Case):
 
 	async def test_names(self):
 		for value in ['  ', '\u200b', 'x'*51, '\n', '']:
-			self.assertIsNone(list_editor.list_name(value))
+			self.assertIsNone(list_text.list_name(value))
 		for value in ['🐇','تجربة','a'*50]:
-			self.assertEqual(list_editor.list_name(' '+value+'\n'), value)
+			self.assertEqual(list_text.list_name(' '+value+'\n'), value)
 
 	async def test_replacement(self):
 		client = AsyncMock()

@@ -25,7 +25,7 @@ class Case(IsolatedAsyncioTestCase):
 		# Direct deletion tests start after the question. The question itself has its own tests.
 		self.enterContext(patch('handlers.user.delete.tasks.confirmed', self.proceed))
 		self.enterContext(patch('handlers.user.upload_limits.free', lambda: 1 << 40))
-		self.enterContext(patch.multiple('handlers.user.monitor', latest={}, last_sent={}, heard={}, NOTICE_GAP=0))
+		self.enterContext(patch.multiple('handlers.user.monitor_notices', latest={}, last_sent={}, heard={}, NOTICE_GAP=0))
 		self.enterContext(patch.multiple(notices, entries={}, state={'writer': None, 'dirty': False}))
 		vault.create_key()
 		await db.init_db()

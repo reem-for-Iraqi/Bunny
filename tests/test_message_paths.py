@@ -10,9 +10,11 @@ from unittest.mock import AsyncMock, Mock, patch
 from telethon import types, errors
 from database import models
 from handlers.user import kick_all, sending_task, interaction_reply, mention_cmd, start_cmd, mute_incoming
+from handlers.user import item_sender, list_cycle, list_items
 from handlers.user.delete import engine, commands
 from handlers.user.delete.progress import Progress
 from managers import client_events as router, process_manager as jobs, session_manager, permissions
+from managers import event_info
 from tests.support import Case
 from utils import localization as lang
 
@@ -53,12 +55,12 @@ class GroupActions(Case):
 	async def test_oversize_item_is_skipped_in_every_send_mode(self):
 		# R12: العنصر الزائد عن 2500 يُتخطى في الإرسال التفاعلي ورد الكتم بلا قصّ ولا حذف، والتالي يبقى أهلاً.
 		from collections import deque
-		from handlers.user import sending_task
+		from handlers.user import item_sender
 		queue = deque(["a" * 2600, "ok"])
-		with patch.object(sending_task, "send_item", AsyncMock()) as send:
-			self.assertFalse(await sending_task.send_from(queue, self.client, 7))
+		with patch.object(item_sender, "send_item", AsyncMock()) as send:
+			self.assertFalse(await item_sender.send_from(queue, self.client, 7))
 			self.assertEqual(list(queue), ["ok"])
-			self.assertTrue(await sending_task.send_from(queue, self.client, 7))
+			self.assertTrue(await item_sender.send_from(queue, self.client, 7))
 			send.assert_awaited_once()
 		self.assertEqual(send.await_args.args[2], "ok")
 	async def test_delete_failure_accounting(self):
@@ -98,7 +100,7 @@ class Messaging(Case):
 		self.enterContext(patch.object(permissions, 'restricted', set()))
 		self.enterContext(patch.object(permissions, 'member_restricted', set()))
 		self.enterContext(patch.object(router, 'seen', OrderedDict()))
-		self.enterContext(patch.object(router, 'bot_id', None))
+		self.enterContext(patch.object(event_info, 'bot_id', None))
 		self.enterContext(patch.object(mute_incoming, 'queues', {}))
 		await models.add_list(2, 'notes', ['hello', 'world'])
 		await models.update_settings(2, active_list_id=1, reply_status='interaction', interval_ms=100)
@@ -234,10 +236,10 @@ class Messaging(Case):
 		def shuffle(items):
 			if items[0] == 'a':
 				items.reverse()
-		cycle = sending_task.ListCycle(['a','b'], list_id=1)
+		cycle = list_cycle.ListCycle(['a','b'], list_id=1)
 		cycle.clear()
 		cycle.last = 'b'
-		with patch.object(sending_task.random, 'shuffle', shuffle):
+		with patch.object(list_cycle.random, 'shuffle', shuffle):
 			self.assertTrue(await cycle.advance(2, self.client))
 		self.assertEqual(list(cycle), ['a','b'])
 		self.assertEqual(cycle.source, ('a','b'))
@@ -365,7 +367,7 @@ class Messaging(Case):
 		path.parent.mkdir(parents=True)
 		path.write_bytes(b'fixture')
 		for kind in ('media', 'voice', 'sticker'):
-			await sending_task.send_item(
+			await item_sender.send_item(
 				self.client, 7, dict(type=kind, file_path=str(path), caption='a__b__c'), '<', '>', 11
 			)
 			self.client.send_file.assert_awaited_once()
@@ -379,7 +381,7 @@ class Messaging(Case):
 				self.assertEqual(args.kwargs['caption'], '<a__b__c>')
 				self.assertIsNone(args.kwargs['parse_mode'])
 				self.assertEqual(bool(args.kwargs.get('voice_note')), kind == 'voice')
-		self.assertFalse(sending_task.available(dict(type='media', file_path='../other')))
+		self.assertFalse(list_items.available(dict(type='media', file_path='../other')))
 
 	async def test_exclusion_toggle_from_reply(self):
 		self.client.get_messages.return_value = Row(id=20, chat_id=7, grouped_id=None)

@@ -13,9 +13,11 @@ from handlers.owner import commands, advanced
 from handlers.user import lists, list_editor, repeat_cmd, reply_target, stop_cmd, block_transfer
 from handlers.user.delete import tasks, commands as deletion
 from managers import linking, permissions, process_manager as jobs, client_events, access
+from managers import command_router, event_info
 from tests import test_functional_ui as screens
 from tests.test_events import notice
 from utils import guide, ui, setup_env, localization as lang
+from utils import install_storage
 
 
 class GuardPaths(screens.ScreenCase):
@@ -188,15 +190,15 @@ class GuardPaths(screens.ScreenCase):
 		permissions.restricted.add('send')
 		await models.update_settings(2, reply_status='continuous')
 		with patch.object(ui, 'send_notification') as warn:
-			await client_events.prepare_send(Row(chat_id=7), 2, 'start_keyword', {}, 'start', 'start')
+			await command_router.prepare_send(Row(chat_id=7), 2, 'start_keyword', {}, 'start', 'start')
 			warn.assert_awaited_once()
-			await client_events.prepare_send(Row(chat_id=7), 999, 'start_keyword', {}, 'start', 'start')
+			await command_router.prepare_send(Row(chat_id=7), 999, 'start_keyword', {}, 'start', 'start')
 			warn.assert_awaited_once()
 		self.assertFalse(jobs.is_running(2, 7))
 
 	async def test_bot_and_forwarded_messages_are_not_commands(self):
 		e = Row(chat_id=7, message=Row(fwd_from=True), out=True, sender_id=2)
-		with patch.object(client_events, 'outgoing') as outgoing, patch.object(client_events, 'bot_id', 7):
+		with patch.object(command_router, 'outgoing') as outgoing, patch.object(event_info, 'bot_id', 7):
 			await client_events.user_message_handler(e, 2)
 			await client_events._handle_message(e, 2)
 			e.chat_id = 8
@@ -221,11 +223,11 @@ class GuardPaths(screens.ScreenCase):
 		with self.assertRaisesRegex(SystemExit, 'changed'):
 			setup_env.save({'LOCAL': 'new'}, original=b'LOCAL=old')
 		self.assertEqual(path.read_bytes(), b'LOCAL=changed')
-		setup_env.SETUP_PENDING.parent.mkdir(exist_ok=True, parents=True)
-		setup_env.SETUP_PENDING.write_text('other', encoding='utf8')
+		install_storage.SETUP_PENDING.parent.mkdir(exist_ok=True, parents=True)
+		install_storage.SETUP_PENDING.write_text('other', encoding='utf8')
 		with self.assertRaisesRegex(SystemExit, 'key path'):
-			setup_env.prepare_storage(False)
-		self.assertTrue(setup_env.SETUP_PENDING.exists())
+			install_storage.prepare_storage(False)
+		self.assertTrue(install_storage.SETUP_PENDING.exists())
 
 	async def test_invalid_key_rejected_without_replacing_original(self):
 		old = vault.key_path().read_bytes()

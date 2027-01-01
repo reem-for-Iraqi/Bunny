@@ -5,7 +5,8 @@ from unittest.mock import AsyncMock, patch
 from telethon import types, TelegramClient
 from telethon.sessions import StringSession
 from database import db, models
-from handlers.owner import advanced, members
+from handlers.owner import member_accounts
+from handlers.owner import backup_job
 from managers import recovery, session_manager as sessions, process_manager as pm, access
 from tests.support import Case
 import main
@@ -50,7 +51,7 @@ class Safety(Case):
 	async def test_shutdown_cancels_hung_backup(self):
 		upload = asyncio.create_task(asyncio.sleep(60))
 		bot = Record(active={}, disconnect=AsyncMock())
-		with patch.object(advanced, 'jobs', {upload}), patch.object(db, 'close_pool', AsyncMock()) as close:
+		with patch.object(backup_job, 'jobs', {upload}), patch.object(db, 'close_pool', AsyncMock()) as close:
 			await asyncio.wait_for(main.shutdown(bot, [], grace=.01, budget=1), 2)
 			close.assert_awaited_once()
 			bot.disconnect.assert_awaited_once()
@@ -79,14 +80,14 @@ class Safety(Case):
 	async def test_unconfirmed_purge_retains_records(self):
 		await models.save_session(2, 'example')
 		with patch.object(sessions,'logout_client',return_value=False):
-			self.assertFalse(await members.purge_member(2))
+			self.assertFalse(await member_accounts.purge_member(2))
 			self.assertFalse(await models.allowed(2))
 			self.assertTrue(await db.fetchone('SELECT 1 FROM sessions WHERE user_id=2'))
 		async def confirmed(uid):
 			await db.execute('DELETE FROM sessions WHERE user_id=?', (uid,))
 			return True
 		with patch.object(sessions,'logout_client',side_effect=confirmed):
-			self.assertTrue(await members.purge_member(2))
+			self.assertTrue(await member_accounts.purge_member(2))
 		self.assertIsNone(await models.get_user(2))
 		self.assertNotIn(2, pm.blocked)
 

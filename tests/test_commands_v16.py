@@ -4,6 +4,7 @@ from unittest.mock import AsyncMock, patch
 from telethon import types
 from database import models
 from managers import client_events, keywords, process_manager as manager
+from managers import event_info
 from handlers.user.delete import commands
 from handlers.user import stop_cmd, interaction_reply, settings
 from handlers.owner import commands as owner
@@ -126,7 +127,7 @@ class Commands(Case):
 		self.assertFalse(manager.active_processes)
 
 	async def test_bot_and_forwarded_messages_never_dispatch(self):
-		with patch.object(client_events, 'bot_id', 99), patch.object(models,'get_commands',AsyncMock()) as commands_read:
+		with patch.object(event_info, 'bot_id', 99), patch.object(models,'get_commands',AsyncMock()) as commands_read:
 			for word in ('stop', 'start', 'delme', 'repeat a', 'kickall', 'mute'):
 				for chat in (99, 6, 8):
 					e = event(word, chat)
@@ -140,7 +141,8 @@ class Commands(Case):
 
 	async def test_inline_bot_message_dispatches_like_member(self):
 		from managers import client_events
-		with patch.object(client_events, 'bot_id', 99), patch.object(models, 'get_commands', AsyncMock(return_value={})) as commands_read:
+		from managers import event_info
+		with patch.object(event_info, 'bot_id', 99), patch.object(models, 'get_commands', AsyncMock(return_value={})) as commands_read:
 			e = event('start', 7)
 			e.message.via_bot_id = 123
 			await client_events._handle_message(e, 2)

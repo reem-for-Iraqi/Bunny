@@ -8,6 +8,8 @@ from unittest.mock import AsyncMock, Mock, patch
 from telethon import errors
 
 from handlers.user import list_editor as editor, sending_task as sender, upload_limits
+from handlers.user import list_cycle
+from handlers.user import list_albums, list_media
 from managers import limits
 from tests.support import Case
 from utils import localization as i18n, ui
@@ -62,7 +64,7 @@ class Waiting(Case):
 		self.notice.assert_awaited_once_with(2, self.reason(reason=i18n.text(2, 'tasks.reason_timeout')), group='work')
 
 	async def test_timed_out_item_stays_for_the_next_cycle(self):
-		cycle = sender.ListCycle(['a', 'b'])
+		cycle = list_cycle.ListCycle(['a', 'b'])
 		self.client.send_message.side_effect = [TimeoutError(), None]
 		context = sender.ReplyContext(None, None, None)
 		self.assertTrue(await sender.send_round(self.client, 7, 2, cycle, '', '', context, 0))
@@ -205,12 +207,12 @@ class Uploads(Case):
 		self.assertEqual(self.screens[-1], (i18n.text(2, 'lists.media_added', count=2), 2))
 
 	async def test_refused_album_part_stays_visible_with_its_siblings(self):
-		with patch.object(editor, 'BOT_ALBUM_DELAY', 0), patch.object(editor, 'download', AsyncMock(return_value=[dict(type='media', file_path='a')])):
+		with patch.object(list_albums, 'BOT_ALBUM_DELAY', 0), patch.object(list_media, 'download', AsyncMock(return_value=[dict(type='media', file_path='a')])):
 			await self.add(message(50 * MB + 1, grouped=5, mid=1))
 			await self.add(message(10, grouped=5, mid=2))
 			self.assertIn(i18n.text(2, 'lists.media_size'), self.screens[-1][0])
 			self.assertEqual(upload_limits.reserved, {2: 10})
-			await editor.flush_pending(2)
+			await list_albums.flush_pending(2)
 		await asyncio.sleep(0)
 		self.assertEqual(upload_limits.reserved, {})
 		self.assertEqual(len(self.data['items']), 1)

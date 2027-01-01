@@ -7,6 +7,8 @@ from database import models, db
 from handlers.user import block_transfer as transfers
 from handlers.user.report import REPORT_COMMENT, flow
 from managers import session_manager as sessions, client_events, process_manager
+from managers import session_link
+from managers import event_info
 from utils import localization as i18n
 from utils import ui
 from tests.support import Case
@@ -37,7 +39,7 @@ class Events(Case):
 		msg.grouped_id = 71
 		msg.fwd_from = object()
 		event = Record(message=msg, chat_id=7, sender_id=5, out=False, is_group=True)
-		inbound = client_events.classify(event)
+		inbound = event_info.classify(event)
 		self.assertEqual((inbound.sender_id, inbound.chat_id), (5, 7))
 		self.assertTrue(inbound.forwarded)
 		self.assertEqual(inbound.grouped_id, 71)
@@ -85,10 +87,10 @@ class Events(Case):
 
 	async def test_logout(self):
 		await models.save_session(2, 'demo')
-		with patch.object(sessions, 'make_client', return_value=AsyncMock(side_effect=TimeoutError)):
+		with patch.object(session_link, 'make_client', return_value=AsyncMock(side_effect=TimeoutError)):
 			self.assertFalse(await sessions.logout_client(2))
 		self.assertTrue(await db.fetchone('SELECT 1 FROM sessions WHERE logout_pending=1'))
-		with patch.object(sessions, 'make_client', return_value=AsyncMock(side_effect=errors.AuthKeyUnregisteredError(None))):
+		with patch.object(session_link, 'make_client', return_value=AsyncMock(side_effect=errors.AuthKeyUnregisteredError(None))):
 			self.assertTrue(await sessions.logout_client(2))
 		self.assertFalse(await db.fetchone('SELECT 1 FROM sessions'))
 
@@ -104,7 +106,7 @@ class Events(Case):
 		async def pause(delay):
 			if second.add_event_handler.called:
 				await models.update_settings(2, is_active=0)
-		with patch.object(sessions, 'make_client', side_effect=[first, second]), patch.object(asyncio, 'sleep', pause):
+		with patch.object(session_link, 'make_client', side_effect=[first, second]), patch.object(asyncio, 'sleep', pause):
 			await sessions.watch(2)
 		client_events.register_user_client_handlers(second, 2)
 		# البند 87: حدث الترقية ينقل سجلات الكتم. البند 98: حدث الحذف يُبطل مرجع الرد.
@@ -140,9 +142,9 @@ class Events(Case):
 			self.assertEqual(client.await_count, 4)
 
 	async def test_identity(self):
-		self.assertEqual(client_events.identity(Record(sender_id=9)), 9)
-		self.assertEqual(client_events.identity(Record(sender_id=None, sender_chat=Record(id=-1001234))), -1001234)
-		self.assertIsNone(client_events.identity(Record(sender_id=None, sender_chat=None)))
+		self.assertEqual(event_info.identity(Record(sender_id=9)), 9)
+		self.assertEqual(event_info.identity(Record(sender_id=None, sender_chat=Record(id=-1001234))), -1001234)
+		self.assertIsNone(event_info.identity(Record(sender_id=None, sender_chat=None)))
 
 	async def test_forwarded(self):
 		await models.add_muted_user(2, 4, 'test', 9, 'sender')

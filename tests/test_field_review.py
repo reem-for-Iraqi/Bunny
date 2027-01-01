@@ -10,6 +10,7 @@ from telethon import events, types
 import config
 from database import db, models
 from handlers.owner import advanced
+from handlers.owner import advanced_view, backup_job, restore_screen
 from handlers.user import lists, settings, monitor
 from handlers.user.delete.progress import Progress
 from managers import access, backups, linking, recovery
@@ -124,9 +125,9 @@ class BackupPanels(Case):
 		with patch.dict(os.environ, BACKUP_PASSWORD=''):
 			for action in ('save', 'restore', 'upload'):
 				await advanced.handle(event(('advanced_' + action).encode()), self.bot)
-				self.assertEqual(self.bot.edit_message.await_args.args[2], advanced.label('setup_required'))
+				self.assertEqual(self.bot.edit_message.await_args.args[2], advanced_view.label('setup_required'))
 				self.assertIsNone(ui.get_state(1))
-				self.assertFalse(advanced.jobs)
+				self.assertFalse(backup_job.jobs)
 
 	async def test_binding_cleanup_and_legacy_index(self):
 		ui.set_state(1, 'backup_bind')
@@ -139,7 +140,7 @@ class BackupPanels(Case):
 		await advanced.data(self.action, self.bot)
 		call = self.bot.edit_message.await_args
 		self.assertIn('lab', call.args[2])
-		self.assertEqual(call.kwargs['buttons'][0][0].text, advanced.label('change'))
+		self.assertEqual(call.kwargs['buttons'][0][0].text, advanced_view.label('change'))
 		self.assertEqual(backups.state(), info)
 
 	async def test_channel_rename_and_offline_fallback(self):
@@ -157,14 +158,14 @@ class BackupPanels(Case):
 			return True
 		with patch.object(recovery, 'confirm', confirm):
 			await advanced.handle(event(b'advanced_apply_current'), self.bot)
-		self.assertEqual(self.bot.edit_message.await_args.args, (1, 30, advanced.label('restored')))
+		self.assertEqual(self.bot.edit_message.await_args.args, (1, 30, advanced_view.label('restored')))
 
 	async def test_delivery_failure_never_reports_failed_restore(self):
 		with patch.object(recovery, 'confirm', return_value=True), patch.object(ui, 'send_notification') as notify:
-			with patch.object(advanced, 'show', side_effect=[None, OSError(), None]) as show, self.assertLogs(level='WARNING'):
+			with patch.object(advanced_view, 'show', side_effect=[None, OSError(), None]) as show, self.assertLogs(level='WARNING'):
 				await advanced.handle(event(b'advanced_apply_current'), self.bot)
 			self.assertEqual(show.await_count, 2)
-			notify.assert_awaited_once_with(1, advanced.label('restored'), urgent=True)
+			notify.assert_awaited_once_with(1, advanced_view.label('restored'), urgent=True)
 
 	async def test_invalid_channel_does_not_replace_binding(self):
 		await backups.bind(self.bot, self.action)
@@ -174,23 +175,23 @@ class BackupPanels(Case):
 		with self.assertRaises(events.StopPropagation), self.assertLogs(level='WARNING'):
 			await advanced.receive(self.action, self.bot)
 		self.assertEqual(backups.state(), before)
-		self.assertEqual(self.bot.edit_message.await_args.args[2], advanced.label('bind_failed'))
+		self.assertEqual(self.bot.edit_message.await_args.args[2], advanced_view.label('bind_failed'))
 
 	async def test_backup_and_restore_stages(self):
 		await backups.bind(self.bot, self.action)
 		await advanced.route(self.action, self.bot, 'save')
-		await asyncio.gather(*advanced.jobs)
+		await asyncio.gather(*backup_job.jobs)
 		self.assertEqual([c.args[2] for c in self.bot.edit_message.await_args_list],
-			[advanced.label(k) for k in ('saving', 'verifying', 'saved')])
+			[advanced_view.label(k) for k in ('saving', 'verifying', 'saved')])
 		self.assertTrue(all(c.args[:2] == (1, 30) for c in self.bot.edit_message.await_args_list))
 		await advanced.route(self.action, self.bot, 'pick_1')
-		self.assertEqual(self.bot.edit_message.await_args_list[-2].args[2], advanced.label('checking'))
+		self.assertEqual(self.bot.edit_message.await_args_list[-2].args[2], advanced_view.label('checking'))
 		cancel = self.bot.edit_message.await_args.kwargs['buttons'][1][0].type.data
 		self.assertEqual(cancel, ('advanced_cancel_restore_' + recovery.pending['token']).encode())
 		with patch.object(recovery, 'confirm', return_value=True):
 			await advanced.route(self.action, self.bot, 'apply_' + recovery.pending['token'])
 		self.assertEqual([c.args[2] for c in self.bot.edit_message.await_args_list[-2:]],
-			[advanced.label('restoring'), advanced.label('restored')])
+			[advanced_view.label('restoring'), advanced_view.label('restored')])
 
 	async def test_verified_backup_survives_retention_error(self):
 		await backups.bind(self.bot, self.action)
@@ -198,11 +199,11 @@ class BackupPanels(Case):
 			await backups.save(self.bot)
 		ui.set_state(1, 'backup_progress')
 		with patch.object(self.bot, 'delete_messages', side_effect=TimeoutError), self.assertLogs(level='WARNING'):
-			await advanced.background(self.bot)
+			await backup_job.background(self.bot)
 		text = self.bot.edit_message.await_args.args[2]
-		self.assertIn(advanced.label('saved'), text)
-		self.assertIn(advanced.label('retention_warning'), text)
-		self.assertNotIn(advanced.label('failure'), text)
+		self.assertIn(advanced_view.label('saved'), text)
+		self.assertIn(advanced_view.label('retention_warning'), text)
+		self.assertNotIn(advanced_view.label('failure'), text)
 		data = backups.state()
 		self.assertEqual(len(data['entries']), 5)
 		await backups.rotate(self.bot, self.bot.entity, data)
@@ -210,24 +211,24 @@ class BackupPanels(Case):
 
 	async def test_restore_identifies_same_second_archives(self):
 		items = [dict(id=i, stamp=1234567890) for i in (1, 2)]
-		self.assertNotEqual(*map(advanced.stamp, items))
+		self.assertNotEqual(*map(advanced_view.stamp, items))
 		with patch.object(recovery, 'preview', return_value=(1, 0, 'preview')):
-			await advanced.preview(self.action, self.bot, item=items[1])
-		self.assertIn(advanced.stamp(items[1]), self.bot.edit_message.await_args.args[2])
+			await restore_screen.preview(self.action, self.bot, item=items[1])
+		self.assertIn(advanced_view.stamp(items[1]), self.bot.edit_message.await_args.args[2])
 
 	async def test_navigation_during_backup(self):
 		ui.set_state(1, 'list_ask_name')
-		await advanced.backup_status(self.bot, 'complete', finished=True)
+		await backup_job.backup_status(self.bot, 'complete', finished=True)
 		self.bot.edit_message.assert_not_awaited()
 		self.assertEqual(ui.get_state(1), 'list_ask_name')
 
 	async def test_backup_failure_after_navigation(self):
 		ui.set_state(1, 'list_ask_name')
 		with patch.object(backups, 'save', side_effect=OSError), self.assertLogs(level='ERROR'), patch.object(ui, 'send_notification', AsyncMock()) as notify:
-			await advanced.background(self.bot)
+			await backup_job.background(self.bot)
 		self.bot.edit_message.assert_not_awaited()
 		self.assertEqual(ui.get_state(1), 'list_ask_name')
-		notify.assert_awaited_once_with(1, advanced.label('failure'), urgent=True)
+		notify.assert_awaited_once_with(1, advanced_view.label('failure'), urgent=True)
 
 	async def test_restore_back_stack(self):
 		for action, back in [('upload', b'advanced_restore'), ('restore', b'advanced_data'),

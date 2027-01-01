@@ -7,9 +7,11 @@ from types import SimpleNamespace as Record
 from unittest.mock import AsyncMock, patch
 from telethon import errors, functions, types
 from database import db, models
-from handlers.owner import members
+from handlers.owner import member_accounts
 from handlers.user import block_transfer, transfer_contain, transfer_delete
 from managers import ownership, permissions, process_manager, session_manager
+from managers import session_link
+from managers import ownership_check, ownership_notice, ownership_store
 from tests.support import Case
 from tests.test_events import notice
 from tests.test_transfer_delete import Client
@@ -128,9 +130,12 @@ class Ownership(Case):
 		self.idle = set()
 		self.real_pause = ownership.pause
 		self.enterContext(patch.object(ownership, 'pause', self.pause))
-		self.enterContext(patch.multiple(ownership, users={}, tasks={}, wakes={}, views={}, quiet={}, no_profile=set(),
-			working=set(), loaded=None, PERIOD=3600, CONFIRM_SECONDS=0))
-		self.enterContext(patch.multiple(session_manager, bot_client=self.bot, clients={}, workers={}, ready={}))
+		self.enterContext(patch.multiple(ownership_store, users={}, views={}, loaded=None))
+		self.enterContext(patch.multiple(ownership, tasks={}, wakes={}, PERIOD=3600, CONFIRM_SECONDS=0))
+		self.enterContext(patch.multiple(ownership_check, quiet={}))
+		self.enterContext(patch.multiple(ownership_notice, no_profile=set(), working=set()))
+		self.enterContext(patch.multiple(session_manager, bot_client=self.bot, clients={}, workers={}))
+		self.enterContext(patch.multiple(session_link, ready={}))
 		self.enterContext(patch.object(session_manager, 'spawn_worker'))
 		self.enterContext(patch.multiple(permissions, restricted=set(), member_restricted=set()))
 		self.enterContext(patch.object(block_transfer, 'critical', AsyncMock()))
@@ -174,8 +179,8 @@ class Ownership(Case):
 	async def tick(self):
 		"""دورة تذكير كاملة كما تنفذها المهمة بعد انقضاء المدة."""
 		if await ownership.eligible(2):
-			await ownership.inspect(2)
-			return await ownership.deliver(2)
+			await ownership_check.inspect(2)
+			return await ownership_notice.deliver(2)
 
 	async def incident(self, number, group=False, person_=None):
 		client = session_manager.clients.get(2) or self.telegram()
@@ -319,7 +324,7 @@ class Ownership(Case):
 			await block_transfer.check_block_transfer(event, 2)
 		self.assertEqual(set(client.admins), {2, 5, 9})
 		self.assertFalse(client.seen(channels.DeleteChannelRequest))
-		self.assertFalse(ownership.users)
+		self.assertFalse(ownership_store.users)
 		notify.assert_awaited_once()
 
 	async def test_contained_never_announced_as_rejected(self):
@@ -433,7 +438,7 @@ class Ownership(Case):
 		client.fail.clear()
 		await self.tick()
 		self.assertIn('https://t.me/former', links(self.current()))
-		self.assertIsNone(ownership.contact_name(person(9, deleted=True)))
+		self.assertIsNone(ownership_check.contact_name(person(9, deleted=True)))
 
 	async def test_refused_buttons_fall_back_to_ids(self):
 		await self.incident(501)
@@ -455,7 +460,7 @@ class Ownership(Case):
 		self.assertEqual(list(self.stored()['2']['items']), [new])
 
 	async def test_long_queue_shows_the_rest_after_acknowledging(self):
-		tokens = [await self.incident(600 + number) for number in range(ownership.SHOWN + 2)]
+		tokens = [await self.incident(600 + number) for number in range(ownership_notice.SHOWN + 2)]
 		self.assertIn('باقي 2 غيرها', self.current().text)
 		self.assertLess(len(self.current().text), 4096)
 		await self.press(tokens[0], self.current().id)
@@ -500,14 +505,14 @@ class Ownership(Case):
 				await release.wait()
 			return await plain(*args, **kwargs)
 		with patch.object(self.bot, 'send_message', slow):
-			sending = asyncio.create_task(ownership.deliver(2))
+			sending = asyncio.create_task(ownership_notice.deliver(2))
 			await asyncio.sleep(0)
 			pressing = asyncio.create_task(self.press(token, self.current().id))
 			await asyncio.sleep(.01)
 			release.set()
 			await asyncio.gather(sending, pressing)
 		self.assertFalse(self.bot.sent)
-		self.assertFalse(ownership.users)
+		self.assertFalse(ownership_store.users)
 
 	async def test_acknowledge_survives_telegram_errors(self):
 		token = await self.incident(501)
@@ -525,8 +530,8 @@ class Ownership(Case):
 		await self.receive(client)
 		old = self.current().id
 		await ownership.halt(2)
-		ownership.users.clear()
-		ownership.loaded = None
+		ownership_store.users.clear()
+		ownership_store.loaded = None
 		client.calls.clear()
 		await session_manager.start_session(2)
 		self.assertIn(2, ownership.tasks)
@@ -548,7 +553,7 @@ class Ownership(Case):
 			item, = self.stored()['2']['items'].values()
 			self.assertEqual((item['acted'], item['complete']), (False, False))
 			# لا يُعرض وصف غير نهائي أثناء التنفيذ.
-			self.assertIsNone(ownership.render(2))
+			self.assertIsNone(ownership_notice.render(2))
 			task.cancel()
 			await asyncio.gather(task, return_exceptions=True)
 		await self.settle()
@@ -592,7 +597,7 @@ class Ownership(Case):
 
 	async def test_logout_erases_state(self):
 		await self.incident(501)
-		with patch.object(session_manager, 'make_client', return_value=AsyncMock(side_effect=errors.AuthKeyUnregisteredError(None))):
+		with patch.object(session_link, 'make_client', return_value=AsyncMock(side_effect=errors.AuthKeyUnregisteredError(None))):
 			self.assertTrue(await session_manager.logout_client(2))
 		self.assertEqual(self.stored(), {})
 		self.assertFalse(ownership.tasks)
@@ -601,11 +606,11 @@ class Ownership(Case):
 	async def test_purge_waits_for_reminder_erasure(self):
 		await self.incident(501)
 		client = AsyncMock(side_effect=errors.AuthKeyUnregisteredError(None))
-		with patch.object(session_manager, 'make_client', return_value=client):
-			with patch.object(ownership.snapshots, 'atomic', side_effect=OSError), self.assertLogs(level='ERROR'):
-				self.assertFalse(await members.purge_member(2))
+		with patch.object(session_link, 'make_client', return_value=client):
+			with patch.object(ownership_store.snapshots, 'atomic', side_effect=OSError), self.assertLogs(level='ERROR'):
+				self.assertFalse(await member_accounts.purge_member(2))
 			self.assertTrue(await models.get_user(2))
-			self.assertTrue(await members.purge_member(2))
+			self.assertTrue(await member_accounts.purge_member(2))
 		self.assertEqual(self.stored(), {})
 
 	async def test_permission_denial_suspends_and_lifting_resumes(self):
@@ -632,7 +637,7 @@ class Ownership(Case):
 				if len(self.bot.log) >= count + 2:
 					break
 			self.assertGreaterEqual(len(self.bot.log), count + 2)
-			with patch.object(ownership, 'inspect', AsyncMock(side_effect=ValueError)) as broken, self.assertLogs(level='WARNING'):
+			with patch.object(ownership_check, 'inspect', AsyncMock(side_effect=ValueError)) as broken, self.assertLogs(level='WARNING'):
 				while broken.await_count < 2:
 					await asyncio.sleep(.005)
 			await db.execute('DELETE FROM sessions WHERE user_id=2')
@@ -677,16 +682,16 @@ class Ownership(Case):
 		path = Path(config.TRANSFER_REMINDERS)
 		for raw in ('{', '{"users":{"2":{"notice":null,"items":{"a":{"chat":"x"}}}}}'):
 			path.write_text(raw)
-			ownership.loaded = None
+			ownership_store.loaded = None
 			with self.assertLogs(level='ERROR'):
-				await ownership.ready()
-			self.assertFalse(ownership.users)
+				await ownership_store.ready()
+			self.assertFalse(ownership_store.users)
 			self.assertFalse(path.exists())
 		self.assertEqual(len(list(self.root.glob('reminders.json.damaged-*'))), 2)
 
 	async def test_unreadable_file_is_never_overwritten(self):
-		with patch.object(ownership, 'read', side_effect=PermissionError), self.assertLogs(level='ERROR'):
-			await ownership.ready()
+		with patch.object(ownership_store, 'read', side_effect=PermissionError), self.assertLogs(level='ERROR'):
+			await ownership_store.ready()
 		await self.incident(501)
 		self.assertFalse(Path(config.TRANSFER_REMINDERS).exists())
 		self.assertEqual(len(self.bot.sent), 1)

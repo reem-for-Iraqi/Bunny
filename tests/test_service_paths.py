@@ -20,6 +20,7 @@ import main
 import prepare
 from database import models, vault
 from managers import health, recovery, process_manager as jobs, session_manager as sessions, startup
+from managers import session_link
 from tests.support import Case
 from utils import logger, ui
 
@@ -125,7 +126,7 @@ class LocalService(Case):
 
 	async def test_health_detects_overdue_backups_and_outage(self):
 		self.enterContext(patch.multiple(health, integrity=None, disk=0))
-		self.enterContext(patch.object(sessions, 'offline', {2: -500, 3: -500}))
+		self.enterContext(patch.object(session_link, 'offline', {2: -500, 3: -500}))
 		self.enterContext(patch.object(sessions, 'retry_stalled', AsyncMock()))
 		self.enterContext(patch.object(health.backups, 'state', return_value={'next': 0}))
 		self.enterContext(patch.object(ui, 'recent', OrderedDict(expired=0)))
@@ -204,7 +205,8 @@ class Sessions(Case):
 	async def asyncSetUp(self):
 		await super().asyncSetUp()
 		self.enterContext(
-			patch.multiple(sessions, clients={}, workers={}, offline={}, stalled=set(), network=None)
+			patch.multiple(sessions, clients={}, workers={}, stalled=set()))
+		self.enterContext(patch.multiple(session_link, offline={}, network=None)
 		)
 		self.client = AsyncMock()
 		self.client.is_connected = Mock(return_value=True)
@@ -230,7 +232,7 @@ class Sessions(Case):
 	async def test_revoked_vs_unexpected_error(self):
 		for problem, retained in [(ValueError(), True), (errors.SessionRevokedError(None), False)]:
 			self.client.connect.side_effect = problem
-			with patch.object(sessions, 'make_client', return_value=self.client):
+			with patch.object(session_link, 'make_client', return_value=self.client):
 				await sessions.watch(2)
 			self.assertEqual(bool(await models.get_session(2)), retained)
 			self.assertNotIn(2, sessions.clients)
@@ -255,18 +257,18 @@ class Sessions(Case):
 	async def test_transient_and_permanent_storage_errors(self):
 		exc = sqlite3.OperationalError()
 		exc.sqlite_errorcode = sqlite3.SQLITE_BUSY
-		self.assertTrue(sessions.temporary_storage_error(exc))
+		self.assertTrue(session_link.temporary_storage_error(exc))
 		with (
 			patch.object(models, 'get_session', side_effect=sqlite3.OperationalError('bad schema')),
 			self.assertRaises(sqlite3.OperationalError),
 		):
-			await sessions.read_session(2)
+			await session_link.read_session(2)
 		await models.update_settings(2, is_active=0)
 		with (
 			patch.object(models, 'get_session', side_effect=OSError),
 			patch.object(asyncio, 'sleep', AsyncMock()),
 		):
-			self.assertIsNone(await sessions.read_session(2))
+			self.assertIsNone(await session_link.read_session(2))
 		sessions.stalled.update([2, 3, 4])
 		jobs.blocked.add(3)
 		sessions.workers[4] = asyncio.current_task()
@@ -276,14 +278,14 @@ class Sessions(Case):
 		sessions.workers.clear()
 
 	async def test_reconnect_delay_and_timeout(self):
-		sessions.offline[3] = 1
-		sessions.network = asyncio.Event()
+		session_link.offline[3] = 1
+		session_link.network = asyncio.Event()
 		with patch.object(asyncio, 'wait_for', side_effect=TimeoutError) as wait:
-			sessions.network.wait = Mock(return_value=asyncio.get_running_loop().create_future())
-			await sessions.backoff(2, 3, 0)
+			session_link.network.wait = Mock(return_value=asyncio.get_running_loop().create_future())
+			await session_link.backoff(2, 3, 0)
 			self.assertGreaterEqual(wait.await_args.args[1], 5)
-		self.assertIn(2, sessions.offline)
+		self.assertIn(2, session_link.offline)
 		with patch.object(config, 'API_ID', 1), patch.object(config, 'API_HASH', 'offline'):
-			client = sessions.make_client('')
+			client = session_link.make_client('')
 			self.assertFalse(client.is_connected())
 			await client.disconnect()

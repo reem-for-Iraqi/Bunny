@@ -16,7 +16,9 @@ import config
 from database import db, media, models, restore
 from handlers.common import pages
 from handlers.user import auth, block_transfer, monitor, paging, transfer_catchup as catchup, transfer_checks
+from handlers.user import monitor_notices
 from managers import client_events, permissions, notices, process_manager as jobs, session_manager as sessions, startup, watchdog
+from managers import session_link
 from tests import probe_transfer
 from tests.support import Case
 from tests.test_account_lifecycle import Accounts, Client
@@ -146,7 +148,7 @@ class Closed(Accounts):
 			self.notice.reset_mock()
 			self.alarm.reset_mock()
 			client = Client(fail={'connect': error(None)})
-			with patch.object(sessions, 'make_client', return_value=client) as make:
+			with patch.object(session_link, 'make_client', return_value=client) as make:
 				await sessions.start_session(2)
 				await self.reach(lambda: 2 not in sessions.workers)
 				self.assertEqual(make.call_count, 1)
@@ -157,9 +159,9 @@ class Closed(Accounts):
 
 	async def test_duplicate_inside_a_handler_ends_the_worker_first(self):
 		client = Client()
-		with patch.object(sessions, 'make_client', return_value=client):
+		with patch.object(session_link, 'make_client', return_value=client):
 			await sessions.start_session(2)
-			self.assertTrue(await sessions.wait_ready(2, 2))
+			self.assertTrue(await session_link.wait_ready(2, 2))
 			event = Row(client=client)
 			with patch.object(client_events, 'duplicate', side_effect=errors.AuthKeyDuplicatedError(None)), self.assertLogs(level='ERROR'):
 				await client_events.handle_session_event(event, 2)
@@ -202,9 +204,9 @@ class LatestNotice(Case):
 		self.ids = iter(range(100, 200))
 		self.bot = Row(send_message=AsyncMock(side_effect=lambda *args, **options: Row(id=next(self.ids))), delete_messages=AsyncMock())
 		self.enterContext(patch.object(sessions, 'bot_client', self.bot))
-		self.enterContext(patch.object(monitor, 'NOTICE_GAP', 5))
+		self.enterContext(patch.object(monitor_notices, 'NOTICE_GAP', 5))
 		self.clock = 0
-		self.enterContext(patch.object(monitor, 'time', Row(monotonic=lambda: self.clock)))
+		self.enterContext(patch.object(monitor_notices, 'time', Row(monotonic=lambda: self.clock)))
 
 	def event(self, text, sender=9, chat=-5):
 		return Row(chat_id=chat, sender_id=sender, message=Row(message=text, id=1), get_sender=AsyncMock(return_value=Row(first_name='**سام**')),
@@ -213,18 +215,18 @@ class LatestNotice(Case):
 	async def test_new_notice_replaces_the_older_one(self):
 		for at, text in ((0, 'a **x**'), (6, 'b')):
 			self.clock = at
-			await monitor.deliver_notification(2, self.event(text))
+			await monitor_notices.deliver_notification(2, self.event(text))
 		call = self.bot.send_message.await_args_list[0]
 		self.assertIn('a **x**', call.args[1])
 		self.assertIn('**سام**', call.args[1])
 		self.assertIsNone(call.kwargs['parse_mode'])
 		self.bot.delete_messages.assert_awaited_once_with(2, [100])
-		await monitor.deliver_notification(2, self.event('other chat', chat=-6))
-		await monitor.deliver_notification(2, self.event('other person', sender=8))
+		await monitor_notices.deliver_notification(2, self.event('other chat', chat=-6))
+		await monitor_notices.deliver_notification(2, self.event('other person', sender=8))
 		self.assertEqual(self.bot.delete_messages.await_count, 1)
 
 	async def test_fast_messages_send_only_the_last(self):
-		await monitor.deliver_notification(2, self.event('first'))
+		await monitor_notices.deliver_notification(2, self.event('first'))
 		self.clock = 2
 		gate = asyncio.Event()
 		waits = []
@@ -233,7 +235,7 @@ class LatestNotice(Case):
 			waits.append(seconds)
 			await gate.wait()
 		with patch.object(monitor.asyncio, 'sleep', pause):
-			tasks = [asyncio.create_task(monitor.deliver_notification(2, self.event(str(number)))) for number in range(3)]
+			tasks = [asyncio.create_task(monitor_notices.deliver_notification(2, self.event(str(number)))) for number in range(3)]
 			while len(waits) < 3:
 				await asyncio.wait(tasks, timeout=.001)
 			gate.set()
@@ -246,7 +248,7 @@ class LatestNotice(Case):
 		loud = []
 		for at, sender in ((0, 9), (300, 9), (899, 9), (1499, 9), (1500, 8), (2098, 9)):
 			self.clock = at
-			await monitor.deliver_notification(2, self.event('x', sender=sender))
+			await monitor_notices.deliver_notification(2, self.event('x', sender=sender))
 			loud.append(not self.bot.send_message.await_args.kwargs['silent'])
 		self.assertEqual(loud, [True, False, False, True, True, False])
 
@@ -254,17 +256,17 @@ class LatestNotice(Case):
 		self.bot.delete_messages.side_effect = OSError
 		for at in (0, 10):
 			self.clock = at
-			await monitor.deliver_notification(2, self.event('x'))
+			await monitor_notices.deliver_notification(2, self.event('x'))
 		self.assertEqual(notices.entries[2]['monitor:-5:9']['id'], 101)
 		self.bot.send_message.side_effect = OSError
 		self.clock = 20
 		with self.assertLogs(level='WARNING'):
-			await monitor.deliver_notification(2, self.event('x'))
+			await monitor_notices.deliver_notification(2, self.event('x'))
 		self.assertEqual(notices.entries[2]['monitor:-5:9']['id'], 101)
 
 	async def test_withdrawn_permission_ends_the_wait(self):
-		monitor.last_sent[2, -5, 9] = 0
-		task = asyncio.create_task(monitor.deliver_notification(2, self.event('x')))
+		monitor_notices.last_sent[2, -5, 9] = 0
+		task = asyncio.create_task(monitor_notices.deliver_notification(2, self.event('x')))
 		await asyncio.sleep(0)
 		task.cancel()
 		await asyncio.gather(task, return_exceptions=True)
@@ -272,10 +274,10 @@ class LatestNotice(Case):
 		self.bot.send_message.assert_not_awaited()
 
 	async def test_memory_is_bounded(self):
-		monitor.latest.update({number: None for number in range(4096)})
-		monitor.last_sent.update({(0, number): 0 for number in range(4096)})
-		await monitor.deliver_notification(2, self.event('x'))
-		self.assertEqual((len(monitor.latest), len(monitor.last_sent)), (4096, 4096))
+		monitor_notices.latest.update({number: None for number in range(4096)})
+		monitor_notices.last_sent.update({(0, number): 0 for number in range(4096)})
+		await monitor_notices.deliver_notification(2, self.event('x'))
+		self.assertEqual((len(monitor_notices.latest), len(monitor_notices.last_sent)), (4096, 4096))
 
 
 class Paging(Case):

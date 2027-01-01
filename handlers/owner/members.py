@@ -8,6 +8,7 @@ from utils.ui import send_or_edit, set_state, get_state, get_data, get_back_butt
 from database import models
 from handlers.user import paging
 import config
+from handlers.owner import member_accounts
 
 async def members_dashboard(event, client):
 	user_id = event.sender_id
@@ -47,22 +48,6 @@ async def add_member_start(event, client):
 		buttons=[get_back_button(i18n.text(user_id, 'lists.cancel'), b'owner_members')]
 	)
 
-async def lookup_target(client, target_user):
-	# البند 51: البحث يبدأ بحساب البوت، وإن فشل ينتقل تلقائياً إلى جلسة المالك، وإن فشل الاثنان تُعرض رسالة تعذّرت الإضافة.
-	from managers import session_manager
-	# R15: البوت أولاً، ثم جلسة المالك المصرّح لها عند الحاجة، بلا تكرار العميل نفسه.
-	owner_session = await session_manager.get_client(config.OWNER_ID) if config.OWNER_ID else None
-	tried = []
-	for candidate in (session_manager.bot_client, owner_session, client):
-		if candidate is None or any(candidate is seen for seen in tried):
-			continue
-		tried.append(candidate)
-		try:
-			return await candidate.get_entity(target_user)
-		except Exception:
-			continue
-	return None
-
 
 async def member_error(event, client, key):
 	uid = event.sender_id
@@ -71,7 +56,7 @@ async def member_error(event, client, key):
 
 
 async def add_member(event, client, text):
-	entity = await lookup_target(client, numeric_id(text) if text.lstrip('-').isdigit() else text)
+	entity = await member_accounts.lookup_target(client, numeric_id(text) if text.lstrip('-').isdigit() else text)
 	if entity is None:
 		return await member_error(event, client, 'owner.lookup_error')
 	if not isinstance(entity, types.User) or entity.bot or entity.deleted:
@@ -97,27 +82,6 @@ async def add_member_process(event, client):
 		logging.warning('Member addition failed: %s', type(exc).__name__)
 		await member_error(event, client, 'owner.lookup_error')
 
-async def purge_member(target):
-	from database import db
-	from managers import notices, ownership, process_manager, session_manager
-	await db.execute("UPDATE users SET is_paused = 1 WHERE user_id = ?", (target,))
-	# البند 57: إزالة العضو تُلغي عمله المعلّق (طوابير الكتم وردودها) لهذا الحساب وحده.
-	from handlers.user import mute_incoming
-	await mute_incoming.unmuted(target)
-	try:
-		await session_manager.logout_client(target)
-		# No stored session is also a valid state for a member who never linked.
-		if await db.fetchone('SELECT 1 FROM sessions WHERE user_id=?', (target,)):
-			return False
-		if not await ownership.forget(target):
-			return False
-		await models.remove_user(target, require_signed_out=True)
-		notices.drop(target)
-	except Exception as exc:
-		logging.warning('Member removal incomplete: %s', type(exc).__name__)
-		return False
-	process_manager.blocked.discard(target)
-	return True
 
 async def confirm_purge(event, client, target, token):
 	uid = event.sender_id
@@ -129,7 +93,7 @@ async def confirm_purge(event, client, target, token):
 	from managers import permissions
 	await permissions.clear_member(target)
 	async with client.gate(target):
-		removed = await purge_member(target)
+		removed = await member_accounts.purge_member(target)
 	if not removed:
 		return await send_or_edit(event, client, i18n.text(uid, 'owner.purge_pending'),
 			[get_back_button(i18n.text(uid, 'settings.return'), b'owner_members')])

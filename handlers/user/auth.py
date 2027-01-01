@@ -5,6 +5,7 @@ from telethon import events, errors
 from utils import localization as i18n
 from database import db, models
 from managers import session_manager, linking
+from managers import session_link
 from utils.ui import discard, send_or_edit, set_state, get_state, get_back_button, send_notification
 
 states = ('auth_phone', 'auth_code', 'auth_password')
@@ -148,7 +149,7 @@ async def complete(event, client, attempt):
 	ready = False
 	try:
 		# R14: الربط ليس جهوزية؛ يُنتظر التفعيل الناجح بمدة محدودة بلا إلغاء لبدء الجلسة.
-		ready = await session_manager.start_session(user_id) and await session_manager.wait_ready(user_id)
+		ready = await session_manager.start_session(user_id) and await session_link.wait_ready(user_id)
 	except Exception as exc:
 		logging.warning('Session start failed: %s', type(exc).__name__)
 	key = 'auth.success' if ready else 'auth.linked_not_ready'

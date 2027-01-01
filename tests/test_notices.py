@@ -219,7 +219,7 @@ class Conflicts(Case):
 
 class References(Case):
 	async def test_background_work_is_held_until_done(self):
-		from handlers.owner import advanced
+		from handlers.owner import restore_screen
 		from managers import client_events
 		with patch.object(recovery, 'load_state', AsyncMock(side_effect=OSError)), patch.object(recovery.db, 'archive_job', AsyncMock(return_value='none')), \
 				patch.object(sessions, 'bot_client', Row(disconnect=AsyncMock())):
@@ -234,4 +234,4 @@ class References(Case):
 				client_events.albums.clear()
 				await asyncio.gather(*client_events.flushing)
 		await asyncio.sleep(0)
-		self.assertEqual((recovery.restarting, client_events.flushing, advanced.closing), (set(), set(), set()))
+		self.assertEqual((recovery.restarting, client_events.flushing, restore_screen.closing), (set(), set(), set()))

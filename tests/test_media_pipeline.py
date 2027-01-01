@@ -12,6 +12,8 @@ from telethon.tl import tlobject
 
 from database import media, models
 from handlers.user import draft_downloads as queue, list_editor as editor, lists, sending_task as sender
+from handlers.user import item_sender, list_cycle, list_items
+from handlers.user import list_albums, list_media, list_text
 from handlers.user.media_attributes import describe, upload_options
 from managers import media_cache as cache, permissions
 from tests import test_functional_ui as screens
@@ -231,7 +233,7 @@ class Attributes(Case):
 
 class Sending(Workspace):
 	async def send(self, client, item, **options):
-		return await sender.send_item(client, 7, item, **options)
+		return await item_sender.send_item(client, 7, item, **options)
 
 	async def test_first_send_uploads_then_reuses_the_reference(self):
 		client = Client()
@@ -244,9 +246,9 @@ class Sending(Workspace):
 			self.assertEqual((options['caption'], options['reply_to']), ('<note>', 4))
 		# المرجع يكفي حتى لو حُذف الملف المحلي، ولهذا العميل وحده.
 		Path(path).unlink()
-		self.assertTrue(sender.available(item, client))
-		self.assertFalse(sender.available(item))
-		self.assertFalse(sender.available(item, Client()))
+		self.assertTrue(list_items.available(item, client))
+		self.assertFalse(list_items.available(item))
+		self.assertFalse(list_items.available(item, Client()))
 
 	async def test_expired_reference_falls_back_to_the_local_file_once(self):
 		for problem in (errors.FileReferenceExpiredError, errors.FileReferenceInvalidError, errors.FileReferenceEmptyError):
@@ -361,18 +363,18 @@ class Sending(Workspace):
 			(dict(type='album', parts=[self.item(), self.item(name='b')]), True))
 		for item, expected in cases:
 			with self.subTest(item=item):
-				self.assertIs(sender.available(item), expected)
+				self.assertIs(list_items.available(item), expected)
 
 	async def test_length_limit_counts_letters_only(self):
-		limit = sender.MAX_ITEM_CHARS
-		self.assertFalse(sender.too_long('ا' * limit + ' .،' * 50))
-		self.assertTrue(sender.too_long('ا' * (limit + 1)))
-		self.assertTrue(sender.too_long(dict(type='text', content='a' * (limit + 1))))
-		self.assertFalse(sender.too_long(self.item(caption='a' * (limit + 1))))
+		limit = list_items.MAX_ITEM_CHARS
+		self.assertFalse(list_items.too_long('ا' * limit + ' .،' * 50))
+		self.assertTrue(list_items.too_long('ا' * (limit + 1)))
+		self.assertTrue(list_items.too_long(dict(type='text', content='a' * (limit + 1))))
+		self.assertFalse(list_items.too_long(self.item(caption='a' * (limit + 1))))
 
 	async def test_formatting_must_fit_whole_characters(self):
 		def build(*entities, content='a😀b', mention=None, name=''):
-			return sender.build_entities(dict(entities=list(entities)), name, '', content, '', mention)
+			return list_items.build_entities(dict(entities=list(entities)), name, '', content, '', mention)
 		good = dict(type='bold', offset=1, length=2)
 		mark, = build(good)
 		self.assertIsInstance(mark, types.MessageEntityBold)
@@ -386,9 +388,9 @@ class Sending(Workspace):
 		for entry in bad:
 			with self.subTest(entry=entry):
 				self.assertIsNone(build(good, entry))
-		self.assertIsNone(sender.build_entities('text', '', '', 'text', ''))
-		self.assertIsNone(sender.build_entities(dict(entities={}), '', '', 'text', ''))
-		self.assertIsNone(sender.build_entities(dict(entities=[]), '', '', 'text', ''))
+		self.assertIsNone(list_items.build_entities('text', '', '', 'text', ''))
+		self.assertIsNone(list_items.build_entities(dict(entities={}), '', '', 'text', ''))
+		self.assertIsNone(list_items.build_entities(dict(entities=[]), '', '', 'text', ''))
 		mention, bold = build(good, mention=9, name='Dana ')
 		self.assertEqual((mention.offset, mention.length, bold.offset), (0, 4, 6))
 
@@ -401,13 +403,13 @@ class Cycles(Workspace):
 		await models.update_settings(2, repeat_list=1, active_list_id=1)
 
 	def cycle(self, items='abc', **values):
-		return sender.ListCycle(items, list_id=1, **values)
+		return list_cycle.ListCycle(items, list_id=1, **values)
 
 	async def test_shuffle_never_repeats_the_last_item_when_avoidable(self):
 		cycle = self.cycle()
 		cycle.clear()
 		cycle.last = 'a'
-		with patch.object(sender.random, 'shuffle', lambda order: None):
+		with patch.object(list_cycle.random, 'shuffle', lambda order: None):
 			cycle.begin(True)
 			self.assertEqual(list(cycle), ['b', 'a', 'c'])
 			cycle.clear()
@@ -446,7 +448,7 @@ class Cycles(Workspace):
 		self.assertFalse(await cycle.preferences(2))
 		self.assertFalse(await cycle.advance(2, None))
 		permissions.member_restricted.clear()
-		self.assertFalse(await sender.ListCycle('abc').preferences(2))
+		self.assertFalse(await list_cycle.ListCycle('abc').preferences(2))
 		# السحب أثناء قراءة الإعدادات يمنع الدورة أيضًا.
 		async def revoked(uid):
 			permissions.member_restricted.add((2, 'repeat_list'))
@@ -479,7 +481,7 @@ class Cycles(Workspace):
 
 	async def test_round_keeps_only_items_that_were_sent(self):
 		client = Client(errors.MediaInvalidError(None))
-		cycle = sender.ListCycle(['one', self.item(), 'two', dict(type='media', file_path='data/media/2/none')])
+		cycle = list_cycle.ListCycle(['one', self.item(), 'two', dict(type='media', file_path='data/media/2/none')])
 		pause = AsyncMock()
 		with patch.object(sender.asyncio, 'sleep', pause):
 			self.assertTrue(await sender.send_round(client, 7, 2, cycle, '', '', sender.ReplyContext(None, None, None), .5))
@@ -487,16 +489,16 @@ class Cycles(Workspace):
 		self.assertEqual(cycle.source, ('one', 'two'))
 		self.assertEqual(cycle.last, 'two')
 		self.assertEqual([call.args for call in pause.await_args_list], [(.5,), (.5,)])
-		self.assertFalse(await sender.send_round(client, 7, 2, sender.ListCycle([]), '', '', sender.ReplyContext(None, None, None), 0))
+		self.assertFalse(await sender.send_round(client, 7, 2, list_cycle.ListCycle([]), '', '', sender.ReplyContext(None, None, None), 0))
 
 	async def test_queue_step_reports_what_it_consumed(self):
 		client = Client()
 		items = self.cycle(['ا' * 2501, 'ok'])
-		self.assertIs(await sender.send_from(items, client, 7), False)
+		self.assertIs(await item_sender.send_from(items, client, 7), False)
 		self.assertIsNone(items.last)
-		self.assertIs(await sender.send_from(items, client, 7), True)
+		self.assertIs(await item_sender.send_from(items, client, 7), True)
 		self.assertEqual((client.texts, items.last), (['ok'], 'ok'))
-		self.assertIs(await sender.send_from(items, client, 7), False)
+		self.assertIs(await item_sender.send_from(items, client, 7), False)
 
 	async def test_task_modes(self):
 		async def run(forever, list_id, rounds):
@@ -685,7 +687,7 @@ class Editor(screens.ScreenCase):
 		)
 		for values, expected in cases:
 			data = {}
-			item, = await editor.download(self.message(**values), data)
+			item, = await list_media.download(self.message(**values), data)
 			path = Path(item.pop('file_path'))
 			description = item.pop('document', None)
 			self.assertEqual(item, expected)
@@ -697,9 +699,9 @@ class Editor(screens.ScreenCase):
 
 	async def test_unsafe_extension_is_replaced(self):
 		for name in ('', '.a/b', '.' + 'x' * 17, 'exe', '.j pg'):
-			item, = await editor.download(self.message(name=name), {})
+			item, = await list_media.download(self.message(name=name), {})
 			self.assertTrue(item['file_path'].endswith('.bin'), name)
-		item, = await editor.download(self.message(name='.' + 'x' * 16), {})
+		item, = await list_media.download(self.message(name='.' + 'x' * 16), {})
 		self.assertTrue(item['file_path'].endswith('.' + 'x' * 16))
 
 	async def test_incomplete_download_is_refused_and_removed(self):
@@ -708,7 +710,7 @@ class Editor(screens.ScreenCase):
 		for event in (self.message(**short), self.message(content=b''), self.message(content=None), self.message(photo=photo)):
 			data = {}
 			with self.assertRaises(ValueError):
-				await editor.download(event, data)
+				await list_media.download(event, data)
 			self.assertFalse(self.stored())
 			self.assertFalse(data)
 
@@ -717,40 +719,40 @@ class Editor(screens.ScreenCase):
 		video = types.Photo(1, 1, b'', None, [types.PhotoSize('x', 1, 1, 9)], 1, video_sizes=[types.VideoSize('v', 1, 1, 1)])
 		empty = types.Photo(1, 1, b'', None, [types.PhotoSizeEmpty('x')], 1)
 		for photo in (progressive, video, empty, None):
-			self.assertIsNone(editor.expected_size(Row(document=None, photo=photo)))
-			editor.check_size(4, Row(document=None, photo=photo))
-		editor.check_size(4, Row(document=document(size=0)))
+			self.assertIsNone(list_media.expected_size(Row(document=None, photo=photo)))
+			list_media.check_size(4, Row(document=None, photo=photo))
+		list_media.check_size(4, Row(document=document(size=0)))
 
 	async def test_text_file_becomes_lines(self):
 		content = ' one \n\n\ntwo\r\n'.encode()
 		for values in (dict(name='.TXT', mime=''), dict(name='', mime='text/plain')):
 			event = self.message(content, document=document(size=len(content)), **values)
-			self.assertEqual(await editor.download(event, {}), [dict(type='text', content='one'), dict(type='text', content='two')])
+			self.assertEqual(await list_media.download(event, {}), [dict(type='text', content='one'), dict(type='text', content='two')])
 		self.assertFalse(self.stored())
 		for content in (b'', None):
 			with self.assertRaises(ValueError):
-				await editor.download(self.message(content, name='.txt', document=document()), {})
+				await list_media.download(self.message(content, name='.txt', document=document()), {})
 
 	async def test_failed_album_removes_finished_parts(self):
 		data = dict(drafts={'other'})
 		album = Row(parts=[self.message(), self.message(content=b'')])
 		with self.assertRaises(ValueError):
-			await editor.download_album(album, data)
+			await list_media.download_album(album, data)
 		self.assertFalse(self.stored())
 		self.assertEqual(data['drafts'], {'other'})
-		alone = await editor.download_album(Row(parts=[self.message()]), {})
+		alone = await list_media.download_album(Row(parts=[self.message()]), {})
 		self.assertEqual(alone[0]['type'], 'media')
 
 	async def test_formatting_moves_with_its_line(self):
 		text = '  😀 one\n\ntwo'
 		marks = [types.MessageEntityBold(5, 3), types.MessageEntityTextUrl(10, 3, 'https://example.com'), types.MessageEntityItalic(5, 7),
 			types.MessageEntityPre(10, 3, 'python'), types.MessageEntityMention(10, 3), types.MessageEntityBold(0, 1)]
-		first, second = editor.lines_with_entities(Row(message=text, entities=marks))
+		first, second = list_text.lines_with_entities(Row(message=text, entities=marks))
 		self.assertEqual(first, dict(type='text', content='😀 one', entities=[dict(type='bold', offset=3, length=3)]))
 		self.assertEqual(second['entities'], [dict(type='texturl', offset=0, length=3, url='https://example.com'),
 			dict(type='pre', offset=0, length=3, language='python')])
-		self.assertIsNone(editor.lines_with_entities(Row()))
-		self.assertIsNone(editor.entity_dict(types.MessageEntityBold(0, 0), 0, 0))
+		self.assertIsNone(list_text.lines_with_entities(Row()))
+		self.assertIsNone(list_text.entity_dict(types.MessageEntityBold(0, 0), 0, 0))
 
 	async def compose(self, kind=b'lists_custom_create', uid=2):
 		await editor.create_list_start(screens.event(uid, kind), self.bot)
@@ -817,13 +819,13 @@ class Editor(screens.ScreenCase):
 				await editor.create_list_process(event, self.bot)
 				self.assertEqual(self.shown(), i18n.text(2, 'lists.failed').replace('{count}', '1'))
 		self.assertEqual(len(data['items']), 1)
-		self.assertFalse(editor.bot_albums)
+		self.assertFalse(list_albums.bot_albums)
 
 	async def test_album_parts_after_a_new_draft_start_over(self):
-		with patch.object(editor, 'BOT_ALBUM_DELAY', .05):
+		with patch.object(list_albums, 'BOT_ALBUM_DELAY', .05):
 			await self.compose()
 			await editor.create_list_process(self.message(grouped_id=9, id=1), self.bot)
-			old = editor.bot_albums[2, 2, 9]['task']
+			old = list_albums.bot_albums[2, 2, 9]['task']
 			second = await self.compose()
 			await editor.create_list_process(self.message(grouped_id=9, id=2), self.bot)
 			await asyncio.gather(old, return_exceptions=True)
@@ -833,16 +835,16 @@ class Editor(screens.ScreenCase):
 		saved, = await models.get_lists(2)
 		album, = json.loads(saved['content'])
 		self.assertEqual((album['type'], len(album['parts'])), ('album', 2))
-		self.assertFalse(editor.bot_albums)
+		self.assertFalse(list_albums.bot_albums)
 
 	async def test_album_keeps_at_most_ten_distinct_parts(self):
 		data = await self.compose()
 		for number in [*range(1, 12), 3]:
 			await editor.create_list_process(self.message(grouped_id=9, id=number), self.bot)
-		self.assertEqual(len(editor.bot_albums[2, 2, 9]['parts']), 10)
+		self.assertEqual(len(list_albums.bot_albums[2, 2, 9]['parts']), 10)
 		self.assertEqual(len(data['items']), 1)
 		ui.set_state(2, None)
-		editor.drop_account(2)
+		list_albums.drop_account(2)
 
 	async def test_shared_list_belongs_to_the_owner(self):
 		await editor.create_list_start(screens.event(2, b'lists_create_ready'), self.bot)
@@ -873,7 +875,7 @@ class Editor(screens.ScreenCase):
 	async def test_names_have_visible_characters_and_a_limit(self):
 		for text, expected in (('  قائمة  ', 'قائمة'), ('a' * 50, 'a' * 50), ('a' * 51, None), ('   ', None), ('\u200b', None), ('.', '.'),
 				('5', '5'), ('🙂', '🙂')):
-			self.assertEqual(editor.list_name(text), expected, repr(text))
+			self.assertEqual(list_text.list_name(text), expected, repr(text))
 
 	async def test_editing_mark_is_released_after_errors(self):
 		with patch.object(editor, 'get_state', side_effect=ValueError), self.assertRaises(ValueError):

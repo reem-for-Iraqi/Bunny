@@ -6,6 +6,7 @@ from pathlib import Path
 from collections import deque
 from database import db
 from managers import session_manager as sessions, process_manager, client_events, backups
+from managers import session_link
 from managers.alerts import critical
 from utils import ui, localization as i18n
 import config
@@ -124,7 +125,7 @@ async def monitor():
 			if tick % 288 == 0:
 				await daily()
 			now = asyncio.get_running_loop().time()
-			if sum(now-stamp >= 300 for stamp in sessions.offline.values()) >= 2:
+			if sum(now-stamp >= 300 for stamp in session_link.offline.values()) >= 2:
 				await critical('owner.outage', None)
 			if tick % 72 == 0:
 				state = backups.state()
@@ -136,15 +137,15 @@ async def monitor():
 		await asyncio.sleep(300)
 
 async def network(bot):
-	sessions.network = asyncio.Event()
+	session_link.network = asyncio.Event()
 	connected = bot.is_connected()
 	try:
 		while True:
-			await asyncio.sleep(1 if sessions.offline else 5)
+			await asyncio.sleep(1 if session_link.offline else 5)
 			current = bot.is_connected()
 			if current and not connected:
-				sessions.network.set()
-				sessions.network.clear()
+				session_link.network.set()
+				session_link.network.clear()
 			connected = current
 	finally:
-		sessions.network = None
+		session_link.network = None

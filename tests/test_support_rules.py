@@ -16,9 +16,11 @@ from database import db, exclusions, models, vault
 from handlers.user import draft_downloads
 from managers import (backups, linking, list_notices, ownership, permissions, process_manager as jobs, profile, recovery, session_manager as sessions,
 	startup)
+from managers import session_link
 from tests import test_setup_env
 from tests.support import Case
 from utils import guide, localization as i18n, logger, setup_env, ui
+from utils import install_storage
 
 
 class Clock:
@@ -34,7 +36,8 @@ class Clock:
 class Sessions(Case):
 	async def asyncSetUp(self):
 		await super().asyncSetUp()
-		self.enterContext(patch.multiple(sessions, stalled=set(), workers={}, offline={}, stopped={}, ready={}, clients={}))
+		self.enterContext(patch.multiple(sessions, stalled=set(), workers={}, stopped={}, clients={}))
+		self.enterContext(patch.multiple(session_link, offline={}, ready={}))
 
 	async def test_new_worker_clears_old_health_marks(self):
 		sessions.stalled.add(2)
@@ -45,9 +48,9 @@ class Sessions(Case):
 			await self.reach(lambda: not sessions.workers)
 
 	async def test_ready_wait_answers_exactly(self):
-		self.assertIs(await sessions.wait_ready(2, 0), False)
-		sessions.mark_ready(2)
-		self.assertIs(await sessions.wait_ready(2, 0), True)
+		self.assertIs(await session_link.wait_ready(2, 0), False)
+		session_link.mark_ready(2)
+		self.assertIs(await session_link.wait_ready(2, 0), True)
 
 	async def test_only_stalled_accounts_without_a_worker_are_retried(self):
 		await models.save_session(2, 'x')
@@ -74,21 +77,21 @@ class Sessions(Case):
 
 	async def test_reconnect_delays(self):
 		pause = AsyncMock()
-		with patch.object(sessions.asyncio, 'sleep', pause), patch.object(sessions, 'network', None), patch.object(sessions.random, 'uniform', return_value=.25) as jitter:
+		with patch.object(sessions.asyncio, 'sleep', pause), patch.object(session_link, 'network', None), patch.object(session_link.random, 'uniform', return_value=.25) as jitter:
 			for count in range(8):
-				await sessions.backoff(2, count, 0)
+				await session_link.backoff(2, count, 0)
 			self.assertEqual([item.args[0] for item in pause.await_args_list], [0, 1, 2, 5, 10, 15, 30, 30])
 			jitter.assert_not_called()
-			sessions.offline[3] = 1
-			await sessions.backoff(2, 1, 0)
-			await sessions.backoff(2, 1, 90)
+			session_link.offline[3] = 1
+			await session_link.backoff(2, 1, 0)
+			await session_link.backoff(2, 1, 90)
 			self.assertEqual([item.args[0] for item in pause.await_args_list[-2:]], [1.25, 90])
 			jitter.assert_called_with(0, .5)
 
 	async def test_storage_trouble_is_logged_once_per_read(self):
 		with patch.object(models, 'get_session', AsyncMock(side_effect=[OSError, OSError, 'value'])), patch.object(sessions.asyncio, 'sleep', AsyncMock()) as pause, \
 				patch.object(models, 'get_settings', AsyncMock(return_value=dict(is_active=1))), self.assertLogs(level='WARNING') as log:
-			self.assertEqual(await sessions.read_session(2), 'value')
+			self.assertEqual(await session_link.read_session(2), 'value')
 		self.assertEqual((len(log.output), [item.args[0] for item in pause.await_args_list]), (1, [1, 2]))
 
 	async def test_worker_waits_for_the_real_disconnect(self):
@@ -99,9 +102,9 @@ class Sessions(Case):
 			steps.append(args)
 			raise asyncio.CancelledError
 		client = Record(disconnected=ended, disconnect=AsyncMock())
-		with patch.object(sessions, 'read_settings', AsyncMock(return_value=dict(is_active=1))), patch.object(sessions, 'read_session', AsyncMock(return_value='x')), \
-				patch.object(sessions, 'make_client', return_value=client), patch.object(sessions, 'activate', AsyncMock(return_value=True)), \
-				patch.object(sessions, 'backoff', backoff), patch.object(sessions, 'clear_tasks', AsyncMock()), \
+		with patch.object(sessions, 'read_settings', AsyncMock(return_value=dict(is_active=1))), patch.object(session_link, 'read_session', AsyncMock(return_value='x')), \
+				patch.object(session_link, 'make_client', return_value=client), patch.object(sessions, 'activate', AsyncMock(return_value=True)), \
+				patch.object(session_link, 'backoff', backoff), patch.object(sessions, 'clear_tasks', AsyncMock()), \
 				patch.object(sessions.asyncio, 'wait', AsyncMock(return_value=(set(), {ended}))) as wait:
 			worker = asyncio.create_task(sessions.watch(2))
 			await self.reach(lambda: wait.await_count)
@@ -126,13 +129,13 @@ class Sessions(Case):
 		sessions.workers[2] = asyncio.create_task(worker())
 		await asyncio.sleep(0)
 		sessions.stalled.add(2)
-		sessions.offline[2] = 1
+		session_link.offline[2] = 1
 		ui.last_messages[2] = 5
-		with patch.object(ownership, 'suspend', AsyncMock()) as suspend, patch.object(linking, 'cancel', AsyncMock()) as cancel, patch.object(sessions, 'disconnect', AsyncMock()):
+		with patch.object(ownership, 'suspend', AsyncMock()) as suspend, patch.object(linking, 'cancel', AsyncMock()) as cancel, patch.object(session_link, 'disconnect', AsyncMock()):
 			await sessions.stop_session(2)
 			suspend.assert_awaited_once_with(2)
 			cancel.assert_awaited_once_with(2)
-		self.assertEqual((finished, sessions.stalled, sessions.offline, sessions.workers), ([True], set(), {}, {}))
+		self.assertEqual((finished, sessions.stalled, session_link.offline, sessions.workers), ([True], set(), {}, {}))
 		self.assertNotIn(2, ui.last_messages)
 		self.assertIn(2, jobs.blocked)
 
@@ -510,7 +513,7 @@ class Setup(test_setup_env.SetupTests):
 			with self.assertRaisesRegex(SystemExit, 'Incomplete environment'):
 				setup_env.configure(automatic=True)
 		vault.create_key()
-		self.assertIs(setup_env.needs_key(False), False)
+		self.assertIs(install_storage.needs_key(False), False)
 
 	def test_settings_reach_the_disk_before_the_swap(self):
 		events = []
@@ -519,45 +522,45 @@ class Setup(test_setup_env.SetupTests):
 		self.assertEqual(events, [len('A=12345' + os.linesep)])
 
 	def test_new_key_needs_every_check(self):
-		with patch.object(setup_env, 'check_fresh_install', side_effect=SystemExit('old data')) as check:
+		with patch.object(install_storage, 'check_fresh_install', side_effect=SystemExit('old data')) as check:
 			with self.assertRaisesRegex(SystemExit, 'old data'):
-				setup_env.needs_key(True)
-			with patch.object(setup_env, 'needs_key', return_value=True), self.assertRaisesRegex(SystemExit, 'old data'):
-				setup_env.prepare_storage(True)
+				install_storage.needs_key(True)
+			with patch.object(install_storage, 'needs_key', return_value=True), self.assertRaisesRegex(SystemExit, 'old data'):
+				install_storage.prepare_storage(True)
 			self.assertEqual(check.call_count, 2)
 		self.database()
-		with patch.object(setup_env, 'verify_legacy') as verify:
-			self.assertIs(setup_env.needs_key(False), True)
+		with patch.object(install_storage, 'verify_legacy') as verify:
+			self.assertIs(install_storage.needs_key(False), True)
 			verify.assert_called_once_with(Path('database/account_manager.db'))
 		self.read.return_value = 'yes'
 		Path('database/account_manager.db').unlink()
-		self.assertIs(setup_env.needs_key(False), True)
+		self.assertIs(install_storage.needs_key(False), True)
 		self.assertIn('تثبيت', self.read.call_args.args[0])
 
 	def test_pending_marker_must_be_a_plain_file(self):
 		if os.name == 'nt':
 			self.skipTest('Links need extra rights on Windows')
 		Path('database').mkdir()
-		setup_env.SETUP_PENDING.symlink_to('elsewhere')
+		install_storage.SETUP_PENDING.symlink_to('elsewhere')
 		with self.assertRaisesRegex(SystemExit, 'Invalid pending setup path'):
-			setup_env.prepare_storage(True)
+			install_storage.prepare_storage(True)
 		self.assertFalse(Path('elsewhere').exists())
 		self.assertFalse(vault.key_path().exists())
 
 	def test_interrupted_setup_continues_with_the_same_database(self):
 		vault.create_key()
 		path = self.database()
-		setup_env.SETUP_PENDING.write_text(str(vault.key_path().resolve()), encoding='utf-8')
-		with patch.object(setup_env, 'copy_legacy') as copy, patch('prepare.prepare') as prepare:
-			setup_env.prepare_storage(False)
+		install_storage.SETUP_PENDING.write_text(str(vault.key_path().resolve()), encoding='utf-8')
+		with patch.object(install_storage, 'copy_legacy') as copy, patch('prepare.prepare') as prepare:
+			install_storage.prepare_storage(False)
 			copy.assert_not_called()
 			prepare.assert_not_called()
-			self.assertFalse(setup_env.SETUP_PENDING.exists())
+			self.assertFalse(install_storage.SETUP_PENDING.exists())
 			path.unlink()
 			path.touch()
-			setup_env.SETUP_PENDING.write_text(str(vault.key_path().resolve()), encoding='utf-8')
-			setup_env.prepare_storage(False)
-			self.assertTrue(setup_env.SETUP_PENDING.exists())
+			install_storage.SETUP_PENDING.write_text(str(vault.key_path().resolve()), encoding='utf-8')
+			install_storage.prepare_storage(False)
+			self.assertTrue(install_storage.SETUP_PENDING.exists())
 			prepare.assert_not_called()
 
 	def test_rollback_copy_is_kept_plain_and_the_original_is_untouched(self):
@@ -565,7 +568,7 @@ class Setup(test_setup_env.SetupTests):
 		with closing(sqlite3.connect(path)) as conn:
 			conn.execute('PRAGMA journal_mode=WAL')
 		before = path.read_bytes()
-		copy = setup_env.copy_legacy(path)
+		copy = install_storage.copy_legacy(path)
 		self.assertTrue(copy.exists())
 		self.assertEqual(copy.read_bytes()[18:20], b'\x01\x01')
 		self.assertEqual(path.read_bytes(), before)
@@ -576,14 +579,14 @@ class Setup(test_setup_env.SetupTests):
 			opened.append(str(target))
 			return real(target, *args, **kwargs)
 		with patch('sqlite3.connect', side_effect=connect), patch('database.migration.fingerprint', side_effect=[1, 2]), self.assertRaisesRegex(SystemExit, 'Rollback copy'):
-			setup_env.copy_legacy(path)
+			install_storage.copy_legacy(path)
 		self.assertTrue(opened[0].endswith('?mode=ro'))
 		self.assertEqual(len(list(Path('database').glob('*.sqlite'))), 1)
 
 	def test_guided_upgrade_verifies_before_asking(self):
 		path = self.database()
-		with patch.object(setup_env, 'verify_legacy') as verify, patch.object(setup_env, 'check_fresh_install') as fresh, patch.object(setup_env, 'collect', return_value={}), \
-				patch.object(setup_env, 'confirm_install') as confirm, patch.object(setup_env, 'save') as save:
+		with patch.object(install_storage, 'verify_legacy') as verify, patch.object(install_storage, 'check_fresh_install') as fresh, patch.object(setup_env, 'collect', return_value={}), \
+				patch.object(install_storage, 'confirm_install') as confirm, patch.object(setup_env, 'save') as save:
 			self.read.return_value = '1'
 			self.assertIs(setup_env.interactive(True, None, set()), False)
 			verify.assert_called_once_with(path)

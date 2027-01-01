@@ -3,6 +3,7 @@ from types import SimpleNamespace as Record
 from unittest.mock import AsyncMock, patch
 from managers import process_manager as pm, client_events, health
 from handlers.owner import advanced
+from handlers.owner import advanced_view
 from tests.support import Case
 
 class Advanced(Case):
@@ -41,7 +42,7 @@ class Advanced(Case):
 		self.assertIn('MiB',health.report(1))
 
 	async def test_unbound_save(self):
-		with patch.object(advanced.archive,'password'), patch.object(advanced,'show',AsyncMock()):
+		with patch.object(advanced.archive,'password'), patch.object(advanced_view,'show',AsyncMock()):
 			await advanced.route(None,None,'save')
 			self.assertEqual(advanced.ui.get_state(1),'backup_bind')
 			advanced.ui.set_state(1,None)
@@ -49,9 +50,9 @@ class Advanced(Case):
 	async def test_recovery_restart(self):
 		bot = AsyncMock()
 		with patch.object(advanced.recovery,'rescue',True), patch.object(advanced.recovery,'confirm',AsyncMock()):
-			with patch.object(advanced,'show',side_effect=OSError()), patch.object(advanced.ui, 'send_notification') as notify:
+			with patch.object(advanced_view,'show',side_effect=OSError()), patch.object(advanced.ui, 'send_notification') as notify:
 				await advanced.route(None,bot,'apply_example')
-			notify.assert_awaited_once_with(1, advanced.label('restored'), urgent=True)
+			notify.assert_awaited_once_with(1, advanced_view.label('restored'), urgent=True)
 			await asyncio.sleep(0)
 			bot.disconnect.assert_awaited_once()
 

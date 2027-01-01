@@ -5,6 +5,7 @@ from telethon import errors, types
 from database import db, models, exclusions
 from handlers.user import stop_cmd
 from handlers.user.delete import checks, engine, tasks
+from handlers.user.delete import scan
 from handlers.user.delete import exclusions as toggles
 from handlers.user.delete.progress import Progress
 from managers import process_manager as manager
@@ -80,8 +81,8 @@ class Deletion(Case):
 
 	async def test_album_is_one_history_unit_and_sender_filter_is_local(self):
 		client = History(3, (1, 2, 3))
-		self.assertEqual(await tasks.history_state(client, 10, 1), 'covers')
-		self.assertEqual([m.id async for m in tasks.messages_in_range(client, 10, 0, 4, None, False, from_user=2)], [2])
+		self.assertEqual(await scan.history_state(client, 10, 1), 'covers')
+		self.assertEqual([m.id async for m in scan.messages_in_range(client, 10, 0, 4, None, False, from_user=2)], [2])
 		with patch('managers.permissions.require', AsyncMock(return_value=False)) as require:
 			await tasks.run_delete(Record(chat_id=10, client=client, delete=AsyncMock()), 2, 1, 4)
 			require.assert_awaited_once_with(2, 'delete_all')
@@ -97,12 +98,12 @@ class Deletion(Case):
 
 	async def test_unknown_history_needs_delete_all(self):
 		# R01: قراءة سجل فاشلة مع رقم كبير وصلاحية عدد فقط لا تحذف شيئاً.
-		from handlers.user.delete import tasks as delete_tasks
-		self.assertEqual(await delete_tasks.history_state(self.client, 10, 5), 'smaller')
-		self.assertEqual(await delete_tasks.history_state(self.client, 10, 999), 'covers')
+		from handlers.user.delete import scan
+		self.assertEqual(await scan.history_state(self.client, 10, 5), 'smaller')
+		self.assertEqual(await scan.history_state(self.client, 10, 999), 'covers')
 		client = Mock()
 		client.get_messages = AsyncMock(side_effect=OSError('history'))
-		self.assertEqual(await delete_tasks.history_state(client, 10, 999), 'unknown')
+		self.assertEqual(await scan.history_state(client, 10, 999), 'unknown')
 
 	async def test_cross_topic_pair_is_refused(self):
 		# R01: علامة بداية في موضوع وعلامة نهاية في موضوع آخر لا تُنفَّذ.

@@ -4,7 +4,9 @@ from unittest.mock import AsyncMock, Mock, patch
 from telethon import events
 from database import models, db
 from handlers.owner import members
+from handlers.owner import member_accounts
 from handlers.user import interaction_reply, mute_incoming, sending_task, kick_all
+from handlers.user import item_sender, list_items
 from handlers.user.delete import commands
 from managers import access, client_events, process_manager as manager, session_manager
 from tests.support import Case
@@ -24,23 +26,23 @@ class Controls(Case):
 				refs.arrived(2, 5, 7, 19)
 			elif item == 'second':
 				raise TimeoutError
-		with patch.object(sending_task, 'send_item', send):
+		with patch.object(item_sender, 'send_item', send):
 			await sending_task.task_loop(client, 5, 2, ['first','second','third'], '', '', False, 12, None, 7, False, 0)
 		self.assertEqual(calls, [('first',12), ('second',19), ('third',19)])
 		client.get_messages.assert_not_awaited()
 
 	async def test_formatted_text_round_trip_and_invalid_ranges(self):
-		from handlers.user import list_editor
+		from handlers.user import list_text
 		from managers import keywords
 		from telethon import types
 		message = Record(message='😀code', entities=[types.MessageEntityPre(2, 4, 'py')])
-		item, = list_editor.lines_with_entities(message)
-		entity, = sending_task.build_entities(item, '', '!', item['content'], '')
+		item, = list_text.lines_with_entities(message)
+		entity, = list_items.build_entities(item, '', '!', item['content'], '')
 		self.assertEqual((entity.offset, entity.length, entity.language), (3, 4, 'py'))
 		for invalid in (None, {}, dict(type='pre'), dict(type='bold', offset=1, length=1),
 				dict(type='texturl', offset=2, length=4), dict(type='unknown', offset=0, length=2)):
 			item['entities'] = [invalid]
-			self.assertIsNone(sending_task.build_entities(item, '', '', item['content'], ''))
+			self.assertIsNone(list_items.build_entities(item, '', '', item['content'], ''))
 		self.assertEqual(keywords.find_symbol('İAxxXxyXX', 'xx'), 7)
 
 	async def test_pause(self):
@@ -85,7 +87,7 @@ class Controls(Case):
 		state = interaction_reply.InteractionState(['a', 'b'], '', '', None, 8)
 		await manager.start(2, 3, 'interaction', state)
 		event = Record(chat_id=3, id=1, client=None)
-		with patch.object(sending_task, 'send_item', AsyncMock(side_effect=[OSError, None])) as send:
+		with patch.object(item_sender, 'send_item', AsyncMock(side_effect=[OSError, None])) as send:
 			await interaction_reply.process_interaction_reply(event, 2)
 			await interaction_reply.process_interaction_reply(event, 2)
 			self.assertEqual([args.args[2] for args in send.await_args_list], ['a', 'b'])
@@ -96,7 +98,7 @@ class Controls(Case):
 		await models.add_list(2, 'first', ['a', 'b'])
 		await models.add_list(2, 'second', ['c', 'd'])
 		event = Record(chat_id=6, sender_id=5, delete=AsyncMock(), client=None)
-		with patch.object(sending_task, 'send_item', AsyncMock()) as send:
+		with patch.object(item_sender, 'send_item', AsyncMock()) as send:
 			for i in (1, 2):
 				await models.update_settings(2, mute_reply=1, active_list_id=i)
 				await mute_incoming.process_mute_incoming(event, 2)
@@ -289,7 +291,7 @@ class Controls(Case):
 
 	async def test_monitor_alert_drops_read_button_when_original_is_gone(self):
 		# البند 60: الإشعار يبقى بعد حذف الأصل، وزر القراءة يُسقط إذا انحذفت الرسالة.
-		from handlers.user import monitor
+		from handlers.user import monitor_notices
 		client = AsyncMock()
 		client.get_messages.return_value = None
 		event = Record(chat_id=-1001, sender_id=5, client=client,
@@ -297,27 +299,27 @@ class Controls(Case):
 			get_chat=AsyncMock(return_value=Record(username='demo')))
 		bot = AsyncMock()
 		from managers import session_manager
-		with patch.object(session_manager, 'bot_client', bot), patch.object(monitor, 'excerpt', lambda uid, ev: 'نص'):
-			await monitor.deliver_notification(2, event)
+		with patch.object(session_manager, 'bot_client', bot), patch.object(monitor_notices, 'excerpt', lambda uid, ev: 'نص'):
+			await monitor_notices.deliver_notification(2, event)
 		buttons = bot.send_message.await_args.kwargs['buttons']
 		self.assertEqual(len(buttons[0]), 1)
 		self.assertFalse(hasattr(buttons[0][0], 'url'))
 		client.get_messages.return_value = Record(id=7)
-		with patch.object(session_manager, 'bot_client', bot), patch.object(monitor, 'excerpt', lambda uid, ev: 'نص'):
-			await monitor.deliver_notification(2, event)
+		with patch.object(session_manager, 'bot_client', bot), patch.object(monitor_notices, 'excerpt', lambda uid, ev: 'نص'):
+			await monitor_notices.deliver_notification(2, event)
 		buttons = bot.send_message.await_args.kwargs['buttons']
 		self.assertEqual(len(buttons[0]), 2)
 
 	async def test_monitor_alert_survives_an_unreadable_chat(self):
 		# R15: تعذّر قراءة المحادثة أو المرسل لا يُسقط الإشعار؛ يُسقط زر القراءة بلا طلب إضافي.
-		from handlers.user import monitor
+		from handlers.user import monitor_notices
 		client = AsyncMock()
 		event = Record(chat_id=-1001, sender_id=5, client=client,
 			message=Record(id=7), get_sender=AsyncMock(side_effect=ValueError("no sender")),
 			get_chat=AsyncMock(side_effect=ValueError("no chat")))
 		bot = AsyncMock()
-		with patch.object(session_manager, "bot_client", bot), patch.object(monitor, "excerpt", lambda uid, ev: "نص"):
-			await monitor.deliver_notification(2, event)
+		with patch.object(session_manager, "bot_client", bot), patch.object(monitor_notices, "excerpt", lambda uid, ev: "نص"):
+			await monitor_notices.deliver_notification(2, event)
 		bot.send_message.assert_awaited_once()
 		buttons = bot.send_message.await_args.kwargs["buttons"]
 		self.assertEqual(len(buttons[0]), 1)
@@ -329,15 +331,15 @@ class Controls(Case):
 
 	async def test_monitor_alert_drops_read_button_for_an_empty_original(self):
 		# R15: الأصل الفارغ أو غير القابل للتحقق لا يُعرض له زر قراءة، والإشعار يبقى.
-		from handlers.user import monitor
+		from handlers.user import monitor_notices
 		client = AsyncMock()
 		client.get_messages.return_value = Record()
 		event = Record(chat_id=-1001, sender_id=5, client=client,
 			message=Record(id=7), get_sender=AsyncMock(return_value=Record(first_name="سالم")),
 			get_chat=AsyncMock(return_value=Record(username="demo")))
 		bot = AsyncMock()
-		with patch.object(session_manager, "bot_client", bot), patch.object(monitor, "excerpt", lambda uid, ev: "نص"):
-			await monitor.deliver_notification(2, event)
+		with patch.object(session_manager, "bot_client", bot), patch.object(monitor_notices, "excerpt", lambda uid, ev: "نص"):
+			await monitor_notices.deliver_notification(2, event)
 		buttons = bot.send_message.await_args.kwargs["buttons"]
 		self.assertEqual(len(buttons[0]), 1)
 		self.assertEqual(client.get_messages.await_count, 1)
@@ -365,30 +367,31 @@ class Controls(Case):
 		self.assertEqual(seen, [1, 2])
 	async def test_reply_turn_edges_stay_safe(self):
 		# R06: أدوار الرد لا تعلّق ولا ترفع استثناءً في الحالات الحدّية.
-		from handlers.user import mute_incoming
-		await mute_incoming.turn((9, 9, 9), 1)
+		from handlers.user import mute_order
+		await mute_order.turn((9, 9, 9), 1)
 		ticket = object()
-		mute_incoming.reserve(ticket, (2, 8, 5))
-		await mute_incoming.turn((2, 8, 5), 999)
-		mute_incoming.release((9, 9, 8), 1)
-		mute_incoming.drop_sequence(77)
-		self.assertFalse([key for key in mute_incoming.sequence if key[0] == 9])
-		mute_incoming.drop_sequence(2)
-		self.assertNotIn(ticket, mute_incoming.numbers)
+		mute_order.reserve(ticket, (2, 8, 5))
+		await mute_order.turn((2, 8, 5), 999)
+		mute_order.release((9, 9, 8), 1)
+		mute_order.drop_sequence(77)
+		self.assertFalse([key for key in mute_order.sequence if key[0] == 9])
+		mute_order.drop_sequence(2)
+		self.assertNotIn(ticket, mute_order.numbers)
 	async def test_stop_clears_reply_turns(self):
 		# R06: إيقاف الحساب يُفرغ أدوار الرد ويوقظ المنتظرين، فلا يبقى أحد معلّقاً.
 		from handlers.user import mute_incoming
+		from handlers.user import mute_order
 		first, second = object(), object()
-		mute_incoming.reserve(first, (2, 7, 5))
-		later = mute_incoming.reserve(second, (2, 7, 5))
-		waiter = asyncio.create_task(mute_incoming.turn((2, 7, 5), later))
+		mute_order.reserve(first, (2, 7, 5))
+		later = mute_order.reserve(second, (2, 7, 5))
+		waiter = asyncio.create_task(mute_order.turn((2, 7, 5), later))
 		await asyncio.sleep(0)
 		self.assertFalse(waiter.done())
 		await mute_incoming.clear_queues(2)
 		await asyncio.wait_for(waiter, 1)
-		self.assertNotIn(first, mute_incoming.numbers)
-		self.assertNotIn(second, mute_incoming.numbers)
-		self.assertFalse([key for key in mute_incoming.sequence if key[0] == 2])
+		self.assertNotIn(first, mute_order.numbers)
+		self.assertNotIn(second, mute_order.numbers)
+		self.assertFalse([key for key in mute_order.sequence if key[0] == 2])
 	async def test_removal_cancels_only_that_account(self):
 		# البند 57: العمل المعلّق مربوط بالحساب والمستهدف، ويُلغى عند الإزالة دون أن يمس حساباً آخر.
 		first = asyncio.create_task(asyncio.sleep(30))
@@ -413,17 +416,17 @@ class Controls(Case):
 		bot.get_entity.side_effect = ValueError('bot cannot resolve')
 		owner.get_entity.return_value = Record(id=9, first_name='عضو')
 		with patch.object(session_manager, 'bot_client', bot):
-			self.assertEqual((await members.lookup_target(owner, 9)).id, 9)
+			self.assertEqual((await member_accounts.lookup_target(owner, 9)).id, 9)
 			self.assertEqual(bot.get_entity.await_count, 1)
 			self.assertEqual(owner.get_entity.await_count, 1)
 		bot.get_entity.side_effect = ValueError('bot cannot resolve')
 		owner.get_entity.side_effect = ValueError('no session')
 		with patch.object(session_manager, 'bot_client', bot):
-			self.assertIsNone(await members.lookup_target(owner, 9))
+			self.assertIsNone(await member_accounts.lookup_target(owner, 9))
 		with patch.object(session_manager, 'bot_client', None):
 			owner.get_entity.side_effect = None
 			owner.get_entity.return_value = Record(id=9)
-			self.assertEqual((await members.lookup_target(owner, 9)).id, 9)
+			self.assertEqual((await member_accounts.lookup_target(owner, 9)).id, 9)
 
 	async def test_member_lookup_does_not_repeat_the_same_client(self):
 		# R15: الخطّاف يمرّر البوت نفسه، فلا يُنادى مرتين، وتُستخدم جلسة المالك عند الحاجة.
@@ -433,7 +436,7 @@ class Controls(Case):
 		owner.get_entity.return_value = Record(id=9, first_name='عضو')
 		with patch.object(session_manager, 'bot_client', bot), \
 				patch.object(session_manager, 'get_client', AsyncMock(return_value=owner)):
-			self.assertEqual((await members.lookup_target(bot, 9)).id, 9)
+			self.assertEqual((await member_accounts.lookup_target(bot, 9)).id, 9)
 		self.assertEqual(bot.get_entity.await_count, 1)
 		self.assertEqual(owner.get_entity.await_count, 1)
 
@@ -442,8 +445,8 @@ class Controls(Case):
 		client = AsyncMock()
 		client.get_entity.return_value = Record(first_name='سالم')
 		entities = {}
-		first = await sending_task.resolve_name(client, 5, entities)
-		second = await sending_task.resolve_name(client, 5, entities)
+		first = await item_sender.resolve_name(client, 5, entities)
+		second = await item_sender.resolve_name(client, 5, entities)
 		self.assertEqual((first, second), ('سالم', 'سالم'))
 		self.assertEqual(client.get_entity.await_count, 1)
 		self.assertEqual(entities, {5: 'سالم'})
@@ -459,7 +462,7 @@ class Controls(Case):
 			sent.append(item)
 			if item == 'a':
 				raise ConnectionError('dropped')
-		with patch.object(sending_task, 'send_item', send):
+		with patch.object(item_sender, 'send_item', send):
 			await mute_incoming.process_mute_incoming(event, 2)
 			self.assertEqual(sent, ['a'])
 			key = (2, 6, 1, 5)
@@ -479,7 +482,7 @@ class Controls(Case):
 			seen.append(item)
 			if len(seen) == 3:
 				complete.set()
-		with patch.object(sending_task, 'send_item', send):
+		with patch.object(item_sender, 'send_item', send):
 			await sending_task.start_sending_task(event, None, 2, settings, ['a', 'b'], loop_forever=True)
 			await asyncio.wait_for(complete.wait(), 2)
 			await manager.stop(2)

@@ -6,13 +6,19 @@ from types import SimpleNamespace as Record
 from unittest.mock import AsyncMock, Mock, patch
 
 from database import db, migration, models, restore, snapshots, vault
-from handlers.owner import members
-from handlers.user import auth, interaction_reply, list_editor, monitor, mute_incoming, sending_task, start_cmd
-from handlers.user.delete import commands as delete, progress as deletion, tasks as deletion_tasks
+from handlers.owner import member_accounts
+from handlers.user import auth, interaction_reply, list_editor, monitor, mute_incoming, start_cmd
+from handlers.user import list_cycle
+from handlers.user import monitor_notices
+from handlers.user import list_albums
+from handlers.user.delete import commands as delete, progress as deletion
+from handlers.user.delete import scan
 from managers import client_events, linking, permissions, process_manager as jobs, profile, recovery, session_manager as sessions
+from managers import session_link
 from tests import test_setup_env
 from tests.support import Case
 from utils import localization as i18n, setup_env, ui
+from utils import install_storage
 
 
 class Edges(Case):
@@ -73,8 +79,8 @@ class Edges(Case):
 	async def test_worker_ends_when_there_is_nothing_to_run(self):
 		for settings, session, active in ((None, 'x', True), (dict(is_active=0), 'x', True), (dict(is_active=1), None, True), (dict(is_active=1), 'x', False)):
 			client = AsyncMock()
-			with patch.object(sessions, 'read_settings', AsyncMock(return_value=settings)), patch.object(sessions, 'read_session', AsyncMock(return_value=session)), \
-					patch.object(sessions, 'make_client', return_value=client) as make, patch.object(sessions, 'activate', AsyncMock(return_value=active)):
+			with patch.object(sessions, 'read_settings', AsyncMock(return_value=settings)), patch.object(session_link, 'read_session', AsyncMock(return_value=session)), \
+					patch.object(session_link, 'make_client', return_value=client) as make, patch.object(sessions, 'activate', AsyncMock(return_value=active)):
 				await asyncio.wait_for(sessions.watch(2), 5)
 			self.assertEqual(make.call_count, int(session is not None and bool(settings and settings['is_active'])))
 
@@ -85,7 +91,7 @@ class Edges(Case):
 		for start, ready in ((AsyncMock(side_effect=OSError), True), (AsyncMock(return_value=True), False), (AsyncMock(return_value=False), True)):
 			await db.execute('DELETE FROM sessions')
 			with patch.object(auth, 'screen', AsyncMock()) as shown, patch.object(linking, 'cancel', AsyncMock()) as cancel, patch.object(auth.logging, 'warning'), \
-					patch.object(sessions, 'start_session', start), patch.object(sessions, 'wait_ready', AsyncMock(return_value=ready)):
+					patch.object(sessions, 'start_session', start), patch.object(session_link, 'wait_ready', AsyncMock(return_value=ready)):
 				await auth.complete(event, 'bot', dict(client=client))
 			client.log_out.assert_not_awaited()
 			self.assertEqual((await models.get_session(2), (await models.get_settings(2))['is_active']), ('saved', 1))
@@ -103,12 +109,12 @@ class Edges(Case):
 
 	async def test_message_topic(self):
 		for reply, expected in ((None, None), (Record(reply_to_top_id=3, reply_to_msg_id=4), 3), (Record(reply_to_top_id=None, reply_to_msg_id=4), 4), (Record(), None)):
-			self.assertEqual(deletion_tasks.message_topic(Record(reply_to=reply)), expected)
-		self.assertIsNone(deletion_tasks.message_topic(Record()))
+			self.assertEqual(scan.message_topic(Record(reply_to=reply)), expected)
+		self.assertIsNone(scan.message_topic(Record()))
 
 	async def test_range_filter_limits(self):
 		def allowed(mid, chat=1, sender=None, high=9, author=7):
-			return deletion_tasks.matches(Record(id=mid, chat_id=chat, sender_id=author), 1, 5, high, 7, sender)
+			return scan.matches(Record(id=mid, chat_id=chat, sender_id=author), 1, 5, high, 7, sender)
 		self.assertEqual([allowed(mid) for mid in (4, 5, 7, 8, 9)], [False, True, False, True, False])
 		self.assertTrue(allowed(90, high=0))
 		self.assertFalse(allowed(5, chat=2))
@@ -145,7 +151,7 @@ class Edges(Case):
 
 	async def test_monitor_notice_passes_cancellation_on(self):
 		with patch.object(models, 'get_monitored_user', AsyncMock(side_effect=OSError)), self.assertLogs(level='WARNING'):
-			await monitor.check_and_notify_monitored_message(Record(message=Record(), is_group=True, sender_id=5, out=False), 2)
+			await monitor_notices.check_and_notify_monitored_message(Record(message=Record(), is_group=True, sender_id=5, out=False), 2)
 
 	async def test_confirmed_mute_reply_failure_and_cancellation(self):
 		record = dict(client=AsyncMock(), chat_id=5, message_id=7, user_id=2, target_id=9, settings=dict(mute_reply=1, active_list_id=3))
@@ -185,7 +191,7 @@ class Edges(Case):
 			self.assertEqual(len(seen), 1)
 
 	async def test_cycle_ends_without_settings_list_or_permission(self):
-		cycle = sending_task.ListCycle(['a'], list_id=1)
+		cycle = list_cycle.ListCycle(['a'], list_id=1)
 		cycle.preferences = AsyncMock(return_value=None)
 		cycle.refresh = AsyncMock(return_value=True)
 		self.assertIs(await cycle.advance(2, 'c'), False)
@@ -228,17 +234,17 @@ class Edges(Case):
 		deliver.assert_not_awaited()
 
 	async def test_list_album_release_belongs_to_its_task(self):
-		with patch.object(list_editor, 'bot_albums', dict(k=dict(task='new'))), patch.object(list_editor, 'BOT_ALBUM_DELAY', 0):
-			list_editor.release_album('k', 'old')
-			self.assertIn('k', list_editor.bot_albums)
-			list_editor.release_album('k', 'new')
-			self.assertFalse(list_editor.bot_albums)
-			self.assertIsNone(await list_editor.flush_album('k'))
+		with patch.object(list_albums, 'bot_albums', dict(k=dict(task='new'))), patch.object(list_albums, 'BOT_ALBUM_DELAY', 0):
+			list_albums.release_album('k', 'old')
+			self.assertIn('k', list_albums.bot_albums)
+			list_albums.release_album('k', 'new')
+			self.assertFalse(list_albums.bot_albums)
+			self.assertIsNone(await list_albums.flush_album('k'))
 			done, running = asyncio.create_task(asyncio.sleep(0)), asyncio.create_task(asyncio.Event().wait())
 			await done
-			list_editor.bot_albums.update(a=dict(task=done), b=dict(task=running))
-			list_editor.drop_album('a')
-			list_editor.drop_album('b')
+			list_albums.bot_albums.update(a=dict(task=done), b=dict(task=running))
+			list_albums.drop_album('a')
+			list_albums.drop_album('b')
 			await asyncio.gather(running, return_exceptions=True)
 			self.assertEqual((done.cancelled(), running.cancelled()), (False, True))
 
@@ -249,14 +255,14 @@ class Edges(Case):
 		async def finish(data):
 			ui.user_data[2] = second
 		event = Record(sender_id=2, data=b's', answer=AsyncMock())
-		with patch.object(list_editor.draft_downloads, 'finish', finish), patch.object(list_editor, 'flush_pending', AsyncMock()):
+		with patch.object(list_editor.draft_downloads, 'finish', finish), patch.object(list_albums, 'flush_pending', AsyncMock()):
 			await list_editor.save_list(event, AsyncMock())
 		self.assertFalse(await models.get_lists(2))
 		self.assertIs(ui.get_data(2), second)
 
 	async def test_restricted_member_purge_waits_for_reminder_cleanup(self):
 		with patch('managers.ownership.forget', AsyncMock(return_value=False)), patch.object(sessions, 'logout_client', AsyncMock()):
-			self.assertIs(await members.purge_member(2), False)
+			self.assertIs(await member_accounts.purge_member(2), False)
 		self.assertTrue(await models.get_user(2))
 
 
@@ -343,12 +349,12 @@ class Setup(test_setup_env.SetupTests):
 	def test_unreadable_old_database_never_gets_a_new_key(self):
 		path = test_setup_env.Path('old.db')
 		with patch('sqlite3.connect', side_effect=sqlite3.OperationalError), self.assertRaisesRegex(SystemExit, 'cannot be opened'):
-			setup_env.verify_legacy(path)
+			install_storage.verify_legacy(path)
 		conn = Mock()
 		for answers, message in ((sqlite3.DatabaseError(), 'not readable'), ([Mock(), Mock(fetchone=lambda: ('bad',))], 'integrity check')):
 			conn.execute.side_effect = answers
 			with patch('sqlite3.connect', return_value=conn), self.assertRaisesRegex(SystemExit, message):
-				setup_env.verify_legacy(path)
+				install_storage.verify_legacy(path)
 		self.assertFalse(vault.key_path().exists())
 
 

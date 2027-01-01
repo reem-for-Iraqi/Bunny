@@ -6,9 +6,11 @@ from unittest.mock import AsyncMock, Mock, patch
 from telethon import errors, functions
 from database import db, models
 from handlers.common import start
-from handlers.owner import members
-from handlers.user import auth, mute, mute_incoming as incoming, mute_cmd, sending_task
+from handlers.owner import member_accounts
+from handlers.user import auth, mute, mute_incoming as incoming, mute_cmd
+from handlers.user import item_sender
 from managers import client_events, linking, process_manager as jobs, session_manager as sessions
+from managers import session_link
 from tests.support import Case
 from utils import localization as i18n
 
@@ -35,7 +37,7 @@ class Privacy(Case):
 				return True
 			self.assertIsInstance(request, functions.updates.GetStateRequest)
 			raise errors.AuthKeyUnregisteredError(None)
-		self.enterContext(patch.object(sessions, 'make_client', return_value=AsyncMock(side_effect=revoked)))
+		self.enterContext(patch.object(session_link, 'make_client', return_value=AsyncMock(side_effect=revoked)))
 
 	async def test_f07_logout_keeps_lists(self):
 		self.assertTrue(await sessions.logout_client(2))
@@ -45,7 +47,7 @@ class Privacy(Case):
 		self.assertEqual(await models.get_session(3), 'unrelated')
 
 	async def test_f08_unconfirmed_not_usable(self):
-		with patch.object(sessions, 'make_client', return_value=AsyncMock(side_effect=TimeoutError)):
+		with patch.object(session_link, 'make_client', return_value=AsyncMock(side_effect=TimeoutError)):
 			with self.assertLogs(level='WARNING'), patch.object(auth, 'send_notification') as notice, \
 					patch.object(start, 'start_handler') as refresh:
 				actor = Record(sender_id=2)
@@ -63,7 +65,7 @@ class Privacy(Case):
 		self.assertFalse(await db.fetchone('SELECT 1 FROM sessions WHERE user_id=2'))
 
 	async def test_f16_purge_after_revocation(self):
-		self.assertTrue(await members.purge_member(2))
+		self.assertTrue(await member_accounts.purge_member(2))
 		self.assertIsNone(await models.get_user(2))
 		self.assertFalse(await db.fetchone('SELECT 1 FROM sessions WHERE user_id=2'))
 		self.assertFalse(await models.get_lists(2))
@@ -106,7 +108,7 @@ class MuteIsolation(Case):
 		await models.add_muted_user(2, 7, 'lab', 5, 'test')
 		await models.add_muted_user(3, 7, 'lab', 5, 'test')
 		self.msg = Record(sender_id=5, chat_id=7, delete=AsyncMock(), client=AsyncMock())
-		self.send = self.enterContext(patch.object(sending_task, 'send_item'))
+		self.send = self.enterContext(patch.object(item_sender, 'send_item'))
 
 	async def asyncTearDown(self):
 		self.assertFalse(incoming.pending or incoming.checking)
@@ -199,8 +201,9 @@ class Boundaries(Case):
 
 	async def test_f52_cancel_then_confirm(self):
 		from handlers.owner import advanced
+		from handlers.owner import advanced_view
 		self.enterContext(patch.object(advanced, 'confirmation', {}))
-		self.enterContext(patch.object(advanced, 'show'))
+		self.enterContext(patch.object(advanced_view, 'show'))
 		self.enterContext(patch.object(advanced, 'panel'))
 		actor = Record(sender_id=1)
 		for uid in (1, 2):

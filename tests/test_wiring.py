@@ -14,10 +14,12 @@ import main
 from database import db, models, restore
 from handlers.common import guide, start
 from handlers.owner import advanced, commands, members
+from handlers.owner import backup_job
 from handlers.user import (auth, block_transfer, draft_downloads, lists, monitor, mute, settings)
 from handlers.user.report import REPORT_COMMENT, REPORT_LINKS, flow
 from managers import (backups, client_events, health, linking, list_notices, ownership, permissions, profile,
 	recovery, session_manager as sessions)
+from managers import event_info
 from tests.support import Case
 from utils import localization as i18n, logger, ui
 
@@ -235,7 +237,7 @@ class Service(Case):
 			self.assertEqual(permissions.restricted, {'monitor'})
 			self.assertEqual(i18n.language(2), 'en')
 			self.assertFalse(stale.exists())
-			self.assertEqual(client_events.bot_id, 99)
+			self.assertEqual(event_info.bot_id, 99)
 			self.assertIs(sessions.bot_client, self.bot)
 			for name, job in self.jobs.items():
 				self.assertEqual(job.call_count, 1, name)
@@ -246,7 +248,7 @@ class Service(Case):
 		self.setup_logging.assert_called_once_with()
 		self.assertEqual(self.bot.log, [('start', 'fixture'), ('disconnect', True)])
 		self.assertIsNone(sessions.bot_client)
-		self.assertIsNone(client_events.bot_id)
+		self.assertIsNone(event_info.bot_id)
 		self.assertIsNone(db.pool)
 
 	async def test_saved_command_conflict_is_reported_once_to_owner(self):
@@ -332,7 +334,7 @@ class Shutdown(Case):
 		short = asyncio.create_task(quick())
 		broken = asyncio.create_task(failing())
 		self.bot.active = {1: slow, 3: broken}
-		with patch.object(advanced, 'jobs', {short}):
+		with patch.object(backup_job, 'jobs', {short}):
 			late = await main.drain(self.bot, [background], .05, asyncio.get_running_loop().time() + 5)
 		self.assertEqual(late, set())
 		self.assertTrue(finished.is_set())

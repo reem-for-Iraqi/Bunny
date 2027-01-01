@@ -9,6 +9,8 @@ from unittest.mock import AsyncMock, Mock, patch
 from telethon import errors, events, types
 from database import models, db
 from handlers.owner import members, advanced
+from handlers.owner import member_accounts
+from handlers.owner import advanced_view, backup_job
 from handlers.user import (
 	mute_incoming as mute,
 	interaction_reply as replies,
@@ -16,6 +18,9 @@ from handlers.user import (
 	list_editor,
 	sending_task,
 )
+from handlers.user import item_sender, list_items
+from handlers.user import mute_confirm, mute_order
+from handlers.user import list_media
 from handlers.user.delete import commands, engine
 from handlers.user.delete.progress import Progress
 from managers import access, client_events, keep_online, permissions, process_manager as jobs, recovery
@@ -100,12 +105,12 @@ class InFlight(screens.ScreenCase):
 	async def test_invalidated_anonymous_commands_never_persist(self):
 		client = AsyncMock()
 		event = Row(client=client, chat_id=7, message=Row(id=18))
-		with patch.dict(sessions.clients, {2:client}), patch.object(mute, 'confirm', {}):
-			await mute.ask_group(2, event, 7, ('chat','target'))
-			first, = mute.confirm
-			await mute.ask_group(2, event, 7, ('chat','target'))
-			self.assertNotIn(first, mute.confirm)
-			record, = mute.confirm.values()
+		with patch.dict(sessions.clients, {2:client}), patch.object(mute_confirm, 'confirm', {}):
+			await mute_confirm.ask_group(2, event, 7, ('chat','target'))
+			first, = mute_confirm.confirm
+			await mute_confirm.ask_group(2, event, 7, ('chat','target'))
+			self.assertNotIn(first, mute_confirm.confirm)
+			record, = mute_confirm.confirm.values()
 			for item in (dict(record, client=None), dict(record, target_id=8), dict(record, expires=0)):
 				await mute.confirm_group(item)
 			with patch.object(access, 'membership', AsyncMock(return_value=None)):
@@ -115,46 +120,46 @@ class InFlight(screens.ScreenCase):
 			self.assertFalse(await models.is_user_muted(2, 7, 7))
 			record['expires'] = 0
 			self.bot.send_message.side_effect = OSError
-			await mute.ask_group(2, event, 7, ('chat','target'))
-			self.assertFalse(mute.confirm)
+			await mute_confirm.ask_group(2, event, 7, ('chat','target'))
+			self.assertFalse(mute_confirm.confirm)
 			with patch.object(sessions, 'bot_client', None):
-				await mute.ask_group(2, event, 7, ('chat','target'))
-			self.assertFalse(mute.confirm)
+				await mute_confirm.ask_group(2, event, 7, ('chat','target'))
+			self.assertFalse(mute_confirm.confirm)
 
 	async def test_anonymous_command_requires_consent_before_storage(self):
 		from handlers.user import mute_cmd, mute as panel
 		client = AsyncMock()
 		event = Row(client=client, chat_id=7, chat=None, is_group=True, delete=AsyncMock(),
 			message=Row(id=52, reply_to_msg_id=51), get_reply_message=AsyncMock(return_value=Row(sender_id=7, sender=None)))
-		with patch.dict(sessions.clients, {2:client}), patch.multiple(mute, confirm={}, since={}):
+		with patch.dict(sessions.clients, {2:client}), patch.multiple(mute_confirm, confirm={}), patch.multiple(mute_order, since={}):
 			for yes in (False, True):
 				await mute_cmd.process_mute_command(event, 2, 'm', 'm', 'u')
 				self.assertFalse(await models.is_user_muted(2, 7, 7))
-				token, = mute.confirm
+				token, = mute_confirm.confirm
 				click = Row(sender_id=3, data=f'mute_group_yes_{token}'.encode(), delete=AsyncMock())
 				await panel.group_confirm(click, self.bot, True)
-				self.assertIn(token, mute.confirm)
+				self.assertIn(token, mute_confirm.confirm)
 				click.sender_id = 2
 				await panel.group_confirm(click, self.bot, yes)
-				self.assertFalse(mute.confirm)
+				self.assertFalse(mute_confirm.confirm)
 				self.assertEqual(bool(await models.is_user_muted(2, 7, 7)), yes)
 			client.delete_messages.assert_not_awaited()
 			await mute.process_mute_incoming(Row(client=client, sender_id=7, chat_id=7, message=Row(id=60),
 				is_group=True, delete=AsyncMock()), 2)
-			self.assertFalse(mute.confirm)
+			self.assertFalse(mute_confirm.confirm)
 
 	async def test_anonymous_group_mute_needs_confirmation(self):
 		await models.add_muted_user(2, 7, 'test', 7, 'group')
 		event = Row(client=AsyncMock(), chat_id=7, sender_id=7, is_group=True, delete=AsyncMock(), id=40, message=Row(date=None))
-		with patch.multiple(mute, checking={}, pending={}, queues={}, since={}, confirm={}):
+		with patch.multiple(mute, checking={}, pending={}, queues={}), patch.multiple(mute_order, since={}), patch.multiple(mute_confirm, confirm={}):
 			self.assertTrue(await mute.process_mute_incoming(event, 2))
 			self.assertTrue(await mute.process_mute_incoming(event, 2))
 			self.bot.send_message.assert_awaited_once()
 			call = self.bot.send_message.await_args
 			token = call.kwargs['buttons'][0][0].type.data.decode().rsplit('_', 1)[-1]
-			record = mute.take_confirm(token)
+			record = mute_confirm.take_confirm(token)
 			self.assertEqual((record['chat_id'], record['target_id']), (7, 7))
-			self.assertIsNone(mute.take_confirm(token))
+			self.assertIsNone(mute_confirm.take_confirm(token))
 		event.delete.assert_not_awaited()
 		call = self.bot.send_message.await_args
 		self.assertEqual(call.args[0], 2)
@@ -163,10 +168,10 @@ class InFlight(screens.ScreenCase):
 		await models.add_muted_user(2, 9, 'private', 9, 'person')
 		private = Row(client=AsyncMock(), chat_id=9, sender_id=9, is_private=True, delete=AsyncMock(), id=41, message=Row(date=None))
 		private.client.get_entity.return_value = Row(first_name='Name')
-		with patch.multiple(mute, checking={}, pending={}, queues={}, since={}, confirm={}):
+		with patch.multiple(mute, checking={}, pending={}, queues={}), patch.multiple(mute_order, since={}), patch.multiple(mute_confirm, confirm={}):
 			self.assertTrue(await mute.process_mute_incoming(private, 2))
 		private.delete.assert_awaited_once()
-		self.assertFalse(mute.confirm)
+		self.assertFalse(mute_confirm.confirm)
 
 	async def test_older_prompt_cannot_touch_newer_group(self):
 		# R06: لكل حالة رمزها؛ ضغط التنبيه الأقدم ينفّذ حالته هو ولا يمسّ المجموعة الأحدث.
@@ -175,53 +180,54 @@ class InFlight(screens.ScreenCase):
 		for chat_id in (7, 8):
 			await models.add_muted_user(2, chat_id, 'g', chat_id, 'group')
 			event = Row(client=AsyncMock(), chat_id=chat_id, sender_id=chat_id, is_group=True, delete=AsyncMock(), id=chat_id, message=Row(date=None, id=chat_id))
-			with patch.multiple(mute, checking={}, pending={}, queues={}, since={}, confirm={}):
+			with patch.multiple(mute, checking={}, pending={}, queues={}), patch.multiple(mute_order, since={}), patch.multiple(mute_confirm, confirm={}):
 				self.assertTrue(await mute.process_mute_incoming(event, 2))
-				events_[chat_id] = (event, dict(mute.confirm))
+				events_[chat_id] = (event, dict(mute_confirm.confirm))
 		confirm = {}
 		for chat_id, (_, snapshot) in events_.items():
 			confirm.update(snapshot)
 		oldest = min(confirm, key=lambda token: confirm[token]['message_id'])
-		with patch.multiple(mute, checking={}, pending={}, queues={}, since={}, confirm=confirm):
+		with patch.multiple(mute, checking={}, pending={}, queues={}), patch.multiple(mute_order, since={}), patch.multiple(mute_confirm, confirm=confirm):
 			callback = Row(sender_id=2, delete=AsyncMock(), data=f'mute_group_yes_{oldest}'.encode())
 			await mute_panel.group_confirm(callback, self.bot, True)
 			events_[7][0].client.delete_messages.assert_awaited_once_with(7, [7])
 			events_[8][0].client.delete_messages.assert_not_awaited()
-			self.assertEqual([record['chat_id'] for record in mute.confirm.values()], [8])
+			self.assertEqual([record['chat_id'] for record in mute_confirm.confirm.values()], [8])
 
 	async def test_expired_and_cleaned_confirmations(self):
 		# R06: التأكيد ينتهي بوقته، ويُمسح عند إلغاء الكتم مع بقاء تأكيد حساب آخر.
 		from handlers.user import mute_incoming as mute
+		from handlers.user import mute_confirm
 		record = dict(user_id=2, chat_id=7, target_id=7, expires=1.0)
-		with patch.multiple(mute, confirm={'a': record, 'b': dict(record, user_id=3, expires=float('inf'))}):
-			self.assertIsNone(mute.take_confirm('a'))
+		with patch.multiple(mute_confirm, confirm={'a': record, 'b': dict(record, user_id=3, expires=float('inf'))}):
+			self.assertIsNone(mute_confirm.take_confirm('a'))
 			await mute.unmuted(2)
-			self.assertEqual(list(mute.confirm), ['b'])
-			mute.clear_confirms(3)
-			self.assertFalse(mute.confirm)
+			self.assertEqual(list(mute_confirm.confirm), ['b'])
+			mute_confirm.clear_confirms(3)
+			self.assertFalse(mute_confirm.confirm)
 
 	async def test_group_confirmation_yes_and_no(self):
 		from handlers.user import mute as mute_panel
 		client = AsyncMock()
 		record = dict(user_id=2, client=client, chat_id=7, target_id=7, message_id=40,
 			settings=dict(mute_reply=1, active_list_id=1, random_send=0))
-		with patch.multiple(mute, checking={}, pending={}, queues={}, since={}, confirm={}):
+		with patch.multiple(mute, checking={}, pending={}, queues={}), patch.multiple(mute_order, since={}), patch.multiple(mute_confirm, confirm={}):
 			await mute.confirm_group(record)
 		client.delete_messages.assert_awaited_once_with(7, [40])
 		client.send_message.assert_awaited_once()
 		client.reset_mock()
 		callback = Row(sender_id=2, delete=AsyncMock(), data=b'mute_group_no_tok1')
-		with patch.multiple(mute, checking={}, pending={}, queues={}, since={}, confirm={'tok1': dict(record, expires=float('inf'))}):
+		with patch.multiple(mute, checking={}, pending={}, queues={}), patch.multiple(mute_order, since={}), patch.multiple(mute_confirm, confirm={'tok1': dict(record, expires=float('inf'))}):
 			await mute_panel.group_confirm(callback, self.bot, False)
 		callback.delete.assert_awaited_once()
 		client.delete_messages.assert_not_awaited()
-		self.assertFalse(mute.confirm)
+		self.assertFalse(mute_confirm.confirm)
 		# R06: رمز قديم لحالة أخرى لا ينفّذ على الحالة الجديدة.
 		other = dict(record, chat_id=8, message_id=50, expires=float('inf'))
 		callback = Row(sender_id=2, delete=AsyncMock(), data=b'mute_group_yes_old')
-		with patch.multiple(mute, checking={}, pending={}, queues={}, since={}, confirm={'new': other}):
+		with patch.multiple(mute, checking={}, pending={}, queues={}), patch.multiple(mute_order, since={}), patch.multiple(mute_confirm, confirm={'new': other}):
 			await mute_panel.group_confirm(callback, self.bot, True)
-			self.assertIn('new', mute.confirm)
+			self.assertIn('new', mute_confirm.confirm)
 		client.delete_messages.assert_not_awaited()
 
 	async def test_same_second_uses_message_order(self):
@@ -229,8 +235,8 @@ class InFlight(screens.ScreenCase):
 		from datetime import datetime, timezone
 		command = datetime.now(timezone.utc)
 		self.event.message = Row(date=command, id=99)
-		with patch.multiple(mute, checking={}, pending={}, queues={}, since={}):
-			mute.mark_muted(2, 7, 9, command, 100)
+		with patch.multiple(mute, checking={}, pending={}, queues={}), patch.multiple(mute_order, since={}):
+			mute_order.mark_muted(2, 7, 9, command, 100)
 			self.assertTrue(await mute.process_mute_incoming(self.event, 2))
 			self.event.delete.assert_not_awaited()
 			self.event.message = Row(date=command, id=101)
@@ -242,8 +248,8 @@ class InFlight(screens.ScreenCase):
 		from handlers.user import mute_cmd
 		command = datetime.now(timezone.utc)
 		self.event.message = Row(date=command - timedelta(seconds=30))
-		with patch.multiple(mute, checking={}, pending={}, queues={}, since={}):
-			mute.mark_muted(2, 7, 9, command)
+		with patch.multiple(mute, checking={}, pending={}, queues={}), patch.multiple(mute_order, since={}):
+			mute_order.mark_muted(2, 7, 9, command)
 			self.assertTrue(await mute.process_mute_incoming(self.event, 2))
 			self.event.message = Row(date=command + timedelta(seconds=1))
 			self.assertTrue(await mute.process_mute_incoming(self.event, 2))
@@ -252,10 +258,10 @@ class InFlight(screens.ScreenCase):
 		replied = Row(sender_id=None, sender_chat=Row(id=-1001234), sender=Row(title='قناة'))
 		cmd = Row(chat_id=7, chat=Row(title='مجموعة'), delete=AsyncMock(), message=Row(reply_to_msg_id=5, date=command, id=42),
 			get_reply_message=AsyncMock(return_value=replied))
-		with patch.multiple(mute, checking={}, pending={}, queues={}, since={}):
+		with patch.multiple(mute, checking={}, pending={}, queues={}), patch.multiple(mute_order, since={}):
 			self.assertTrue(await mute_cmd.process_mute_command(cmd, 2, 'mute', 'mute', 'unmute'))
 			# R06: البداية تحمل الوقت وترتيب الرسالة معاً.
-			self.assertEqual(mute.since[(2, 7, -1001234)], (command, 42))
+			self.assertEqual(mute_order.since[(2, 7, -1001234)], (command, 42))
 		self.assertTrue(await models.is_user_muted(2, 7, -1001234))
 
 	async def test_channel_identity_muted_independently(self):
@@ -263,7 +269,7 @@ class InFlight(screens.ScreenCase):
 		event = Row(client=AsyncMock(), chat_id=7, sender_id=None, sender_chat=Row(id=-1001234),
 			delete=AsyncMock(), id=31, message=Row(date=datetime.now(timezone.utc)))
 		event.client.get_entity.return_value = Row(first_name='قناة')
-		with patch.multiple(mute, checking={}, pending={}, queues={}, since={}):
+		with patch.multiple(mute, checking={}, pending={}, queues={}), patch.multiple(mute_order, since={}):
 			self.assertFalse(await mute.process_mute_incoming(event, 2))
 			await models.add_muted_user(2, 7, 'test', -1001234, 'قناة')
 			self.assertTrue(await mute.process_mute_incoming(event, 2))
@@ -277,7 +283,7 @@ class InFlight(screens.ScreenCase):
 			if item == 'A':
 				await asyncio.sleep(0.05)
 			order.append(item)
-		with patch.object(sending_task, 'send_item', send):
+		with patch.object(item_sender, 'send_item', send):
 			first = asyncio.create_task(mute.process_mute_incoming(self.event, 2))
 			await asyncio.sleep(0)
 			second = asyncio.create_task(mute.process_mute_incoming(self.event, 2))
@@ -288,7 +294,7 @@ class InFlight(screens.ScreenCase):
 	async def test_lock_key_cleared_after_cancel(self):
 		async def send(client, chat_id, item, *args, **kwargs):
 			await asyncio.sleep(1)
-		with patch.object(sending_task, 'send_item', send):
+		with patch.object(item_sender, 'send_item', send):
 			task = asyncio.create_task(mute.process_mute_incoming(self.event, 2))
 			await asyncio.sleep(0.05)
 			self.assertTrue(mute.locks)
@@ -359,8 +365,8 @@ class InFlight(screens.ScreenCase):
 	async def test_too_long_item_is_skipped_alone(self):
 		from telethon import errors as tg_errors
 		# البند 105: رفض الطول يتخطى العنصر وحده وتكمل القائمة، والعدّ يتجاهل الترقيم والتشكيل والمسافات.
-		self.assertEqual(sending_task.count_chars('مَرْحَبًا، بِك!'), 7)
-		long_text = 'ا' * (sending_task.MAX_ITEM_CHARS + 1)
+		self.assertEqual(list_items.count_chars('مَرْحَبًا، بِك!'), 7)
+		long_text = 'ا' * (list_items.MAX_ITEM_CHARS + 1)
 		settings = await models.get_settings(2)
 		self.assertFalse(await sending_task.try_item(self.event.client, 7, long_text))
 		self.event.client.send_message.assert_not_awaited()
@@ -373,16 +379,16 @@ class InFlight(screens.ScreenCase):
 
 	async def test_entities_survive_mention_and_prefix(self):
 		from telethon import types as tg_types
-		from handlers.user import list_editor
+		from handlers.user import list_text
 		# البند 164: الإزاحة تُبنى بعد المنشن والبادئة، والكيان خارج النص يُسقط الإرسال إلى نص صرف.
 		item = dict(type='text', content='مرحبا بك', entities=[dict(type='bold', offset=0, length=5)])
-		built = sending_task.build_entities(item, 'سام ', '• ', 'مرحبا بك', '', mention_id=9)
+		built = list_items.build_entities(item, 'سام ', '• ', 'مرحبا بك', '', mention_id=9)
 		self.assertIsInstance(built[0], tg_types.MessageEntityMentionName)
 		self.assertIsInstance(built[1], tg_types.MessageEntityBold)
 		self.assertEqual(built[1].offset, 6)
-		self.assertIsNone(sending_task.build_entities(dict(item, entities=[dict(type='bold', offset=0, length=50)]), '', '', 'مرحبا بك', ''))
+		self.assertIsNone(list_items.build_entities(dict(item, entities=[dict(type='bold', offset=0, length=50)]), '', '', 'مرحبا بك', ''))
 		message = Row(message='سطر أول' + chr(10) + 'مرحبا بك', entities=[tg_types.MessageEntityBold(8, 5)])
-		rows = list_editor.lines_with_entities(message)
+		rows = list_text.lines_with_entities(message)
 		self.assertEqual([row['content'] for row in rows], ['سطر أول', 'مرحبا بك'])
 		self.assertEqual(rows[1]['entities'][0], dict(type='bold', offset=0, length=5))
 		self.assertNotIn('entities', rows[0])
@@ -392,7 +398,7 @@ class InFlight(screens.ScreenCase):
 		client = AsyncMock()
 		client.get_entity.return_value = Row(first_name="سام")
 		item = dict(type="text", content="مرحبا", entities=[dict(type="bold", offset=0, length=99)])
-		await sending_task.send_item(client, 7, item, mention_id=9)
+		await item_sender.send_item(client, 7, item, mention_id=9)
 		client.send_message.assert_awaited_once()
 		call = client.send_message.await_args
 		text, entities = call.kwargs["parse_mode"](call.args[1])
@@ -402,21 +408,21 @@ class InFlight(screens.ScreenCase):
 		# R13: لغة كتلة pre تُحفظ، والقديم بلا لغة يُبنى بلغة فارغة صالحة بلا انهيار.
 		from telethon import types as tg_types
 		item = dict(type='text', content='print(1)', entities=[dict(type='pre', offset=0, length=8, language='python')])
-		built = sending_task.build_entities(item, '', '', 'print(1)', '')
+		built = list_items.build_entities(item, '', '', 'print(1)', '')
 		self.assertIsInstance(built[0], tg_types.MessageEntityPre)
 		self.assertEqual(built[0].language, 'python')
 		legacy = dict(type='text', content='print(1)', entities=[dict(type='pre', offset=0, length=8)])
-		built = sending_task.build_entities(legacy, '', '', 'print(1)', '')
+		built = list_items.build_entities(legacy, '', '', 'print(1)', '')
 		self.assertEqual(built[0].language, '')
 
 	async def test_missing_name_is_not_a_numeric_mention(self):
 		# R12: غياب الاسم لا يصبح منشناً رقمياً؛ يُجرَّب اللقب ثم يتوقف الإرسال.
 		client = AsyncMock()
 		client.get_entity.return_value = Row(title='قناة بلا اسم')
-		self.assertEqual(await sending_task.resolve_name(client, 9), 'قناة بلا اسم')
+		self.assertEqual(await item_sender.resolve_name(client, 9), 'قناة بلا اسم')
 		client.get_entity.return_value = Row()
-		with self.assertRaises(sending_task.MentionUnavailable):
-			await sending_task.resolve_name(client, 9)
+		with self.assertRaises(item_sender.MentionUnavailable):
+			await item_sender.resolve_name(client, 9)
 
 	async def test_media_rejection_keeps_name_cache(self):
 		# R12: رفض الوسيط لا يمسح ذاكرة الأسماء كلها.
@@ -424,7 +430,7 @@ class InFlight(screens.ScreenCase):
 		client.send_file.side_effect = errors.MediaEmptyError(None)
 		entities = {9: 'سام'}
 		item = dict(type='sticker', file_path='/tmp/x.webp')
-		with patch.object(sending_task.media, 'resolve', lambda path: path), patch.object(sending_task, 'available', lambda item, client=None: True):
+		with patch.object(list_items.media, 'resolve', lambda path: path), patch.object(list_items, 'available', lambda item, client=None: True):
 			self.assertFalse(await sending_task.try_item(client, 7, item, mention_id=9, entities=entities))
 		self.assertEqual(entities, {9: 'سام'})
 
@@ -496,11 +502,11 @@ class InFlight(screens.ScreenCase):
 
 	async def test_send_uses_formatting_entities(self):
 		item = dict(type='text', content='مرحبا', entities=[dict(type='italic', offset=0, length=5)])
-		await sending_task.send_item(self.event.client, 7, item, '• ')
+		await item_sender.send_item(self.event.client, 7, item, '• ')
 		entities = self.event.client.send_message.await_args.kwargs['formatting_entities']
 		self.assertEqual(entities[0].offset, 2)
 		self.event.client.send_message.reset_mock()
-		await sending_task.send_item(self.event.client, 7, 'عادي')
+		await item_sender.send_item(self.event.client, 7, 'عادي')
 		self.assertNotIn('formatting_entities', self.event.client.send_message.await_args.kwargs)
 
 		from handlers.user import list_editor
@@ -631,11 +637,11 @@ class FormFailures(screens.ScreenCase):
 		client = AsyncMock()
 		event = Row(client=client, message=msg, sender_id=2)
 		client.download_media.return_value = 'one\n\n two \n'.encode()
-		self.assertEqual([r['content'] for r in await list_editor.download(event, {})], ['one', 'two'])
+		self.assertEqual([r['content'] for r in await list_media.download(event, {})], ['one', 'two'])
 		msg.file.ext = '.jpg'
 		client.download_media.return_value = None
 		with self.assertRaises(ValueError):
-			await list_editor.download(event, {})
+			await list_media.download(event, {})
 		self.assertFalse(list(Path('data/media/2').iterdir()))
 
 	async def test_invalid_name_and_invalid_stored_content(self):
@@ -671,19 +677,19 @@ class FormFailures(screens.ScreenCase):
 		await members.add_member_process(event, self.bot)
 		self.assertEqual(ui.get_state(1), None)
 		with patch.object(sessions, 'logout_client', side_effect=OSError):
-			self.assertFalse(await members.purge_member(3))
+			self.assertFalse(await member_accounts.purge_member(3))
 		self.assertTrue((await models.get_user(3))['is_paused'])
 
 	async def test_busy_backup_does_not_duplicate_work(self):
 		with (
-			patch.object(advanced, 'jobs', {asyncio.current_task()}),
-			patch.object(advanced, 'launch') as launch,
+			patch.object(backup_job, 'jobs', {asyncio.current_task()}),
+			patch.object(backup_job, 'launch') as launch,
 		):
 			await advanced.save_panel(screens.event(1), self.bot, 'save')
 			self.assertEqual(ui.get_state(1), 'backup_progress')
 			launch.assert_not_called()
 		await advanced.stop_panel(screens.event(1), self.bot, 'stop')
-		self.assertEqual(self.bot.edit_message.await_args.args[2], advanced.label('none'))
+		self.assertEqual(self.bot.edit_message.await_args.args[2], advanced_view.label('none'))
 
 	async def test_duplicate_session_key_stops_only_affected_worker(self):
 		client = Mock()

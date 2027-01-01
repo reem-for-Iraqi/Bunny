@@ -7,6 +7,7 @@ from unittest.mock import AsyncMock, Mock, patch
 from telethon import types, TelegramClient
 from database import models
 from handlers.user import kick_all, sending_task
+from handlers.user import item_sender, list_cycle
 from handlers.user.delete import commands, engine
 from handlers.user.delete.progress import Progress
 from managers import process_manager as jobs
@@ -32,8 +33,8 @@ class LocalPreview(Case):
 
 				options = dict(settings, random_send=random_order)
 				clock = Record(sleep=AsyncMock(side_effect=[None, None, None, asyncio.CancelledError()]))
-				with patch.object(sending_task, 'send_item', capture), patch.object(sending_task, 'asyncio', clock), \
-						patch.object(sending_task, 'random', Record(shuffle=list.reverse)):
+				with patch.object(item_sender, 'send_item', capture), patch.object(sending_task, 'asyncio', clock), \
+						patch.object(list_cycle, 'random', Record(shuffle=list.reverse)):
 					await sending_task.start_sending_task(Record(client=None, chat_id=7), None, 2, options,
 						original, loop_forever=True)
 					try:
@@ -49,7 +50,7 @@ class LocalPreview(Case):
 		before = item.copy()
 		for left, right in [('', ''), ('[', ''), ('', ']'), ('[', ']')]:
 			client = AsyncMock()
-			await sending_task.send_item(client, 7, item, left, right)
+			await item_sender.send_item(client, 7, item, left, right)
 			client.send_message.assert_awaited_once_with(7, left + before['content'] + right, reply_to=None, parse_mode=None)
 			self.assertEqual(item, before)
 
@@ -60,7 +61,7 @@ class LocalPreview(Case):
 		parser.get_input_entity = AsyncMock(return_value=types.InputPeerUser(12, 1))
 		literal = 'https://example.org/a__test__b **example**'
 		for uid in (None, 12):
-			await sending_task.send_item(client, 7, literal, mention_id=uid)
+			await item_sender.send_item(client, 7, literal, mention_id=uid)
 			call = client.send_message.await_args
 			text, entities = await parser._parse_message_text(call.args[1], call.kwargs['parse_mode'])
 			self.assertEqual(text, ('😀[x] ' if uid else '') + literal)
@@ -86,7 +87,7 @@ class LocalPreview(Case):
 	async def test_f48_identity_and_revocation(self):
 		client = AsyncMock()
 		client.get_entity.return_value = Record(first_name='Fixture')
-		await sending_task.send_item(client, 7, 'preview', mention_id=12)
+		await item_sender.send_item(client, 7, 'preview', mention_id=12)
 		client.get_entity.assert_awaited_once_with(12)
 		call = client.send_message.await_args
 		self.assertEqual(call.args, (7, 'Fixture preview'))
@@ -94,9 +95,9 @@ class LocalPreview(Case):
 		self.assertEqual(text, 'Fixture preview')
 		self.assertEqual((entities[0].user_id, entities[0].length), (12, 7))
 		client.reset_mock()
-		await sending_task.send_item(client, 7, 'preview', mention_id=12, valid=lambda: False)
+		await item_sender.send_item(client, 7, 'preview', mention_id=12, valid=lambda: False)
 		client.send_message.assert_not_awaited()
-		await sending_task.send_item(client, 7, 'preview')
+		await item_sender.send_item(client, 7, 'preview')
 		client.send_message.assert_awaited_once_with(7, 'preview', reply_to=None, parse_mode=None)
 
 	async def test_f47_stop_during_wait(self):

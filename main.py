@@ -8,7 +8,9 @@ if __name__ == '__main__':
 	first_install = configure(automatic=True)
 
 from handlers.owner import advanced
-from managers import health, recovery, backups, client_events
+from handlers.owner import backup_job
+from managers import health, recovery, backups
+from managers import event_info
 from utils import logger
 from managers.access import register_access
 import logging
@@ -64,7 +66,7 @@ async def main():
 	guard = watchdog.Watchdog()
 	try:
 		await bot.start(bot_token=config.BOT_TOKEN)
-		client_events.bot_id = (await bot.get_me()).id
+		event_info.bot_id = (await bot.get_me()).id
 		session_manager.bot_client = bot
 		if not recovery.rescue:
 			register_access(bot)
@@ -121,7 +123,7 @@ async def shutdown(bot, jobs, *, grace=15, budget=35):
 		recovery.discard()
 	finally:
 		session_manager.bot_client = None
-		client_events.bot_id = None
+		event_info.bot_id = None
 		await phase('database', db.close_pool(), started + budget)
 
 async def phase(name, work, deadline):
@@ -141,7 +143,7 @@ async def cleanup_sessions():
 async def drain(bot, jobs, grace, deadline):
 	for task in jobs:
 		task.cancel()
-	pending = set(advanced.jobs) | set(bot.active.values())
+	pending = set(backup_job.jobs) | set(bot.active.values())
 	if pending:
 		_, remaining = await asyncio.wait(pending, timeout=grace)
 		for task in remaining:
@@ -174,7 +176,7 @@ def register(bot):
 
 def run(first_install):
 	try:
-		from utils.setup_env import prepare_storage
+		from utils.install_storage import prepare_storage
 		from database import restore
 		if restore.read_marker() is not None:
 			asyncio.run(startup.restore_report())

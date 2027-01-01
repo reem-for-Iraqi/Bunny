@@ -8,8 +8,10 @@ from telethon import events, types, errors
 import main
 from database import models
 from handlers.common import guide
-from handlers.owner import advanced, members
+from handlers.owner import advanced
+from handlers.owner import member_accounts
 from handlers.user import monitor
+from handlers.user import monitor_notices
 from managers import client_events, access, session_manager as sessions, recovery, keep_online
 from tests import test_functional_ui as screens
 from utils import ui, localization as lang
@@ -69,25 +71,25 @@ class Routes(screens.ScreenCase):
 		e = await self.click(b'delnotif')
 		e.delete.assert_awaited_once()
 		e.delete.side_effect = OSError
-		await monitor.delete_notification(e, self.bot)
+		await monitor_notices.delete_notification(e, self.bot)
 		self.assertEqual(e.delete.await_count, 2)
 
 	async def test_notification_text_rules(self):
-		from handlers.user import monitor
+		from handlers.user import monitor_notices
 		# البند 55: 350 حرفاً كحد أقصى مع إشارة واضحة.
 		long_text = 'ا' * 4096
-		shown = monitor.excerpt(2, Row(message=Row(id=1, message=long_text)))
+		shown = monitor_notices.excerpt(2, Row(message=Row(id=1, message=long_text)))
 		self.assertTrue(shown.startswith('ا' * 350))
 		self.assertIn(lang.text(2, 'monitor.too_long'), shown)
-		self.assertEqual(monitor.excerpt(2, Row(message=Row(id=1, message='قصير'))), 'قصير')
+		self.assertEqual(monitor_notices.excerpt(2, Row(message=Row(id=1, message='قصير'))), 'قصير')
 		# البند 53: وسيط بلا وصف يظهر بنوعه.
-		self.assertEqual(monitor.excerpt(2, Row(message=Row(id=1, message='', photo=object()))), lang.text(2, 'monitor.media_photo'))
-		self.assertEqual(monitor.excerpt(2, Row(message=Row(id=1, message='', voice=object()))), lang.text(2, 'monitor.media_voice'))
-		self.assertEqual(monitor.excerpt(2, Row(message=Row(id=1, message='', document=object()))), lang.text(2, 'monitor.media_document'))
+		self.assertEqual(monitor_notices.excerpt(2, Row(message=Row(id=1, message='', photo=object()))), lang.text(2, 'monitor.media_photo'))
+		self.assertEqual(monitor_notices.excerpt(2, Row(message=Row(id=1, message='', voice=object()))), lang.text(2, 'monitor.media_voice'))
+		self.assertEqual(monitor_notices.excerpt(2, Row(message=Row(id=1, message='', document=object()))), lang.text(2, 'monitor.media_document'))
 		# البند 54: الرابط فقط لقناة باسم أو معرّف -100.
-		self.assertEqual(monitor.message_link(Row(username='team'), -1001234567890, 55), 'https://t.me/team/55')
-		self.assertEqual(monitor.message_link(types.Channel(id=-1001234567890, title='T', photo=None, date=None), -1001234567890, 55), 'https://t.me/c/1234567890/55')
-		self.assertIsNone(monitor.message_link(types.Chat(id=12345, title='Old', photo=None, participants_count=3, date=None, version=1), 12345, 55))
+		self.assertEqual(monitor_notices.message_link(Row(username='team'), -1001234567890, 55), 'https://t.me/team/55')
+		self.assertEqual(monitor_notices.message_link(types.Channel(id=-1001234567890, title='T', photo=None, date=None), -1001234567890, 55), 'https://t.me/c/1234567890/55')
+		self.assertIsNone(monitor_notices.message_link(types.Chat(id=12345, title='Old', photo=None, participants_count=3, date=None, version=1), 12345, 55))
 
 	async def test_monitor_saved_without_panel(self):
 		from handlers.user import monitor
@@ -120,8 +122,8 @@ class Routes(screens.ScreenCase):
 			chat.username = name
 			await client_events.user_message_handler(e, 2)
 			# البند 88: الإشعار مهمة مستقلة، فننتظرها قبل الفحص.
-			if monitor.notify_tasks:
-				await asyncio.gather(*monitor.notify_tasks)
+			if monitor_notices.notify_tasks:
+				await asyncio.gather(*monitor_notices.notify_tasks)
 			call = self.bot.send_message.await_args
 			self.assertEqual(call.args[0], 2)
 			for word in ('Dana', 'Team', 'meeting'):
@@ -132,8 +134,8 @@ class Routes(screens.ScreenCase):
 		e.get_chat = AsyncMock(return_value=chat)
 		client_events.seen.clear()
 		await client_events.user_message_handler(e, 2)
-		if monitor.notify_tasks:
-			await asyncio.gather(*monitor.notify_tasks)
+		if monitor_notices.notify_tasks:
+			await asyncio.gather(*monitor_notices.notify_tasks)
 		call = self.bot.send_message.await_args
 		self.assertEqual(len(call.kwargs['buttons'][0]), 1)
 		self.assertEqual(call.kwargs['buttons'][0][0].type.data, b'delnotif')
@@ -146,20 +148,20 @@ class Routes(screens.ScreenCase):
 			(e, 'sender_id', 45),
 		]:
 			with patch.object(obj, attr, value):
-				await monitor.check_and_notify_monitored_message(e, 2)
-			if monitor.notify_tasks:
-				await asyncio.gather(*monitor.notify_tasks)
+				await monitor_notices.check_and_notify_monitored_message(e, 2)
+			if monitor_notices.notify_tasks:
+				await asyncio.gather(*monitor_notices.notify_tasks)
 		await models.update_monitor_status(2, 42, True)
-		await monitor.check_and_notify_monitored_message(e, 2)
-		if monitor.notify_tasks:
-			await asyncio.gather(*monitor.notify_tasks)
+		await monitor_notices.check_and_notify_monitored_message(e, 2)
+		if monitor_notices.notify_tasks:
+			await asyncio.gather(*monitor_notices.notify_tasks)
 		self.bot.send_message.assert_not_awaited()
 		await models.update_monitor_status(2, 42, False)
 		self.bot.send_message.side_effect = OSError
 		with self.assertLogs(level='WARNING'):
-			await monitor.check_and_notify_monitored_message(e, 2)
-			if monitor.notify_tasks:
-				await asyncio.gather(*monitor.notify_tasks)
+			await monitor_notices.check_and_notify_monitored_message(e, 2)
+			if monitor_notices.notify_tasks:
+				await asyncio.gather(*monitor_notices.notify_tasks)
 		self.assertTrue(await models.get_monitored_user(2, 42))
 
 	async def test_monitor_notification_is_detached(self):
@@ -169,14 +171,14 @@ class Routes(screens.ScreenCase):
 		e = Row(client=self.client, chat_id=-1001234567890, is_group=True, sender_id=42, out=False,
 			message=Row(id=56, message='hi', fwd_from=None), get_sender=AsyncMock(return_value=Row(first_name='Dana')),
 			get_chat=AsyncMock(return_value=chat))
-		monitor.notify_tasks.clear()
-		await monitor.check_and_notify_monitored_message(e, 2)
+		monitor_notices.notify_tasks.clear()
+		await monitor_notices.check_and_notify_monitored_message(e, 2)
 		# البند 88: الإشعار مهمة مستقلة، وسحب صلاحية المراقبة يلغيها وحدها.
-		self.assertEqual(len(monitor.notify_tasks), 1)
+		self.assertEqual(len(monitor_notices.notify_tasks), 1)
 		jobs.cancel_feature('monitor')
-		await asyncio.gather(*list(monitor.notify_tasks), return_exceptions=True)
+		await asyncio.gather(*list(monitor_notices.notify_tasks), return_exceptions=True)
 		self.bot.send_message.assert_not_awaited()
-		monitor.notify_tasks.clear()
+		monitor_notices.notify_tasks.clear()
 
 	async def test_monitor_names_refresh(self):
 		from managers import session_manager
@@ -266,7 +268,7 @@ class Routes(screens.ScreenCase):
 		await self.click(b'member_show_2', 1)
 		await self.click(b'member_purge_2', 1)
 		key = next(k for k in self.buttons() if k.startswith(b'member_confirm_'))
-		with patch.object(members, 'purge_member', return_value=False) as remove:
+		with patch.object(member_accounts, 'purge_member', return_value=False) as remove:
 			await self.click(key, 1)
 			self.assertIn(b'owner_members', self.buttons())
 			await self.click(key, 1)

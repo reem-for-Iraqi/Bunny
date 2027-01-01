@@ -11,6 +11,7 @@ import config
 from database import db, models
 from handlers.user import block_transfer, previous_owner, transfer_checks, transfer_delete
 from managers import ownership, session_manager
+from managers import ownership_check, ownership_notice, ownership_store
 from tests.support import Case
 from tests.test_events import notice
 from tests.test_ownership import Bot, Telegram, person
@@ -527,31 +528,34 @@ class Reminders(Case):
 	async def asyncSetUp(self):
 		await super().asyncSetUp()
 		self.bot = Bot()
-		self.enterContext(patch.multiple(ownership, users={}, tasks={}, wakes={}, views={}, quiet={}, no_profile=set(), working=set(), loaded=None))
+		self.enterContext(patch.multiple(ownership_store, users={}, views={}, loaded=None))
+		self.enterContext(patch.multiple(ownership, tasks={}, wakes={}))
+		self.enterContext(patch.multiple(ownership_check, quiet={}))
+		self.enterContext(patch.multiple(ownership_notice, no_profile=set(), working=set()))
 		self.enterContext(patch.object(session_manager, 'bot_client', self.bot))
 
 	async def item(self, number, **values):
 		chat = types.Channel(number, f'chat {number}', types.ChatPhotoEmpty(), None, creator=True, access_hash=number, broadcast=True)
 		token = await ownership.add(2, chat, 9, None, START)
-		ownership.working.discard(token)
-		ownership.users[2]['items'][token].update(values)
+		ownership_notice.working.discard(token)
+		ownership_store.users[2]['items'][token].update(values)
 		return token
 
 	async def test_store_is_loaded_once_by_parallel_callers(self):
-		with patch.object(ownership, 'read', return_value={}) as read:
-			await asyncio.gather(*(ownership.ready() for _ in range(5)))
+		with patch.object(ownership_store, 'read', return_value={}) as read:
+			await asyncio.gather(*(ownership_store.ready() for _ in range(5)))
 		read.assert_called_once()
 
 	async def test_result_of_an_erased_account_is_ignored(self):
 		with patch.object(ownership, 'start') as start:
 			await ownership.settle(2, 'gone', True, True)
 		start.assert_not_called()
-		self.assertFalse(ownership.users)
+		self.assertFalse(ownership_store.users)
 
 	async def test_each_chat_states_its_own_protection(self):
 		tokens = [await self.item(501, acted=True, complete=True), await self.item(502, acted=False, complete=False)]
-		ownership.views[2].pop(tokens[1])
-		text, _ = ownership.render(2)
+		ownership_store.views[2].pop(tokens[1])
+		text, _ = ownership_notice.render(2)
 
 		def say(key):
 			return i18n.text(2, 'block_transfer.' + key)
@@ -561,33 +565,33 @@ class Reminders(Case):
 
 	async def test_delivery_failures_keep_the_previous_reminder(self):
 		await self.item(501, acted=True, complete=True)
-		self.assertIs(await ownership.deliver(2), True)
-		notice_ = ownership.users[2]['notice']
+		self.assertIs(await ownership_notice.deliver(2), True)
+		notice_ = ownership_store.users[2]['notice']
 		method = AsyncMock(side_effect=errors.MessageNotModifiedError(None))
-		self.assertIsNone(await ownership.post(2, method))
+		self.assertIsNone(await ownership_notice.post(2, method))
 		method.assert_awaited_once()
 		self.bot.fail = [errors.BadRequestError(None, 'x')] * 3
 		with self.assertLogs(level='WARNING') as log:
-			self.assertIs(await ownership.deliver(2), True)
+			self.assertIs(await ownership_notice.deliver(2), True)
 		self.assertEqual(len([line for line in log.output if 'refused' in line]), 3)
-		self.assertEqual((ownership.users[2]['notice'], list(self.bot.sent)), (notice_, [notice_]))
-		self.assertIn(2, ownership.no_profile)
+		self.assertEqual((ownership_store.users[2]['notice'], list(self.bot.sent)), (notice_, [notice_]))
+		self.assertIn(2, ownership_notice.no_profile)
 
 	async def test_cleanup_failure_and_empty_account(self):
 		await self.item(501)
-		await ownership.deliver(2)
-		old = ownership.users[2]['notice']
+		await ownership_notice.deliver(2)
+		old = ownership_store.users[2]['notice']
 		with patch.object(self.bot, 'delete_messages', AsyncMock(side_effect=OSError)) as delete, self.assertLogs(level='WARNING'):
-			await ownership.deliver(2)
+			await ownership_notice.deliver(2)
 			delete.assert_awaited_once_with(2, old)
-			await ownership.erase(2, None)
+			await ownership_notice.erase(2, None)
 			delete.assert_awaited_once()
-		self.assertNotEqual(ownership.users[2]['notice'], old)
-		ownership.users[2]['items'].clear()
-		self.assertIs(await ownership.deliver(2), False)
-		self.assertNotIn(2, ownership.users)
-		self.assertIs(await ownership.deliver(2), False)
+		self.assertNotEqual(ownership_store.users[2]['notice'], old)
+		ownership_store.users[2]['items'].clear()
+		self.assertIs(await ownership_notice.deliver(2), False)
+		self.assertNotIn(2, ownership_store.users)
+		self.assertIs(await ownership_notice.deliver(2), False)
 		with patch.object(session_manager, 'bot_client', None):
 			await self.item(501)
-			self.assertIs(await ownership.deliver(2), True)
-			self.assertIsNone(ownership.users[2]['notice'])
+			self.assertIs(await ownership_notice.deliver(2), True)
+			self.assertIsNone(ownership_store.users[2]['notice'])

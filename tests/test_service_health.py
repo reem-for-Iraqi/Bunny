@@ -20,9 +20,11 @@ import prepare
 from database import db, models, vault
 from managers import (access, alerts, backups, health, keep_online, keywords, linking, permissions, process_manager as jobs, retry,
 	session_manager as sessions, startup)
+from managers import session_link
 from tests import test_setup_env
 from tests.support import Case
 from utils import localization as i18n, logger, setup_env, ui
+from utils import install_storage
 
 
 class Clock:
@@ -43,7 +45,8 @@ class Health(Case):
 		self.enterContext(chdir(self.root))
 		self.enterContext(patch.object(config, 'LOG_FILE', str(self.root / 'logs/bot.log')))
 		self.enterContext(patch.multiple(health, integrity=None, disk=0, faults={}, samples=health.deque(maxlen=2016)))
-		self.enterContext(patch.multiple(sessions, offline={}, stopped={}))
+		self.enterContext(patch.multiple(session_link, offline={}))
+		self.enterContext(patch.multiple(sessions, stopped={}))
 		self.alert = self.enterContext(patch.object(health, 'critical', AsyncMock()))
 
 	async def ticks(self, count, **patches):
@@ -79,8 +82,8 @@ class Health(Case):
 			self.alert.reset_mock()
 			now = loop.time()
 			clock = Clock()
-			sessions.offline.clear()
-			sessions.offline.update((uid, now - value) for uid, value in enumerate(offsets))
+			session_link.offline.clear()
+			session_link.offline.update((uid, now - value) for uid, value in enumerate(offsets))
 			with patch.object(sessions, 'retry_stalled', AsyncMock()), patch.object(backups, 'state', return_value=dict(next=clock.now - late)), \
 					patch.object(health, 'time', clock), patch.object(loop, 'time', return_value=now):
 				await self.ticks(1, cleanup=Mock(), daily=AsyncMock())
@@ -145,19 +148,19 @@ class Health(Case):
 
 		async def pause(seconds):
 			if not waiters:
-				waiters.append(asyncio.create_task(sessions.network.wait()))
+				waiters.append(asyncio.create_task(session_link.network.wait()))
 			for _ in range(3):
 				await asyncio.sleep(0)
 			seen.append((seconds, waiters[0].done()))
 			if len(seen) == 2:
-				sessions.offline[2] = 1
+				session_link.offline[2] = 1
 			if not states:
 				raise asyncio.CancelledError
 		with patch.object(health, 'asyncio', Row(sleep=pause, Event=asyncio.Event)), self.assertRaises(asyncio.CancelledError):
 			await health.network(Row(is_connected=lambda: states.pop(0)))
 		# الإشارة تصل بعد عودة الاتصال لا قبلها، والفحص أسرع عند وجود حساب منقطع.
 		self.assertEqual(seen, [(5, False), (5, False), (1, False), (1, True), (1, True)])
-		self.assertIsNone(sessions.network)
+		self.assertIsNone(session_link.network)
 
 	async def test_temporary_storage_failure_is_retried_at_startup(self):
 		busy = sqlite3.OperationalError('database is locked')
@@ -726,50 +729,50 @@ class Setup(test_setup_env.SetupTests):
 
 	def test_missing_or_changed_key_never_creates_another(self):
 		Path('database').mkdir()
-		setup_env.SETUP_PENDING.write_text('elsewhere')
+		install_storage.SETUP_PENDING.write_text('elsewhere')
 		with self.assertRaisesRegex(SystemExit, 'key path changed'):
 			Path('test.key').write_bytes(b'k' * 32)
-			setup_env.prepare_storage(False)
+			install_storage.prepare_storage(False)
 		Path('test.key').write_bytes(b'short')
 		with self.assertRaisesRegex(ValueError, 'Invalid Bunny key'):
-			setup_env.needs_key(False)
+			install_storage.needs_key(False)
 
 	def test_service_without_terminal_cannot_confirm_a_new_key(self):
 		for stdin, stderr in ((False, True), (True, False)):
 			with patch('sys.stdin.isatty', return_value=stdin), patch('sys.stderr.isatty', return_value=stderr):
 				with self.assertRaisesRegex(SystemExit, 'Missing key'):
-					setup_env.needs_key(False)
+					install_storage.needs_key(False)
 				with self.assertRaisesRegex(SystemExit, 'terminal'):
 					setup_env.interactive(True, None, set())
 		self.read.return_value = 'no'
 		with self.assertRaisesRegex(SystemExit, 'cancelled'):
-			setup_env.needs_key(False)
-		self.assertTrue(setup_env.needs_key(True))
+			install_storage.needs_key(False)
+		self.assertTrue(install_storage.needs_key(True))
 
 	def test_every_trace_of_old_data_blocks_a_fresh_install(self):
-		setup_env.check_fresh_install()
+		install_storage.check_fresh_install()
 		for path in ('test.key', 'database/account_manager.db', 'database/account_manager.db-wal', 'bot_session.session', 'data/media/x',
 				'database/backups/x', 'database/recovery/x'):
 			target = Path(path)
 			target.parent.mkdir(parents=True, exist_ok=True)
 			target.touch()
 			with self.subTest(path=path), self.assertRaisesRegex(SystemExit, 'Restore your existing'):
-				setup_env.check_fresh_install()
+				install_storage.check_fresh_install()
 			target.unlink()
 			if target.name == 'x':
 				target.parent.rmdir()
-		setup_env.check_fresh_install()
+		install_storage.check_fresh_install()
 
 	def test_fresh_storage_is_created_once(self):
 		with patch.object(config, 'DB_PATH', 'database/account_manager.db'):
 			self.addCleanup(os.umask, os.umask(0o077))
-			setup_env.prepare_storage(True)
+			install_storage.prepare_storage(True)
 			key = vault.key_path().read_bytes()
 			size = Path(config.DB_PATH).stat().st_size
-			setup_env.prepare_storage(False)
+			install_storage.prepare_storage(False)
 		self.assertGreater(size, 0)
 		self.assertEqual(vault.key_path().read_bytes(), key)
-		self.assertFalse(setup_env.SETUP_PENDING.exists())
+		self.assertFalse(install_storage.SETUP_PENDING.exists())
 
 	def test_changed_settings_file_is_not_overwritten(self):
 		setup_env.ENV.write_bytes(b'A=1\n')

@@ -7,6 +7,7 @@ from telethon import TelegramClient, errors, events, types
 from telethon.sessions import StringSession
 from database import models
 from managers import process_manager, session_manager
+from managers import session_link
 from handlers.user import list_editor, sending_task, mute, mute_cmd, mute_incoming
 from handlers.user.report import REPORT_LINKS, flow
 from tests.support import Case
@@ -27,7 +28,7 @@ class Services(Case):
 			if len(delays) == 3:
 				await models.update_settings(2, is_active=0)
 		client = AsyncMock(side_effect=[errors.TimedOutError(None, 'timeout'), errors.TimeoutError(None), errors.FloodWaitError(None, capture=80)])
-		with patch.object(session_manager, 'make_client', return_value=client), patch.object(asyncio, 'sleep', pause):
+		with patch.object(session_link, 'make_client', return_value=client), patch.object(asyncio, 'sleep', pause):
 			with patch.object(session_manager, 'send_notification', AsyncMock()) as send:
 				await session_manager.watch(2)
 				send.assert_not_awaited()

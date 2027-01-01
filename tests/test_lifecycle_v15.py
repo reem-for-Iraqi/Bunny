@@ -3,6 +3,7 @@ from types import SimpleNamespace as Record
 from unittest.mock import AsyncMock, Mock, patch
 from database import models
 from managers import session_manager, process_manager, keep_online, list_notices
+from managers import session_link
 from handlers.user import mute_incoming as mute, lists
 from tests.support import Case
 
@@ -46,7 +47,9 @@ class Lifecycle(Case):
 	async def test_old_worker_cleanup_keeps_replacement_state(self):
 		# R14: تنظيف عامل قديم لا يمحو حالة العامل البديل ولا يسجّل سببه.
 		from managers import session_manager as sessions
-		self.enterContext(patch.multiple(sessions, workers={}, stopped={}, offline={}))
+		from managers import session_link
+		self.enterContext(patch.multiple(sessions, workers={}, stopped={}))
+		self.enterContext(patch.multiple(session_link, offline={}))
 		replacement = asyncio.get_running_loop().create_task(asyncio.sleep(5))
 		self.addCleanup(replacement.cancel)
 		sessions.workers[2] = replacement
@@ -100,7 +103,7 @@ class Lifecycle(Case):
 	async def test_logout_cancels(self):
 		task, _ = await self.hold(2)
 		await models.save_session(2,'demo')
-		with patch.object(session_manager,'make_client',return_value=AsyncMock(side_effect=TimeoutError)):
+		with patch.object(session_link,'make_client',return_value=AsyncMock(side_effect=TimeoutError)):
 			self.assertFalse(await session_manager.logout_client(2))
 		await task
 		self.client.send_message.assert_not_awaited()

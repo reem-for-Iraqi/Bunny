@@ -9,10 +9,14 @@ from telethon import errors, types
 
 import config
 from database import exclusions, models
-from handlers.user import (interaction_reply, kick_all, mention_cmd, monitor, mute, mute_cmd, mute_incoming, reply_target, sending_task,
-	stop_cmd)
+from handlers.user import (interaction_reply, kick_all, mention_cmd, monitor, mute, mute_cmd, mute_incoming, reply_target, stop_cmd)
+from handlers.user import list_items
+from handlers.user import mute_confirm, mute_order
+from handlers.user import monitor_notices
 from handlers.user.delete import checks, commands, engine, progress as reports, tasks as deletion
+from handlers.user.delete import scan
 from managers import client_events, permissions, process_manager as jobs, session_manager as sessions
+from managers import command_router, event_info
 from tests import test_functional_ui as screens
 from tests.support import Case
 from utils import localization as i18n
@@ -173,16 +177,16 @@ class Deletion(Actions):
 	async def test_unreadable_history_is_treated_as_full_scope(self):
 		permissions.member_restricted.add((ME, 'delete_all'))
 		chat = Chat(message(uid) for uid in range(1, 9))
-		with patch.object(deletion, 'message_topic', side_effect=OSError), patch.object(deletion, 'messages_in_range', side_effect=OSError):
-			self.assertEqual(await deletion.history_state(chat, CHAT, 1), 'unknown')
-		self.assertEqual(await deletion.history_state(chat, CHAT, 7), 'smaller')
-		self.assertEqual(await deletion.history_state(chat, CHAT, 8), 'covers')
-		with patch.object(deletion, 'range', create=True), patch.object(deletion, 'messages_in_range') as rows:
+		with patch.object(scan, 'message_topic', side_effect=OSError), patch.object(scan, 'messages_in_range', side_effect=OSError):
+			self.assertEqual(await scan.history_state(chat, CHAT, 1), 'unknown')
+		self.assertEqual(await scan.history_state(chat, CHAT, 7), 'smaller')
+		self.assertEqual(await scan.history_state(chat, CHAT, 8), 'covers')
+		with patch.object(deletion, 'range', create=True), patch.object(scan, 'messages_in_range') as rows:
 			async def endless():
 				for _ in range(10001):
 					yield message(5, album=1)
 			rows.side_effect = lambda *args: endless()
-			self.assertEqual(await deletion.history_state(chat, CHAT, 5), 'unknown')
+			self.assertEqual(await scan.history_state(chat, CHAT, 5), 'unknown')
 
 	async def test_own_messages_only(self):
 		for text, left in (('delme', [1, 3, 5]), ('delme 1', [1, 2, 3, 5])):
@@ -438,7 +442,9 @@ class Deletion(Actions):
 class Muting(Actions):
 	async def asyncSetUp(self):
 		await super().asyncSetUp()
-		self.enterContext(patch.multiple(mute_incoming, queues={}, pending={}, checking={}, since={}, confirm={}, sequence={}, numbers={}, locks={}))
+		self.enterContext(patch.multiple(mute_incoming, queues={}, pending={}, checking={}, locks={}))
+		self.enterContext(patch.multiple(mute_order, since={}, sequence={}, numbers={}))
+		self.enterContext(patch.multiple(mute_confirm, confirm={}))
 		await models.add_list(ME, 'replies', ['one', 'two', 'three'])
 		await models.update_settings(ME, mute_reply=1, active_list_id=1, repeat_list=0)
 		await models.add_muted_user(ME, CHAT, 'Team', OTHER, 'Dana')
@@ -484,36 +490,36 @@ class Muting(Actions):
 
 	async def test_messages_before_the_mute_are_kept(self):
 		start = datetime(2026, 1, 1, tzinfo=timezone.utc)
-		mute_incoming.mark_muted(ME, CHAT, OTHER, start, 50)
+		mute_order.mark_muted(ME, CHAT, OTHER, start, 50)
 		cases = ((start - timedelta(seconds=1), 99, 0), (start, 50, 0), (start, 49, 0), (start, 51, 1), (start + timedelta(seconds=1), 1, 1), (None, 1, 1))
 		for date, uid, deleted in cases:
 			event = self.incoming(uid, date=date)
 			self.assertIs(await mute_incoming.process_mute_incoming(event, ME), True)
 			self.assertEqual(event.delete.await_count, deleted, (date, uid))
-		self.assertFalse(mute_incoming.before_start((start, None), start, 5))
-		self.assertFalse(mute_incoming.before_start((start, 5), start, None))
-		self.assertFalse(mute_incoming.before_start(start, start, 5))
+		self.assertFalse(mute_order.before_start((start, None), start, 5))
+		self.assertFalse(mute_order.before_start((start, 5), start, None))
+		self.assertFalse(mute_order.before_start(start, start, 5))
 
 	async def test_unmute_is_limited_to_its_scope(self):
 		now = datetime.now(timezone.utc)
 		peers = ((ME, CHAT, OTHER), (ME, CHAT, 7), (ME, -99, OTHER), (3, CHAT, OTHER))
 		for peer in peers:
-			mute_incoming.mark_muted(*peer, now)
+			mute_order.mark_muted(*peer, now)
 			mute_incoming.checking[peer] = peer
-			mute_incoming.confirm[str(peer)] = dict(user_id=peer[0], chat_id=peer[1], target_id=peer[2], expires=time.monotonic() + 9)
+			mute_confirm.confirm[str(peer)] = dict(user_id=peer[0], chat_id=peer[1], target_id=peer[2], expires=time.monotonic() + 9)
 			mute_incoming.queues[peer[0], peer[1], 1, peer[2]] = Row(ready=False, waiting=False)
 		await mute_incoming.unmuted(ME, CHAT, OTHER)
-		self.assertEqual(set(mute_incoming.since), set(peers[1:]))
+		self.assertEqual(set(mute_order.since), set(peers[1:]))
 		self.assertEqual(set(mute_incoming.checking), set(peers[1:]))
-		self.assertEqual(set(mute_incoming.confirm), {str(peer) for peer in peers[1:]})
+		self.assertEqual(set(mute_confirm.confirm), {str(peer) for peer in peers[1:]})
 		self.assertEqual({(key[0], key[1], key[3]) for key in mute_incoming.queues}, set(peers[1:]))
 		await mute_incoming.unmuted(ME)
-		self.assertEqual(set(mute_incoming.since), {peers[3]})
+		self.assertEqual(set(mute_order.since), {peers[3]})
 		self.assertEqual(set(mute_incoming.checking), {peers[3]})
-		self.assertEqual(set(mute_incoming.confirm), {str(peers[3])})
+		self.assertEqual(set(mute_confirm.confirm), {str(peers[3])})
 		self.assertEqual([key[0] for key in mute_incoming.queues], [3])
-		mute_incoming.mark_muted(ME, CHAT, None, now)
-		self.assertEqual(len(mute_incoming.since), 1)
+		mute_order.mark_muted(ME, CHAT, None, now)
+		self.assertEqual(len(mute_order.since), 1)
 
 	async def test_revoking_affects_only_the_named_member(self):
 		def fill():
@@ -521,7 +527,7 @@ class Muting(Actions):
 				getattr(mute_incoming, store).clear()
 			for uid in (1, ME, 3):
 				mute_incoming.checking[uid] = (uid, CHAT, OTHER)
-				mute_incoming.confirm[uid] = dict(user_id=uid)
+				mute_confirm.confirm[uid] = dict(user_id=uid)
 				for ready in (False, True):
 					mute_incoming.queues[uid, CHAT, int(ready), OTHER] = Row(ready=ready)
 					task = Row(ready=ready, cancelling=lambda: 0, cancel=Mock())
@@ -538,7 +544,7 @@ class Muting(Actions):
 				mute_incoming.revoke(feature, only)
 				kept = {1, ME, 3} - gone
 				self.assertEqual(set(mute_incoming.checking), kept if feature == 'mute' else {1, ME, 3})
-				self.assertEqual(set(mute_incoming.confirm), kept if feature == 'mute' else {1, ME, 3})
+				self.assertEqual(set(mute_confirm.confirm), kept if feature == 'mute' else {1, ME, 3})
 				expected = {(uid, ready) for uid in (1, ME, 3) for ready in (False, True)
 					if uid in kept or (feature == 'ready' and not ready)}
 				self.assertEqual({(key[0], bool(key[2])) for key in mute_incoming.queues}, expected)
@@ -554,14 +560,14 @@ class Muting(Actions):
 				self.assertIs(await mute_incoming.process_mute_incoming(event, ME), True)
 			event.delete.assert_not_awaited()
 			bot.send_message.assert_awaited_once()
-			token, = mute_incoming.confirm
+			token, = mute_confirm.confirm
 			datas = [button.type.data for button in bot.send_message.await_args.kwargs['buttons'][0]]
 			self.assertEqual(datas, [f'mute_group_yes_{token}'.encode(), f'mute_group_no_{token}'.encode()])
 			press = Row(sender_id=ME, data=datas[0], delete=AsyncMock(side_effect=OSError))
 			foreign = Row(sender_id=3, data=datas[0], delete=AsyncMock())
 			await mute.group_confirm(foreign, bot, True)
 			foreign.delete.assert_not_awaited()
-			self.assertIn(token, mute_incoming.confirm)
+			self.assertIn(token, mute_confirm.confirm)
 			await mute.group_confirm(press, bot, True)
 			await mute.group_confirm(press, bot, True)
 		press.delete.assert_awaited_once_with()
@@ -587,18 +593,18 @@ class Muting(Actions):
 
 	async def test_consent_expires_and_has_a_ceiling(self):
 		now = time.monotonic()
-		mute_incoming.confirm.update(old=dict(user_id=ME, chat_id=1, target_id=1, expires=now - 1),
+		mute_confirm.confirm.update(old=dict(user_id=ME, chat_id=1, target_id=1, expires=now - 1),
 			live=dict(user_id=ME, chat_id=1, target_id=2, expires=now + 60))
-		self.assertIsNone(mute_incoming.take_confirm('old'))
-		self.assertIsNone(mute_incoming.take_confirm('missing'))
-		self.assertTrue(mute_incoming.pending_question(ME, 1, 2, None))
-		self.assertFalse(mute_incoming.pending_question(ME, 1, 2, ('chat', 'name')))
-		self.assertFalse(mute_incoming.confirm)
+		self.assertIsNone(mute_confirm.take_confirm('old'))
+		self.assertIsNone(mute_confirm.take_confirm('missing'))
+		self.assertTrue(mute_confirm.pending_question(ME, 1, 2, None))
+		self.assertFalse(mute_confirm.pending_question(ME, 1, 2, ('chat', 'name')))
+		self.assertFalse(mute_confirm.confirm)
 		for number in range(512):
-			mute_incoming.confirm[number] = dict(user_id=number, chat_id=1, target_id=1, expires=now + 60)
-		self.assertTrue(mute_incoming.pending_question(ME, 5, 5, None))
-		mute_incoming.confirm[0]['expires'] = now - 1
-		self.assertFalse(mute_incoming.pending_question(ME, 5, 5, None))
+			mute_confirm.confirm[number] = dict(user_id=number, chat_id=1, target_id=1, expires=now + 60)
+		self.assertTrue(mute_confirm.pending_question(ME, 5, 5, None))
+		mute_confirm.confirm[0]['expires'] = now - 1
+		self.assertFalse(mute_confirm.pending_question(ME, 5, 5, None))
 
 	async def test_unsent_question_leaves_no_consent(self):
 		bot = AsyncMock()
@@ -606,11 +612,11 @@ class Muting(Actions):
 		event = self.incoming(sender=CHAT)
 		loop = asyncio.get_running_loop()
 		with patch.object(sessions, 'bot_client', bot), patch.object(loop, 'call_later') as later, self.assertLogs(level='WARNING'):
-			self.assertIs(await mute_incoming.ask_group(ME, event, CHAT), True)
-		self.assertEqual(later.call_args.args[0], mute_incoming.CONFIRM_TTL)
-		self.assertFalse(mute_incoming.confirm)
+			self.assertIs(await mute_confirm.ask_group(ME, event, CHAT), True)
+		self.assertEqual(later.call_args.args[0], mute_confirm.CONFIRM_TTL)
+		self.assertFalse(mute_confirm.confirm)
 		with patch.object(sessions, 'bot_client', None):
-			self.assertIs(await mute_incoming.ask_group(ME, event, CHAT), True)
+			self.assertIs(await mute_confirm.ask_group(ME, event, CHAT), True)
 
 	async def test_accepted_group_mute_is_checked_again(self):
 		record = dict(user_id=ME, client=self.client, chat_id=CHAT, target_id=CHAT, message_id=8, command=('Team', 'Team'), expires=time.monotonic() + 60)
@@ -623,7 +629,7 @@ class Muting(Actions):
 			self.assertFalse(await models.is_user_muted(ME, CHAT, CHAT))
 			await mute_incoming.confirm_group(record)
 		self.assertTrue(await models.is_user_muted(ME, CHAT, CHAT))
-		self.assertEqual(mute_incoming.since[ME, CHAT, CHAT][1], 8)
+		self.assertEqual(mute_order.since[ME, CHAT, CHAT][1], 8)
 
 	async def test_queue_limits_and_shared_list_permission(self):
 		settings = await models.get_settings(ME)
@@ -670,9 +676,9 @@ class Muting(Actions):
 			self.assertEqual(screen.await_args_list[-2].args[2], i18n.text(ME, 'mute.deleted'))
 			self.assertEqual(screen.await_args.args[2], i18n.text(ME, 'mute.no_muted'))
 		self.assertFalse(await models.get_muted_users(ME))
-		mute_incoming.mark_muted(ME, -5, OTHER, datetime.now(timezone.utc))
+		mute_order.mark_muted(ME, -5, OTHER, datetime.now(timezone.utc))
 		self.assertIs(await mute.migrate_muted_chat(ME, -5, -5), False)
-		self.assertTrue(mute_incoming.since)
+		self.assertTrue(mute_order.since)
 
 	async def test_recheck_survives_unreadable_chats(self):
 		await models.add_muted_user(ME, -6, 'Old', OTHER, 'Dana')
@@ -700,11 +706,11 @@ class Muting(Actions):
 		self.assertIs(await mute_cmd.process_mute_command(event, ME, 'mute', 'mute', 'unmute'), True)
 		row = next(row for row in await models.get_muted_users(ME) if row['target_user_id'] == 7)
 		self.assertEqual((row['chat_id'], row['chat_name'], row['target_user_name']), (CHAT, 'Team', 'Sam'))
-		self.assertEqual(mute_incoming.since[ME, CHAT, 7], (None, 60))
+		self.assertEqual(mute_order.since[ME, CHAT, 7], (None, 60))
 		event.delete.side_effect = OSError
 		self.assertIs(await mute_cmd.process_mute_command(event, ME, 'unmute', 'mute', 'unmute'), True)
 		self.assertEqual(event.delete.await_count, 2)
-		self.assertNotIn((ME, CHAT, 7), mute_incoming.since)
+		self.assertNotIn((ME, CHAT, 7), mute_order.since)
 		self.assertFalse(await models.is_user_muted(ME, CHAT, 7))
 		self.assertTrue(await models.is_user_muted(ME, CHAT, OTHER))
 
@@ -824,12 +830,12 @@ class Monitoring(Actions):
 		client, bot = AsyncMock(), AsyncMock()
 		client.get_messages.return_value = Row(id=8)
 		await models.add_monitored_user(ME, OTHER, 'Dana')
-		self.enterContext(patch.object(monitor, 'notify_tasks', set()))
+		self.enterContext(patch.object(monitor_notices, 'notify_tasks', set()))
 		with patch.multiple(sessions, bot_client=bot, clients={ME: client}):
 			async def check(event, expected):
 				bot.send_message.reset_mock()
-				await monitor.check_and_notify_monitored_message(event, ME)
-				await asyncio.gather(*monitor.notify_tasks)
+				await monitor_notices.check_and_notify_monitored_message(event, ME)
+				await asyncio.gather(*monitor_notices.notify_tasks)
 				self.assertEqual(bot.send_message.await_count, expected)
 			await check(self.incoming(client), 1)
 			self.assertEqual(bot.send_message.await_args.args[1], i18n.text(ME, 'monitor.notification', user_name='Dana', chat_name='Team', message='hello'))
@@ -842,7 +848,7 @@ class Monitoring(Actions):
 				await check(self.incoming(client), 0)
 			with patch.object(models, 'get_monitored_user', side_effect=OSError), self.assertLogs(level='WARNING'):
 				await check(self.incoming(client), 0)
-			with patch.object(monitor, 'NOTIFY_LIMIT', 0), self.assertLogs(level='WARNING'):
+			with patch.object(monitor_notices, 'NOTIFY_LIMIT', 0), self.assertLogs(level='WARNING'):
 				await check(self.incoming(client), 0)
 			client.get_messages.side_effect = OSError
 			with self.assertLogs(level='WARNING'):
@@ -872,7 +878,8 @@ class Monitoring(Actions):
 class Routing(Actions):
 	async def asyncSetUp(self):
 		await super().asyncSetUp()
-		self.enterContext(patch.multiple(client_events, seen=client_events.OrderedDict(), albums={}, bot_id=77))
+		self.enterContext(patch.multiple(client_events, seen=client_events.OrderedDict(), albums={}))
+		self.enterContext(patch.multiple(event_info, bot_id=77))
 		client_events.refresh_hooks()
 
 	def event(self, text='hi', **values):
@@ -944,11 +951,11 @@ class Routing(Actions):
 			for word, expected in (('start_keyword', ('prepare', None)), ('mention_keyword', ('prepare', 'mention')),
 					('repeat_keyword', ('prepare', 'repeat')), ('kickall_keyword', ('kick', None))):
 				calls.clear()
-				await client_events.outgoing(self.event(cmds[word]), ME)
+				await command_router.outgoing(self.event(cmds[word]), ME)
 				self.assertEqual(calls, ['delete', expected], word)
 			for text in ('', '   ', 'ordinary text'):
 				calls.clear()
-				await client_events.outgoing(self.event(text), ME)
+				await command_router.outgoing(self.event(text), ME)
 				self.assertEqual(calls, ['delete'] if text.strip() else [])
 
 	async def test_permission_withdrawn_while_preparing_sends_nothing(self):
@@ -960,10 +967,10 @@ class Routing(Actions):
 			return settings
 		with patch('handlers.user.repeat_cmd.process_repeat_command', AsyncMock()) as repeat:
 			with patch.object(models, 'get_settings', withdrawn):
-				await client_events.prepare_send(self.event(), ME, 'repeat_keyword', cmds, 'repeat x', 'repeat x')
+				await command_router.prepare_send(self.event(), ME, 'repeat_keyword', cmds, 'repeat x', 'repeat x')
 			with patch.object(models, 'get_settings', AsyncMock(return_value=None)):
-				await client_events.prepare_send(self.event(), ME, 'repeat_keyword', cmds, 'repeat x', 'repeat x')
+				await command_router.prepare_send(self.event(), ME, 'repeat_keyword', cmds, 'repeat x', 'repeat x')
 			repeat.assert_not_awaited()
 
 	async def test_unsent_text_stays_literal_across_modes(self):
-		self.assertEqual(sending_task.parse_item(5), dict(type='text', content='5'))
+		self.assertEqual(list_items.parse_item(5), dict(type='text', content='5'))

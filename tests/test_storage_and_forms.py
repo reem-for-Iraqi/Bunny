@@ -12,11 +12,18 @@ from telethon import errors, events, functions, types
 
 import config
 from database import archive, db, exclusions, media, migration, models, restore, snapshots, vault
-from handlers.owner import advanced, commands, members
+from handlers.owner import commands, members
+from handlers.owner import member_accounts
+from handlers.owner import backup_job
 from handlers.user import (auth, block_transfer, draft_downloads, interaction_reply, kick_all, list_editor, lists, monitor, mute, mute_incoming, previous_owner,
 	repeat_cmd, reply_target, sending_task, transfer_checks, transfer_contain, transfer_delete)
+from handlers.user import list_cycle, list_items
+from handlers.user import mute_confirm, mute_order
+from handlers.user import monitor_notices
+from handlers.user import list_albums, list_media, list_text
 from handlers.user.report import flow
 from handlers.user.delete import checks, commands as delete, engine, exclusions as exclude, progress as deletion, tasks
+from handlers.user.delete import scan
 from managers import client_events, limits, permissions, process_manager as jobs, session_manager as sessions
 from tests.support import Case, clear_marker
 from tests.test_screens import ScreenCase, t
@@ -145,7 +152,7 @@ class Storage(Case):
 			await models.save_session(uid, 'late')
 			return True
 		with patch('managers.ownership.forget', forget), patch.object(sessions, 'logout_client', AsyncMock()):
-			self.assertIs(await members.purge_member(2), False)
+			self.assertIs(await member_accounts.purge_member(2), False)
 		self.assertTrue(await models.get_user(2))
 		self.assertEqual(await models.get_session(2), 'late')
 
@@ -321,8 +328,8 @@ class Restoring(Case):
 class ListForms(ScreenCase):
 	async def asyncSetUp(self):
 		await super().asyncSetUp()
-		self.enterContext(patch.object(list_editor, 'bot_albums', {}))
-		self.enterContext(patch.object(list_editor, 'BOT_ALBUM_DELAY', .02))
+		self.enterContext(patch.object(list_albums, 'bot_albums', {}))
+		self.enterContext(patch.object(list_albums, 'BOT_ALBUM_DELAY', .02))
 
 	def typed(self, text='', mid=5, grouped=None, media=None):
 		item = event(text=text)
@@ -337,7 +344,7 @@ class ListForms(ScreenCase):
 		await list_editor.create_list_process(bad, self.bot)
 		bad.delete.assert_awaited_once_with()
 		self.assertEqual((self.text(), self.rows(), ui.get_state(2)), (t(2, 'lists.invalid_name'), [[b'lists_custom']], 'list_ask_name'))
-		with patch.object(list_editor, 'list_name', wraps=list_editor.list_name) as name:
+		with patch.object(list_text, 'list_name', wraps=list_text.list_name) as name:
 			name.side_effect = lambda text: self.assertIn(2, list_editor.editing) or 'mine'
 			await list_editor.create_list_process(self.typed('mine'), self.bot)
 		self.assertNotIn(2, list_editor.editing)
@@ -381,7 +388,7 @@ class ListForms(ScreenCase):
 		async def download(group, draft):
 			seen.append([part.message.id for part in group.parts])
 			return [dict(type='text', content='joined')]
-		with patch.object(list_editor, 'download_album', download):
+		with patch.object(list_media, 'download_album', download):
 			parts = [self.typed(mid=mid, grouped=70, media='photo') for mid in (9, 7, 9)]
 			for part in parts:
 				await list_editor.add_content(part, self.bot, data, '')
@@ -391,41 +398,41 @@ class ListForms(ScreenCase):
 			await list_editor.save_list(event(data=data['save_button']), self.bot)
 		self.assertEqual(seen, [[7, 9]])
 		self.assertEqual(json.loads((await models.get_lists(2))[0]['content']), [dict(type='text', content='joined')])
-		self.assertFalse(list_editor.bot_albums)
+		self.assertFalse(list_albums.bot_albums)
 
 	async def test_album_of_a_new_draft_drops_the_old_one(self):
 		first, second = dict(items=[]), dict(items=[])
-		with patch.object(list_editor, 'download_album', AsyncMock(return_value=[])):
+		with patch.object(list_media, 'download_album', AsyncMock(return_value=[])):
 			await list_editor.buffer_album_part(self.typed(grouped=70), self.bot, first, 70)
-			old = list_editor.bot_albums[2, 2, 70]['task']
+			old = list_albums.bot_albums[2, 2, 70]['task']
 			await list_editor.buffer_album_part(self.typed(grouped=70), self.bot, second, 70)
 			await asyncio.gather(old, return_exceptions=True)
 			self.assertTrue(old.cancelled())
-			self.assertIs(list_editor.bot_albums[2, 2, 70]['data'], second)
-			await list_editor.flush_pending(3)
-			self.assertTrue(list_editor.bot_albums)
-			current = list_editor.bot_albums[2, 2, 70]['task']
+			self.assertIs(list_albums.bot_albums[2, 2, 70]['data'], second)
+			await list_albums.flush_pending(3)
+			self.assertTrue(list_albums.bot_albums)
+			current = list_albums.bot_albums[2, 2, 70]['task']
 			with self.assertNoLogs(level='ERROR'):
-				await list_editor.flush_pending(2)
+				await list_albums.flush_pending(2)
 			self.assertTrue(current.done())
 		with patch.object(draft_downloads, 'enqueue', return_value=None):
 			await list_editor.buffer_album_part(self.typed(grouped=71), self.bot, second, 71)
 		self.assertEqual(self.text(), t(2, 'lists.failed').replace('{count}', str(len(second['items']))))
-		self.assertNotIn((2, 2, 71), list_editor.bot_albums)
+		self.assertNotIn((2, 2, 71), list_albums.bot_albums)
 
 	async def test_missing_download_is_not_accepted_as_a_file(self):
 		message = Record(file=Record(ext='.jpg'), document=False)
 		item = Record(client=AsyncMock(), message=message, sender_id=2)
 		item.client.download_media.return_value = 'said it was saved'
 		with self.assertRaises(ValueError):
-			await list_editor.download(item, {})
+			await list_media.download(item, {})
 		for actual, expected, good in ((5, 5, True), (5, None, True), (5, 0, True), (5, 6, False), (0, 0, False)):
-			with patch.object(list_editor, 'expected_size', return_value=expected):
+			with patch.object(list_media, 'expected_size', return_value=expected):
 				if good:
-					list_editor.check_size(actual, message)
+					list_media.check_size(actual, message)
 				else:
 					with self.assertRaises(ValueError):
-						list_editor.check_size(actual, message)
+						list_media.check_size(actual, message)
 
 	async def test_text_files_sent_together_stay_separate_items(self):
 		# البند 168: النص يُحفظ وحده، والوسائط فقط تُجمع ألبومًا.
@@ -437,29 +444,29 @@ class ListForms(ScreenCase):
 		for parts, expected in (([[text('a'), text('b')], [text('c')]], [text('a'), text('b'), text('c')]),
 				([[text('a')], [file('1')], [text('b')]], [text('a'), file('1'), text('b')]),
 				([[text('a')], [file('1')], [text('b')], [file('2')]], [text('a'), dict(type='album', parts=[file('1'), file('2')]), text('b')])):
-			with patch.object(list_editor, 'download', AsyncMock(side_effect=parts)):
-				self.assertEqual(await list_editor.download_album(Record(parts=parts), {}), expected)
+			with patch.object(list_media, 'download', AsyncMock(side_effect=parts)):
+				self.assertEqual(await list_media.download_album(Record(parts=parts), {}), expected)
 			old = json.dumps(['plain', dict(type='album', parts=[part for group in parts for part in group])])
-			self.assertEqual(sending_task.stored_items(old), ['plain', *expected])
+			self.assertEqual(list_items.stored_items(old), ['plain', *expected])
 		whole = [dict(type='album', parts=[file('1'), file('2')])]
-		self.assertEqual(sending_task.stored_items(json.dumps(whole)), whole)
+		self.assertEqual(list_items.stored_items(json.dumps(whole)), whole)
 
 	async def test_failed_album_with_text_keeps_the_real_error(self):
-		with patch.object(list_editor, 'download', AsyncMock(side_effect=[[dict(type='text', content='a')], ValueError('incomplete')])), \
+		with patch.object(list_media, 'download', AsyncMock(side_effect=[[dict(type='text', content='a')], ValueError('incomplete')])), \
 				self.assertRaisesRegex(ValueError, 'incomplete'):
-			await list_editor.download_album(Record(parts=[1, 2]), {})
+			await list_media.download_album(Record(parts=[1, 2]), {})
 
 	async def test_older_saved_text_group_is_sent_without_stopping_the_list(self):
 		await models.add_list(2, 'old', [dict(type='album', parts=[dict(type='text', content='a'), dict(type='text', content='b')]), 'c'])
 		row = (await models.get_lists(2))[0]
 		client = AsyncMock()
-		for item in sending_task.stored_items(row['content']):
+		for item in list_items.stored_items(row['content']):
 			self.assertTrue(await sending_task.try_item(client, 1, item))
 		self.assertEqual([call.args for call in client.send_message.await_args_list], [(1, 'a'), (1, 'b'), (1, 'c')])
 
 	async def test_formatting_position_after_windows_line_endings(self):
 		message = Record(message='one\r\n\r\ntwo', entities=[types.MessageEntityBold(7, 3)])
-		self.assertEqual(list_editor.lines_with_entities(message)[1], dict(type='text', content='two', entities=[dict(type='bold', offset=0, length=3)]))
+		self.assertEqual(list_text.lines_with_entities(message)[1], dict(type='text', content='two', entities=[dict(type='bold', offset=0, length=3)]))
 
 	async def test_finished_queue_leaves_no_working_fields(self):
 		release = asyncio.Event()
@@ -495,7 +502,7 @@ class Deletion(Case):
 		async def read(own, from_user, low=5, topic=None):
 			client = Record(get_me=AsyncMock(return_value=Record(id=2)), iter_messages=Mock(return_value=stream(
 				self.message(5), self.message(6, sender_id=2), self.message(7, out=True), self.message(8, reply_to=Record(reply_to_top_id=3)))))
-			found = [msg.id async for msg in tasks.messages_in_range(client, 1, low, 9, None, own, topic, from_user)]
+			found = [msg.id async for msg in scan.messages_in_range(client, 1, low, 9, None, own, topic, from_user)]
 			return found, client.get_me.await_count, client.iter_messages.call_args.kwargs
 		self.assertEqual(await read(False, None), ([5, 6, 7, 8], 0, dict(min_id=4, max_id=9)))
 		self.assertEqual(await read(True, None), ([6, 7], 1, dict(min_id=4, max_id=9)))
@@ -506,22 +513,22 @@ class Deletion(Case):
 	async def test_history_size_answers(self):
 		async def size(count, *messages, **values):
 			client = Record(iter_messages=Mock(return_value=stream(*messages)))
-			return await tasks.history_state(client, 1, count, **values), client.iter_messages.call_args.kwargs
+			return await scan.history_state(client, 1, count, **values), client.iter_messages.call_args.kwargs
 		album = [self.message(9, grouped_id=4), self.message(8, grouped_id=4)]
 		self.assertEqual(await size(1, *album), ('covers', dict(min_id=0, max_id=0)))
 		self.assertEqual((await size(1, *album, self.message(7)))[0], 'smaller')
 		self.assertEqual((await size(20000, *(self.message(9) for _ in range(9999))))[0], 'covers')
 		self.assertEqual((await size(20000, *(self.message(9) for _ in range(10000))))[0], 'unknown')
 		client = Record(iter_messages=Mock(side_effect=OSError))
-		self.assertEqual(await tasks.history_state(client, 1, 5), 'unknown')
+		self.assertEqual(await scan.history_state(client, 1, 5), 'unknown')
 
 	async def execute(self, chat=None, state='smaller', group=None, topic=None, **values):
 		client = AsyncMock()
 		command = Record(chat_id=1, client=client, delete=AsyncMock(), chat=Record(title='Name'), message=Record(reply_to=topic))
 		scope = Mock(side_effect=lambda *args: stream())
 		with patch.object(tasks, 'get_chat_info', AsyncMock(return_value=(chat or Record(), 'Name'))), patch.object(tasks, 'has_delete_permission', AsyncMock(return_value=True)), \
-				patch.object(tasks, 'execute_delete_units', AsyncMock()) as run, patch.object(tasks, 'messages_in_range', scope), \
-				patch.object(tasks, 'history_state', AsyncMock(return_value=state)) as history, \
+				patch.object(tasks, 'execute_delete_units', AsyncMock()) as run, patch.object(scan, 'messages_in_range', scope), \
+				patch.object(scan, 'history_state', AsyncMock(return_value=state)) as history, \
 				patch.object(tasks, 'resolve_message_group', AsyncMock(side_effect=group or OSError)) as resolve:
 			await tasks.run_delete(command, 2, **values)
 		return scope.call_args and scope.call_args.args[1:], run.await_count, history, resolve
@@ -768,11 +775,11 @@ class Protection(ScreenCase):
 class Failures(ScreenCase):
 	async def test_failed_member_save_returns_to_a_usable_screen(self):
 		ui.set_state(1, 'member_add')
-		with patch.object(members, 'lookup_target', AsyncMock(side_effect=OSError)):
+		with patch.object(member_accounts, 'lookup_target', AsyncMock(side_effect=OSError)):
 			await members.add_member_process(event(1, text='9'), self.bot)
 		self.assertEqual((self.text(), self.rows(), ui.get_state(1)), (t(1, 'owner.lookup_error'), [[b'member_add']], None))
 		ui.set_state(1, 'member_add')
-		with patch.object(members, 'lookup_target', AsyncMock(return_value=types.Channel(9, 'x', types.ChatPhotoEmpty(), None))):
+		with patch.object(member_accounts, 'lookup_target', AsyncMock(return_value=types.Channel(9, 'x', types.ChatPhotoEmpty(), None))):
 			await members.add_member_process(event(1, text='9'), self.bot)
 		self.assertEqual(self.text(), t(1, 'start.manage_members_btn'))
 
@@ -783,7 +790,7 @@ class Failures(ScreenCase):
 			one.get_entity.reset_mock()
 			other.get_entity.reset_mock()
 			with patch.object(sessions, 'bot_client', bot), patch.object(sessions, 'get_client', AsyncMock(return_value=owner)):
-				self.assertIsNone(await members.lookup_target(given, 9))
+				self.assertIsNone(await member_accounts.lookup_target(given, 9))
 			self.assertEqual((one.get_entity.await_count, other.get_entity.await_count), (1, 1))
 
 	async def test_saved_command_returns_to_the_command_list(self):
@@ -842,20 +849,20 @@ class Watching(ScreenCase):
 	async def test_excerpt_limit_and_missing_original(self):
 		def item(text):
 			return Record(message=Record(message=text))
-		self.assertEqual(monitor.excerpt(2, item('x' * 350)), 'x' * 350)
-		self.assertEqual(monitor.excerpt(2, item('x' * 351)), 'x' * 350 + '…\n' + t(2, 'monitor.too_long'))
+		self.assertEqual(monitor_notices.excerpt(2, item('x' * 350)), 'x' * 350)
+		self.assertEqual(monitor_notices.excerpt(2, item('x' * 351)), 'x' * 350 + '…\n' + t(2, 'monitor.too_long'))
 		client = AsyncMock()
 		client.get_messages.side_effect = OSError
 		with self.assertLogs(level='WARNING'):
-			self.assertIs(await monitor.original_exists(Record(client=client, chat_id=1, message=Record(id=5))), False)
+			self.assertIs(await monitor_notices.original_exists(Record(client=client, chat_id=1, message=Record(id=5))), False)
 
 	async def test_finished_notice_frees_its_place(self):
 		await models.add_monitored_user(2, 9, 'Name')
 		received = Record(message=Record(fwd_from=None), is_group=True, sender_id=9, out=False, client='c')
-		with patch.object(sessions, 'clients', {2: 'c'}), patch.object(sessions, 'bot_client', self.bot), patch.object(monitor, 'deliver_notification', AsyncMock()) as deliver:
-			await monitor.check_and_notify_monitored_message(received, 2)
-			self.assertEqual(len(monitor.notify_tasks), 1)
-			await self.reach(lambda: not monitor.notify_tasks)
+		with patch.object(sessions, 'clients', {2: 'c'}), patch.object(sessions, 'bot_client', self.bot), patch.object(monitor_notices, 'deliver_notification', AsyncMock()) as deliver:
+			await monitor_notices.check_and_notify_monitored_message(received, 2)
+			self.assertEqual(len(monitor_notices.notify_tasks), 1)
+			await self.reach(lambda: not monitor_notices.notify_tasks)
 			deliver.assert_awaited_once_with(2, received)
 
 	async def test_mute_screens(self):
@@ -868,39 +875,39 @@ class Watching(ScreenCase):
 			await mute.clear_all_muted(event(), self.bot)
 			pause.assert_awaited_once_with(1)
 		self.assertEqual((self.text(), self.rows()), (t(2, 'mute.no_muted'), [[b'main_menu']]))
-		mute_incoming.mark_muted(2, -5, 7, 1)
-		mute_incoming.mark_muted(2, -6, 7, 1)
-		self.addCleanup(mute_incoming.since.clear)
-		with patch.object(mute_incoming, 'drop_since') as drop:
+		mute_order.mark_muted(2, -5, 7, 1)
+		mute_order.mark_muted(2, -6, 7, 1)
+		self.addCleanup(mute_order.since.clear)
+		with patch.object(mute_order, 'drop_since') as drop:
 			self.assertTrue(await mute.migrate_muted_chat(2, -5, -1005))
 			drop.assert_called_once_with(2, -5)
 
 	async def test_confirmation_token_is_read_whole(self):
 		record = dict(user_id=2, expires=time.monotonic() + 50)
-		with patch.dict(mute_incoming.confirm, {'abc': record}, clear=True), patch.object(mute_incoming, 'confirm_group', AsyncMock()) as confirm:
+		with patch.dict(mute_confirm.confirm, {'abc': record}, clear=True), patch.object(mute_incoming, 'confirm_group', AsyncMock()) as confirm:
 			await mute.group_confirm(event(3, b'mute_yes_abc'), self.bot, True)
 			confirm.assert_not_awaited()
 			await mute.group_confirm(event(2, b'mute_yes_abc'), self.bot, True)
 			confirm.assert_awaited_once_with(record)
-			self.assertFalse(mute_incoming.confirm)
+			self.assertFalse(mute_confirm.confirm)
 
 	async def test_stopped_account_cannot_confirm_an_old_question(self):
 		client = AsyncMock()
 		record = dict(user_id=2, client=client, chat_id=5, target_id=6, message_id=7, settings=None, command=None, expires=time.monotonic() + 50)
-		with patch.dict(mute_incoming.confirm, {'abc': record, 'other': dict(record, user_id=3)}, clear=True):
+		with patch.dict(mute_confirm.confirm, {'abc': record, 'other': dict(record, user_id=3)}, clear=True):
 			await mute_incoming.clear_queues(2)
 			await mute.group_confirm(event(2, b'mute_yes_abc'), self.bot, True)
 			client.delete_messages.assert_not_awaited()
-			self.assertEqual(set(mute_incoming.confirm), {'other'})
+			self.assertEqual(set(mute_confirm.confirm), {'other'})
 
 	async def test_question_lifetime(self):
 		clock = Record(monotonic=lambda: 100.0)
-		with patch.object(mute_incoming, 'time', clock), patch.dict(mute_incoming.confirm, {}, clear=True):
+		with patch.object(mute_confirm, 'time', clock), patch.dict(mute_confirm.confirm, {}, clear=True):
 			for expires, valid in ((100.0, True), (99.9, False)):
-				mute_incoming.confirm['k'] = dict(user_id=2, chat_id=5, target_id=6, expires=expires)
-				self.assertIs(mute_incoming.pending_question(2, 5, 6, None), valid)
-				mute_incoming.confirm['k'] = dict(user_id=2, chat_id=5, target_id=6, expires=expires)
-				self.assertEqual(mute_incoming.take_confirm('k') is not None, valid)
+				mute_confirm.confirm['k'] = dict(user_id=2, chat_id=5, target_id=6, expires=expires)
+				self.assertIs(mute_confirm.pending_question(2, 5, 6, None), valid)
+				mute_confirm.confirm['k'] = dict(user_id=2, chat_id=5, target_id=6, expires=expires)
+				self.assertEqual(mute_confirm.take_confirm('k') is not None, valid)
 
 	async def test_unmute_releases_everything_and_waits(self):
 		released = []
@@ -913,16 +920,16 @@ class Watching(ScreenCase):
 				released.append(True)
 		task = asyncio.create_task(work())
 		await asyncio.sleep(0)
-		with patch.dict(mute_incoming.pending, {task: (2, 5, 3)}, clear=True), patch.dict(mute_incoming.confirm, {}, clear=True), patch.dict(mute_incoming.since, {}, clear=True):
-			mute_incoming.confirm.update(a=dict(user_id=2, chat_id=5, target_id=6), b=dict(user_id=3, chat_id=5, target_id=6))
-			mute_incoming.mark_muted(2, 5, 6, 1)
+		with patch.dict(mute_incoming.pending, {task: (2, 5, 3)}, clear=True), patch.dict(mute_confirm.confirm, {}, clear=True), patch.dict(mute_order.since, {}, clear=True):
+			mute_confirm.confirm.update(a=dict(user_id=2, chat_id=5, target_id=6), b=dict(user_id=3, chat_id=5, target_id=6))
+			mute_order.mark_muted(2, 5, 6, 1)
 			await mute_incoming.unmuted(2)
-			self.assertEqual((released, set(mute_incoming.confirm), mute_incoming.since, mute_incoming.pending), ([True], {'b'}, {}, {}))
+			self.assertEqual((released, set(mute_confirm.confirm), mute_order.since, mute_incoming.pending), ([True], {'b'}, {}, {}))
 
 
 class Sending(Case):
 	async def test_exhausted_or_revoked_work_sends_nothing(self):
-		cycle = sending_task.ListCycle(['a'], list_id=77)
+		cycle = list_cycle.ListCycle(['a'], list_id=77)
 		cycle.version = 'older'
 		self.assertIs(await cycle.refresh(2), False)
 		cycle.waiting = True
@@ -935,9 +942,9 @@ class Sending(Case):
 			async def resolve(*args):
 				asyncio.current_task().cancel()
 			context = Record(resolve=resolve, fallback=5)
-			result.append(await sending_task.send_round('c', 1, 2, sending_task.deque([dict(type='text', content='a')]), '', '', context, 0))
+			result.append(await sending_task.send_round('c', 1, 2, list_cycle.deque([dict(type='text', content='a')]), '', '', context, 0))
 		result = []
-		with patch.object(sending_task, 'available', return_value=True), patch.object(sending_task, 'try_item', AsyncMock()) as send:
+		with patch.object(list_items, 'available', return_value=True), patch.object(sending_task, 'try_item', AsyncMock()) as send:
 			await asyncio.gather(asyncio.create_task(work()), return_exceptions=True)
 			send.assert_not_awaited()
 		self.assertEqual(result, [False])
@@ -994,8 +1001,8 @@ class Sending(Case):
 	async def test_backup_screen_answers(self):
 		with patch.multiple(ui, user_states={}, user_data={}, touched={}, last_messages={}):
 			bot = Record(gate=lambda uid: asyncio.Lock(), edit_message=AsyncMock())
-			self.assertIs(await advanced.backup_status(bot, 'x'), False)
+			self.assertIs(await backup_job.backup_status(bot, 'x'), False)
 			ui.set_state(1, 'backup_progress')
-			self.assertIs(await advanced.backup_status(bot, 'x'), False)
+			self.assertIs(await backup_job.backup_status(bot, 'x'), False)
 			ui.last_messages[1] = 5
-			self.assertIs(await advanced.backup_status(bot, 'x'), True)
+			self.assertIs(await backup_job.backup_status(bot, 'x'), True)

@@ -1,76 +1,21 @@
 import asyncio
-import secrets
-import time
 import logging
 from types import SimpleNamespace
 from database import models
-from managers import client_events, process_manager, permissions
+from managers import process_manager, permissions
+from managers import event_info
 import config
-from handlers.user.sending_task import ListCycle, send_from, stored_items
+from handlers.user.list_cycle import ListCycle
+from handlers.user.item_sender import send_from
+from handlers.user.list_items import stored_items
+from handlers.user import mute_confirm
+from handlers.user import mute_order
 
 # البند 128: هذا الملف يملك كل حالة الكتم (الطوابير والمعلّق والفحص وبدايات النطاق والتأكيد)،
 # ويُنظّفها عند الإيقاف وسحب الصلاحية وإزالة العضو؛ ولا يمسّ مهام الحساب لأنها ملك process_manager.
 queues = {}
 pending = {}
 checking = {}
-since = {}
-confirm = {}
-# R06: تأكيد المجهولة مؤقّت ومحدود، وكل تأكيد مربوط برمز فريد لحالته.
-CONFIRM_TTL = 600
-
-# R06: ترتيب الردود يتبع وصول الرسائل، ويُسجَّل قبل أول انتظار متغيّر (الحذف المؤجّل).
-sequence = {}
-numbers = {}
-counter = 0
-
-
-def reserve(ticket, key):
-	# رقم متزايد لكل رسالة، ويُحفظ الدور لكل (حساب، محادثة، شخص).
-	global counter
-	counter += 1
-	state = sequence.setdefault(key, {"next": counter, "waiters": {}})
-	state["waiters"][counter] = asyncio.Event()
-	numbers[ticket] = (key[0], counter)
-	return counter
-
-
-async def turn(key, number):
-	# يُسلَّم الدور بالترتيب: الأقدم يمر أولاً، والباقي ينتظر إشارة الخروج.
-	while True:
-		state = sequence.get(key)
-		if state is None or state["next"] == number:
-			return
-		waiter = state["waiters"].get(number)
-		if waiter is None:
-			return
-		await waiter.wait()
-
-
-def release(key, number):
-	# التحرير يقع دائماً، حتى لو لم يُرسل رد، فلا ينتظر أحد إلى الأبد.
-	state = sequence.get(key)
-	if state is None:
-		return
-	state["waiters"].pop(number, None)
-	if state["next"] <= number:
-		state["next"] = number + 1
-	waiter = state["waiters"].get(state["next"])
-	if waiter is not None:
-		waiter.set()
-	if not state["waiters"]:
-		sequence.pop(key, None)
-
-
-def drop_sequence(user_id):
-	# R06: إيقاف الحساب أو سحب صلاحيته يُفرغ أدوار الرد ويوقظ المنتظرين، فلا يبقى أحد معلّقاً.
-	for ticket, (uid, _) in list(numbers.items()):
-		if uid == user_id:
-			numbers.pop(ticket, None)
-	for key, state in list(sequence.items()):
-		if key[0] == user_id:
-			for waiter in state["waiters"].values():
-				waiter.set()
-			sequence.pop(key, None)
 
 
 ReplyQueue = ListCycle
@@ -86,9 +31,9 @@ def revoke_checks(only):
 	for ticket, peer in list(checking.items()):
 		if affected(peer[0], only):
 			checking.pop(ticket)
-	for token, record in list(confirm.items()):
+	for token, record in list(mute_confirm.confirm.items()):
 		if affected(record['user_id'], only):
-			confirm.pop(token, None)
+			mute_confirm.confirm.pop(token, None)
 
 
 def revoke(feature, only=None):
@@ -106,29 +51,16 @@ def revoke(feature, only=None):
 				task.cancel()
 
 
-def mark_muted(db_user_id, chat_id, target_id, when, message_id=None):
-	# البند 84: الكتم يسري من لحظة التنفيذ وحدها؛ ما سبقها من رسائل أو تعديلات أو تفاعل لا يُمسّ.
-	# R06: يُحفظ مع الوقت ترتيب الرسالة داخل المحادثة، للفصل داخل الثانية نفسها.
-	if target_id:
-		since[(db_user_id, chat_id, target_id)] = (when, message_id)
-
-
-def drop_since(user_id, chat_id=None, target_id=None):
-	for key in list(since):
-		if key[0] == user_id and (chat_id is None or key[1:] == (chat_id, target_id)):
-			since.pop(key, None)
-
-
 async def unmuted(user_id, chat_id=None, target_id=None):
-	drop_since(user_id, chat_id, target_id)
-	clear_confirms(user_id, chat_id, target_id)
+	mute_order.drop_since(user_id, chat_id, target_id)
+	mute_confirm.clear_confirms(user_id, chat_id, target_id)
 	def matches(peer):
 		return peer[0] == user_id and (chat_id is None or peer[1:] == (chat_id, target_id))
 	for ticket, peer in list(checking.items()):
 		if matches(peer):
 			checking.pop(ticket)
 	if chat_id is None:
-		drop_since(user_id)
+		mute_order.drop_since(user_id)
 		await clear_queues(user_id)
 	else:
 		for key in list(queues):
@@ -144,8 +76,8 @@ async def clear_queues(user_id=None, list_id=None):
 		if matches(key):
 			queues.pop(key, None)
 	if user_id is not None:
-		clear_confirms(user_id)
-		drop_sequence(user_id)
+		mute_confirm.clear_confirms(user_id)
+		mute_order.drop_sequence(user_id)
 	await cancel_pending(lambda task, key: matches(key))
 
 async def cancel_pending(matches):
@@ -228,82 +160,9 @@ async def deliver(event, key, settings):
 				queues[key] = finished[queue.ready]
 
 
-def take_confirm(token):
-	# R06: الاستهلاك ذرّي بالرمز نفسه؛ الرمز القديم أو المنتهي لا يُرجع شيئاً.
-	record = confirm.pop(token, None)
-	if not record or record['expires'] < time.monotonic():
-		return None
-	return record
-
-
-def clear_confirms(user_id, chat_id=None, target_id=None):
-	# R06: التنظيف يخص الحساب (أو حالته بعينها) ولا يمسّ تأكيدات غيره.
-	for token in [key for key, record in confirm.items()
-			if record['user_id'] == user_id and (chat_id is None or (record['chat_id'], record['target_id']) == (chat_id, target_id))]:
-		confirm.pop(token, None)
-
-
-def pending_question(uid, chat, target, command):
-	now = time.monotonic()
-	for token, record in list(confirm.items()):
-		if record['expires'] < now:
-			confirm.pop(token, None)
-		elif (record['user_id'], record['chat_id'], record['target_id']) == (uid, chat, target):
-			if command:
-				confirm.pop(token, None)
-			else:
-				return True
-	return len(confirm) >= 512
-
-
-async def ask_group(db_user_id, event, target_id, command=None):
-	# البند 86: هوية مجموعة قد تكون عدة مشرفين، فلا حذف قبل موافقة صريحة، وتنبيه واحد لكل حالة.
-	# R06: تنبيه واحد لكل حالة، ولا يُعاد السؤال لكل رسالة بعد قبول الكتم.
-	if pending_question(db_user_id, event.chat_id, target_id, command):
-		return True
-	from managers import session_manager
-	from telethon import Button
-	from utils import localization as i18n
-	bot = session_manager.bot_client
-	if not bot:
-		return True
-	token = secrets.token_hex(8)
-	record = dict(user_id=db_user_id, client=event.client, chat_id=event.chat_id, target_id=target_id,
-		message_id=getattr(getattr(event, 'message', None), 'id', None), command=command,
-		settings=None if command else await models.get_settings(db_user_id),
-		expires=time.monotonic() + CONFIRM_TTL)
-	buttons = [[Button.inline(i18n.text(db_user_id, 'mute.confirm_yes'), f'mute_group_yes_{token}'.encode()),
-		Button.inline(i18n.text(db_user_id, 'mute.confirm_no'), f'mute_group_no_{token}'.encode())]]
-	confirm[token] = record
-	asyncio.get_running_loop().call_later(CONFIRM_TTL, confirm.pop, token, None)
-	try:
-		await bot.send_message(db_user_id, i18n.text(db_user_id, 'mute.confirm_group'), buttons=buttons)
-	except Exception as e:
-		confirm.pop(token, None)
-		logging.warning("Mute confirm failed: %s", type(e).__name__)
-		return True
-	return True
-
-
-async def accept_mute(record):
-	from datetime import datetime, timezone
-	from managers import access, session_manager
-	uid, chat = record['user_id'], record['chat_id']
-	user = await access.membership(uid)
-	if not user or not user['is_approved'] or user['is_paused']:
-		return
-	if chat != record['target_id'] or session_manager.clients.get(uid) is not record['client']:
-		return
-	if uid in process_manager.blocked or not permissions.allowed(uid, 'mute') or time.monotonic() > record['expires']:
-		return
-	chat_name, target_name = record['command']
-	await models.add_muted_user(uid, chat, chat_name, chat, target_name)
-	mark_muted(uid, chat, chat, datetime.now(timezone.utc).replace(microsecond=0), record['message_id'])
-
-
 async def confirm_group(record):
 	if record.get('command'):
-		return await accept_mute(record)
+		return await mute_confirm.accept_mute(record)
 	# البند 86: بعد «نعم» تُحذف الرسالة وتُعالج كالمسار العادي، وبفشل الحذف لا رد (البند 45).
 	try:
 		await record['client'].delete_messages(record['chat_id'], [record['message_id']])
@@ -332,34 +191,25 @@ async def confirm_group(record):
 
 async def process_mute_incoming(event, db_user_id: int, *, reply_enabled: bool = True) -> bool:
 	ticket = object()
-	target_id = client_events.identity(event)
+	target_id = event_info.identity(event)
 	checking[ticket] = (db_user_id, event.chat_id, target_id)
 	key = (db_user_id, event.chat_id, target_id)
-	number = reserve(ticket, key)
+	number = mute_order.reserve(ticket, key)
 	try:
 		return await handle_muted(event, db_user_id, ticket, reply_enabled, target_id)
 	finally:
-		release(key, number)
-		numbers.pop(ticket, None)
+		mute_order.release(key, number)
+		mute_order.numbers.pop(ticket, None)
 		checking.pop(ticket, None)
-
-def before_start(start, date, mid):
-	# R17: رسالة سابقة للحظة الكتم لا تُحذف، وفي الثانية نفسها يحكم ترتيب المعرّف داخل المحادثة.
-	if start is None or date is None:
-		return False
-	start_date, start_id = start if isinstance(start, tuple) else (start, None)
-	if start_date is not None and date < start_date:
-		return True
-	return bool(start_date is not None and date == start_date and start_id is not None and mid is not None and mid <= start_id)
 
 
 async def send_reply(event, db_user_id, chat_id, target_id, settings, ticket):
 	# R17: مهمة الرد تُسجَّل وتُنظَّف في مكان واحد، والإلغاء لا يُبتلع.
 	key = (db_user_id, chat_id, settings['active_list_id'])
 	# R06: الرد ينتظر دوره قبل إنشاء المهمة، فلا يسبق ردُّ رسالةٍ متأخرةٍ ردَّ رسالةٍ أقدم.
-	entry = numbers.get(ticket)
+	entry = mute_order.numbers.get(ticket)
 	if entry is not None:
-		await turn((db_user_id, chat_id, target_id), entry[1])
+		await mute_order.turn((db_user_id, chat_id, target_id), entry[1])
 	task = asyncio.create_task(reply(event, key, settings, target_id))
 	task.target_id = target_id
 	pending[task] = key
@@ -382,13 +232,13 @@ async def handle_muted(event, db_user_id: int, ticket, reply_enabled: bool, targ
 	if ticket not in checking:
 		return True
 	# البند 84: رسالة سابقة للحظة تنفيذ الكتم لا تُحذف ولا تستهلك عنصراً من القائمة.
-	start = since.get((db_user_id, chat_id, target_id))
+	start = mute_order.since.get((db_user_id, chat_id, target_id))
 	date = getattr(getattr(event, 'message', None), 'date', None)
 	mid = getattr(getattr(event, 'message', None), 'id', None)
-	if before_start(start, date, mid):
+	if mute_order.before_start(start, date, mid):
 		return True
 	if target_id == chat_id and getattr(event, 'is_group', False) and start is None and reply_enabled:
-		return await ask_group(db_user_id, event, target_id)
+		return await mute_confirm.ask_group(db_user_id, event, target_id)
 	try:
 		await event.delete()
 	except Exception as e:

@@ -3,7 +3,7 @@ import asyncio
 import logging
 from telethon import Button, errors, types, utils
 from handlers.user.transfer_delete import search, enabled
-from managers.ownership import public_name
+from managers.ownership_check import public_name
 
 async def lookup(client, msg, owner, match):
 	try:

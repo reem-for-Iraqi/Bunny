@@ -8,7 +8,9 @@ from unittest.mock import AsyncMock, patch
 
 from database import db, models, vault
 from handlers.owner import advanced
+from handlers.owner import advanced_view
 from managers import client_events, permissions, alerts, backups, health, recovery, session_manager as sessions
+from managers import session_link
 from tests.support import Case
 from tests.test_backup_flow import Channel
 from utils import localization as i18n
@@ -55,7 +57,7 @@ class BackupSchedule(Case):
 		path = recovery.pending['path']
 		await advanced.route(Record(sender_id=1), self.bot, 'cancel_restore_old')
 		self.assertTrue(path.exists())
-		with patch.object(advanced, 'show'):
+		with patch.object(advanced_view, 'show'):
 			await advanced.route(Record(sender_id=1), self.bot, 'cancel')
 			await advanced.route(Record(sender_id=1), self.bot, 'cancel_restore')
 			self.assertEqual(recovery.pending['token'], token)
@@ -306,7 +308,7 @@ class Diagnostics(Case):
 					await health.network(bot)
 			notify.assert_called_once()
 		self.assertFalse(wake.is_set())
-		self.assertIsNone(sessions.network)
+		self.assertIsNone(session_link.network)
 
 	async def test_f96_read_preupgrade_snapshot(self):
 		from contextlib import closing

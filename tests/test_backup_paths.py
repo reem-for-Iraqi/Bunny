@@ -11,6 +11,7 @@ from telethon import events, types
 import config
 from database import archive, db, models, snapshots
 from handlers.owner import advanced
+from handlers.owner import advanced_view, backup_job, restore_screen
 from managers import backups, recovery, session_manager
 from tests import test_field_review as panels
 from tests.support import Case
@@ -68,11 +69,11 @@ class BackupPaths(Case):
 				with self.assertRaises(RuntimeError):
 					await request
 			await advanced.route(self.action, self.bot, 'save')
-			self.assertEqual(self.last(), advanced.label('busy'))
+			self.assertEqual(self.last(), advanced_view.label('busy'))
 		self.assertEqual(recovery.pending['token'], token)
 		self.bot.closing = True
 		await advanced.route(self.action, self.bot, 'save')
-		self.assertEqual(self.last(), advanced.label('closing'))
+		self.assertEqual(self.last(), advanced_view.label('closing'))
 		with self.assertRaises(RuntimeError):
 			await backups.save(self.bot)
 
@@ -109,22 +110,22 @@ class BackupPaths(Case):
 		self.action.message.document = None
 		with self.assertRaises(events.StopPropagation):
 			await advanced.receive(self.action, self.bot)
-		self.assertEqual(self.last(), advanced.label('failure'))
+		self.assertEqual(self.last(), advanced_view.label('failure'))
 		self.assertFalse(recovery.pending)
 		await advanced.handle(panels.event(b'advanced_pick_404'), self.bot)
-		self.assertEqual(self.last(), advanced.label('failure'))
+		self.assertEqual(self.last(), advanced_view.label('failure'))
 		with patch.object(backups, 'state', side_effect=ValueError):
 			await advanced.route(self.action, self.bot, 'restore')
-		self.assertEqual(self.last(), advanced.label('choose'))
+		self.assertEqual(self.last(), advanced_view.label('choose'))
 
 	async def test_panel_navigation_during_rescue(self):
 		with patch.object(recovery, 'rescue', True):
 			await advanced.route(self.action, self.bot, 'health')
-			self.assertEqual(self.last(), advanced.label('rescue'))
+			self.assertEqual(self.last(), advanced_view.label('rescue'))
 			await advanced.handle(panels.event(b'advanced_menu', 2), self.bot)
 			self.assertEqual(self.bot.edit_message.await_count, 1)
 		await advanced.route(self.action, self.bot, 'halt_invalid')
-		self.assertIn(advanced.label('title'), self.last())
+		self.assertIn(advanced_view.label('title'), self.last())
 		count = self.bot.edit_message.await_count
 		await advanced.policy_panel(panels.event(uid=2), self.bot, 'permissions')
 		await advanced.policy_panel(self.action, self.bot, 'restrict_unknown')
@@ -133,7 +134,7 @@ class BackupPaths(Case):
 	async def test_backup_feedback_fallback(self):
 		ui.set_state(1, 'backup_progress')
 		ui.last_messages.clear()
-		self.assertFalse(await advanced.backup_status(self.bot, 'waiting'))
+		self.assertFalse(await backup_job.backup_status(self.bot, 'waiting'))
 		ui.last_messages[1] = 30
 		self.bot.edit_message.side_effect = OSError
 
@@ -142,20 +143,20 @@ class BackupPaths(Case):
 			raise OSError
 
 		with patch.object(backups, 'save', fail), patch.object(ui, 'send_notification') as notify:
-			await advanced.background(self.bot)
-			notify.assert_awaited_once_with(1, advanced.label('failure'), urgent=True)
+			await backup_job.background(self.bot)
+			notify.assert_awaited_once_with(1, advanced_view.label('failure'), urgent=True)
 		self.assertIsNone(ui.get_state(1))
 
 	async def test_committed_restore_warnings(self):
 		with patch.object(recovery, 'confirm', return_value=False):
-			await advanced.apply_restore(self.action, self.bot, 'fixture')
-			self.assertIn(advanced.label('cleanup_warning'), self.last())
-			self.assertIn(advanced.label('restored'), self.last())
+			await restore_screen.apply_restore(self.action, self.bot, 'fixture')
+			self.assertIn(advanced_view.label('cleanup_warning'), self.last())
+			self.assertIn(advanced_view.label('restored'), self.last())
 		self.bot.disconnect = AsyncMock()
 		with patch.object(recovery, 'confirm', side_effect=recovery.RestartRequired):
-			await advanced.apply_restore(self.action, self.bot, 'fixture')
+			await restore_screen.apply_restore(self.action, self.bot, 'fixture')
 			await asyncio.sleep(0)
-		self.assertEqual(self.last(), advanced.label('restart_warning'))
+		self.assertEqual(self.last(), advanced_view.label('restart_warning'))
 		self.bot.disconnect.assert_awaited_once()
 
 	async def test_staging_expiry_and_startup_cleanup(self):

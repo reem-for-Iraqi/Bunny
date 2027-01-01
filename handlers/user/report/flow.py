@@ -8,34 +8,10 @@ from managers import session_manager, process_manager
 from handlers.user.report import REPORT_COMMENT, REPORT_LINKS, REPORT_REASON
 from utils.ui import discard, send_or_edit, set_state, get_state, get_data, get_back_button
 import config
+from handlers.user.report import targets
 
 REPORT_PROCESS_KEY = -998
-LINK = re.compile(r'https://t\.me/(c/[0-9]{1,16}|[A-Za-z0-9_]{1,32})/([0-9]{1,10})')
 CALLBACK = re.compile(r'report_(opt|skip)_([0-9a-f]{12})(?:_([0-9]{1,4}))?')
-
-
-def parse_link(line):
-	match = LINK.fullmatch(line)
-	if not match:
-		return None
-	name, number = match.groups()
-	message = int(number)
-	if not 0 < message < 2 ** 31 or (name.startswith('c/') and not int(name[2:])):
-		return None
-	return name, message
-
-
-def link_of(name, message):
-	return f'https://t.me/{name}/{message}'
-
-
-def unique(text):
-	lines = []
-	for line in (text or '').splitlines():
-		line = line.strip()
-		if line and line not in lines:
-			lines.append(line)
-	return lines
 
 
 def preview(items, limit=10):
@@ -71,10 +47,10 @@ async def handle_links_input(event, client):
 	await discard(event, 'Report input')
 	data = get_data(user_id)
 	links = data.setdefault('links', [])
-	lines = unique(event.message.text)
+	lines = targets.unique(event.message.text)
 	bad = []
 	for line in lines:
-		parsed = parse_link(line)
+		parsed = targets.parse_link(line)
 		if not parsed:
 			bad.append(line)
 		elif parsed not in links:
@@ -88,19 +64,6 @@ async def handle_links_input(event, client):
 	raise events.StopPropagation
 
 
-async def resolve_channel(user_client, name):
-	target = types.PeerChannel(int(name[2:])) if name.startswith('c/') else '@' + name
-	try:
-		peer = await user_client.get_input_entity(target)
-	except Exception:
-		return None
-	if not isinstance(peer, types.InputPeerChannel):
-		return None
-	if isinstance(target, types.PeerChannel) and utils.get_peer_id(target) != utils.get_peer_id(peer):
-		return None
-	return peer
-
-
 async def resolve(event, client, data):
 	user_id = event.sender_id
 	user_client = await session_manager.get_client(user_id)
@@ -109,15 +72,15 @@ async def resolve(event, client, data):
 		return await screen(event, client, i18n.text(user_id, 'report.no_session'))
 	peers, items, failed = {}, [], []
 	for name, message in data['links']:
-		peer = await resolve_channel(user_client, name)
+		peer = await targets.resolve_channel(user_client, name)
 		if peer is None:
-			failed.append(link_of(name, message))
+			failed.append(targets.link_of(name, message))
 			continue
 		peer_id = utils.get_peer_id(peer)
 		peers[peer_id] = peer
 		items.append((peer_id, message))
 	if failed:
-		data['links'] = [link for link in data['links'] if link_of(*link) not in failed]
+		data['links'] = [link for link in data['links'] if targets.link_of(*link) not in failed]
 		return await screen(event, client, i18n.text(user_id, 'report.no_access', link=preview(failed)))
 	if len(peers) > 1:
 		data['links'] = []

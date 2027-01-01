@@ -10,9 +10,12 @@ import config
 from database import db, models
 from handlers.common import start
 from handlers.owner import members
-from handlers.user import auth, list_editor, mute_incoming, reply_target
+from handlers.owner import member_accounts
+from handlers.user import auth, mute_incoming, reply_target
+from handlers.user import list_albums
 from managers import (client_events, health, keep_online, linking, media_cache, ownership, permissions, process_manager,
 	session_manager as sessions)
+from managers import session_link
 from tests import test_functional_ui as screens
 from tests.support import Case
 from utils import localization as i18n, ui
@@ -51,8 +54,8 @@ class Client:
 class Accounts(Case):
 	async def asyncSetUp(self):
 		await super().asyncSetUp()
-		self.enterContext(patch.multiple(sessions, clients={}, workers={}, ready={}, offline={}, stalled=set(), stopped={},
-			network=None, bot_client=None))
+		self.enterContext(patch.multiple(sessions, clients={}, workers={}, stalled=set(), stopped={}, bot_client=None))
+		self.enterContext(patch.multiple(session_link, ready={}, offline={}, network=None))
 		self.enterContext(patch.multiple(keep_online, _tasks={}, _recheck_tasks={}, _last_recheck={}))
 		self.notice = self.enterContext(patch.object(sessions, 'send_notification', AsyncMock()))
 		self.alarm = self.enterContext(patch.object(sessions, 'critical', AsyncMock()))
@@ -68,10 +71,10 @@ class Workers(Accounts):
 	async def test_one_worker_connects_reports_ready_and_stops(self):
 		client = Client()
 		sessions.stopped[2] = 'old'
-		with patch.object(sessions, 'make_client', return_value=client) as make:
+		with patch.object(session_link, 'make_client', return_value=client) as make:
 			self.assertIs(await sessions.start_session(2), True)
 			worker = sessions.workers[2]
-			self.assertTrue(await sessions.wait_ready(2, 2))
+			self.assertTrue(await session_link.wait_ready(2, 2))
 			await sessions.start_session(2)
 			self.assertIs(sessions.workers[2], worker)
 			make.assert_called_once_with('demo')
@@ -87,12 +90,12 @@ class Workers(Accounts):
 		self.assertTrue(worker.done())
 		self.assertIn(('client', 'disconnect'), client.log)
 		self.assertIsNone(await sessions.get_client(2))
-		for store in (sessions.workers, sessions.clients, sessions.ready, sessions.offline, sessions.stalled,
+		for store in (sessions.workers, sessions.clients, session_link.ready, session_link.offline, sessions.stalled,
 				keep_online._recheck_tasks, ui.last_messages):
 			self.assertNotIn(2, store)
 
 	async def test_pending_logout_or_paused_member_never_connects(self):
-		with patch.object(sessions, 'make_client') as make:
+		with patch.object(session_link, 'make_client') as make:
 			await db.execute('UPDATE sessions SET logout_pending=1')
 			self.assertIs(await sessions.start_session(2), False)
 			await db.execute('UPDATE sessions SET logout_pending=0')
@@ -117,9 +120,9 @@ class Workers(Accounts):
 
 	async def test_disconnect_releases_work_then_reconnects(self):
 		clients = [Client(name='first'), Client(name='second')]
-		with patch.object(sessions, 'make_client', side_effect=clients), patch.object(sessions, 'backoff', AsyncMock()) as wait:
+		with patch.object(session_link, 'make_client', side_effect=clients), patch.object(session_link, 'backoff', AsyncMock()) as wait:
 			await sessions.start_session(2)
-			await sessions.wait_ready(2, 2)
+			await session_link.wait_ready(2, 2)
 			released = asyncio.Event()
 
 			async def work():
@@ -141,7 +144,7 @@ class Workers(Accounts):
 	async def test_connection_error_waits_as_telegram_asks_and_grows(self):
 		attempts = [Client(fail={'connect': errors.FloodWaitError(None, capture=40)}), Client(fail={'connect': OSError()}),
 			Client(fail={'connect': errors.AuthKeyUnregisteredError(None)})]
-		with patch.object(sessions, 'make_client', side_effect=attempts), patch.object(sessions, 'backoff', AsyncMock()) as wait, \
+		with patch.object(session_link, 'make_client', side_effect=attempts), patch.object(session_link, 'backoff', AsyncMock()) as wait, \
 				patch.object(health, 'note_disconnect') as note, self.assertLogs(level='WARNING'):
 			await sessions.watch(2)
 		self.assertEqual([call.args for call in wait.await_args_list], [(2, 0, 40), (2, 1, 0)])
@@ -158,20 +161,20 @@ class Workers(Accounts):
 
 		async def wait(tasks, timeout):
 			self.assertEqual(timeout, 30)
-			sessions.offline[2] = 1
+			session_link.offline[2] = 1
 			rounds.append(True)
 			asyncio.get_running_loop().call_later(.05, clients[1].disconnected.set_result, None)
 			return set(), set(tasks)
-		with patch.object(sessions, 'make_client', side_effect=clients), patch.object(sessions, 'backoff', AsyncMock()) as delay, \
+		with patch.object(session_link, 'make_client', side_effect=clients), patch.object(session_link, 'backoff', AsyncMock()) as delay, \
 				patch.object(asyncio, 'wait', wait), self.assertLogs(level='WARNING'):
 			await sessions.watch(2)
 		self.assertEqual(len(rounds), 1)
-		self.assertNotIn(2, sessions.offline)
+		self.assertNotIn(2, session_link.offline)
 		self.assertEqual([call.args[1] for call in delay.await_args_list], [0, 0])
 
 	async def test_unknown_failure_stops_once_and_alerts(self):
 		client = Client(fail={'connect': RuntimeError()})
-		with patch.object(sessions, 'make_client', return_value=client) as make, self.assertLogs(level='WARNING'):
+		with patch.object(session_link, 'make_client', return_value=client) as make, self.assertLogs(level='WARNING'):
 			await sessions.watch(2)
 		make.assert_called_once()
 		self.assertEqual(sessions.stopped[2], 'RuntimeError')
@@ -181,11 +184,11 @@ class Workers(Accounts):
 
 	async def test_crashed_worker_leaves_the_list_and_keeps_its_reason(self):
 		with patch.object(sessions, 'watch', AsyncMock(side_effect=LookupError)), self.assertLogs(level='ERROR'):
-			sessions.offline[2] = 5
+			session_link.offline[2] = 5
 			await sessions.start_session(2)
 			await self.reach(lambda: 2 not in sessions.workers)
 		self.assertEqual(sessions.stopped, {2: 'LookupError'})
-		self.assertNotIn(2, sessions.offline)
+		self.assertNotIn(2, session_link.offline)
 		sessions.stopped.clear()
 		with patch.object(sessions, 'watch', AsyncMock()):
 			await sessions.start_session(2)
@@ -196,7 +199,7 @@ class Workers(Accounts):
 		busy = sqlite3.OperationalError('database is locked')
 		with patch.object(models, 'get_session', AsyncMock(side_effect=[busy, OSError(), 'demo'])), \
 				patch.object(sessions.asyncio, 'sleep', AsyncMock()) as pause, self.assertLogs(level='WARNING') as log:
-			self.assertEqual(await sessions.read_session(2), 'demo')
+			self.assertEqual(await session_link.read_session(2), 'demo')
 		self.assertEqual([call.args[0] for call in pause.await_args_list], [1, 2])
 		self.assertEqual(len(log.records), 1)
 
@@ -222,29 +225,29 @@ class Workers(Accounts):
 		for uid in (2, 3):
 			client_events.seen[uid, 1, 1] = float('inf')
 			reply_target.remember(uid, 7, 1, 9)
-			sessions.ready[uid] = asyncio.Event()
+			session_link.ready[uid] = asyncio.Event()
 		self.addCleanup(client_events.seen.clear)
 		self.addCleanup(reply_target.drop_account, 3)
-		with patch.object(list_editor, 'drop_account') as drafts, patch.object(mute_incoming, 'clear_queues', AsyncMock()) as mutes, \
+		with patch.object(list_albums, 'drop_account') as drafts, patch.object(mute_incoming, 'clear_queues', AsyncMock()) as mutes, \
 				patch.object(linking, 'cancel', AsyncMock()) as link:
 			await sessions.stop_session(2)
 		drafts.assert_called_once_with(2)
 		mutes.assert_awaited_once_with(2)
 		link.assert_awaited_once_with(2)
 		self.assertEqual([key[0] for key in client_events.seen], [3])
-		self.assertEqual(set(sessions.ready), {3})
+		self.assertEqual(set(session_link.ready), {3})
 		self.assertIn(2, process_manager.blocked)
 
 	async def test_closing_a_client_forgets_its_media(self):
 		client = Client(fail={'disconnect': OSError()})
 		with patch.object(media_cache, 'discard_client') as forget, self.assertLogs(level='WARNING'):
-			await sessions.disconnect(client)
-			await sessions.disconnect(None)
+			await session_link.disconnect(client)
+			await session_link.disconnect(None)
 		forget.assert_called_once_with(client)
 
 	async def test_client_never_retries_on_its_own(self):
-		with patch.object(sessions, 'TelegramClient') as build, patch.multiple(config, API_ID=5, API_HASH='hash'):
-			sessions.make_client('')
+		with patch.object(session_link, 'TelegramClient') as build, patch.multiple(config, API_ID=5, API_HASH='hash'):
+			session_link.make_client('')
 		self.assertEqual(build.call_args.args[1:], (5, 'hash'))
 		self.assertEqual(build.call_args.kwargs, dict(auto_reconnect=False, connection_retries=0, request_retries=0,
 			raise_last_call_error=True, flood_sleep_threshold=0))
@@ -252,7 +255,7 @@ class Workers(Accounts):
 
 class Logout(Accounts):
 	async def logout(self, *clients):
-		with patch.object(sessions, 'make_client', side_effect=clients) as make:
+		with patch.object(session_link, 'make_client', side_effect=clients) as make:
 			result = await sessions.logout_client(2)
 		for call in make.call_args_list:
 			self.assertEqual(call.args, ('demo',))
@@ -342,7 +345,7 @@ class Removal(screens.ScreenCase):
 		self.assertIn(b'member_add', self.buttons())
 
 	async def test_confirmation_is_single_use_and_expires(self):
-		with patch.object(members, 'purge_member', AsyncMock(return_value=True)) as purge:
+		with patch.object(member_accounts, 'purge_member', AsyncMock(return_value=True)) as purge:
 			key, _ = await self.confirm()
 			purge.assert_awaited_once_with(2)
 			_, event = await self.confirm(key=key)
@@ -358,11 +361,11 @@ class Removal(screens.ScreenCase):
 
 	async def test_incomplete_purge_keeps_the_member_listed(self):
 		with patch.object(sessions, 'logout_client', AsyncMock(side_effect=OSError)), self.assertLogs(level='WARNING'):
-			self.assertIs(await members.purge_member(2), False)
+			self.assertIs(await member_accounts.purge_member(2), False)
 		self.assertTrue(await models.get_user(2))
 		self.assertFalse(await models.allowed(2))
 		with patch.object(sessions, 'logout_client', AsyncMock()), patch.object(ownership, 'forget', AsyncMock(return_value=False)):
-			self.assertIs(await members.purge_member(2), False)
+			self.assertIs(await member_accounts.purge_member(2), False)
 		self.assertTrue(await models.get_user(2))
 
 	async def test_linked_session_blocks_deleting_the_record(self):
@@ -371,7 +374,7 @@ class Removal(screens.ScreenCase):
 			await models.remove_user(2, require_signed_out=True)
 		self.assertTrue(await models.get_user(2))
 		with patch.object(sessions, 'logout_client', AsyncMock()):
-			self.assertIs(await members.purge_member(2), False)
+			self.assertIs(await member_accounts.purge_member(2), False)
 		self.assertEqual(await models.get_session(2), 'demo')
 
 	async def test_pause_remove_and_resume_change_access_and_session(self):
@@ -411,7 +414,7 @@ class Removal(screens.ScreenCase):
 			self.start.reset_mock()
 			await members.add_member_start(screens.event(1), self.bot)
 			entity = types.User(55, first_name='' if text == '55' else 'Dana', username='dana')
-			with patch.object(members, 'lookup_target', AsyncMock(return_value=entity)) as lookup:
+			with patch.object(member_accounts, 'lookup_target', AsyncMock(return_value=entity)) as lookup:
 				event = screens.event(1, text=f' {text} ')
 				await members.add_member_process(event, self.bot)
 			event.delete.assert_awaited_once_with()
@@ -423,11 +426,11 @@ class Removal(screens.ScreenCase):
 		await members.add_member_start(screens.event(1), self.bot)
 		for entity in (types.User(66, bot=True), types.User(66, deleted=True)):
 			ui.set_state(1, 'member_add')
-			with patch.object(members, 'lookup_target', AsyncMock(return_value=entity)):
+			with patch.object(member_accounts, 'lookup_target', AsyncMock(return_value=entity)):
 				await members.add_member_process(screens.event(1, text='66'), self.bot)
 			self.assertIsNone(await models.get_user(66))
 		ui.set_state(1, 'member_add')
-		with patch.object(members, 'lookup_target', AsyncMock(return_value=types.User(2, first_name='x'))):
+		with patch.object(member_accounts, 'lookup_target', AsyncMock(return_value=types.User(2, first_name='x'))):
 			await members.add_member_process(screens.event(1, text='2'), self.bot)
 		self.assertEqual(self.bot.edit_message.await_args.args[2], i18n.text(1, 'owner.member_exists'))
 		self.assertIsNone(ui.get_state(1))
@@ -435,7 +438,7 @@ class Removal(screens.ScreenCase):
 	async def test_failed_lookup_says_so_and_adds_nobody(self):
 		for outcome in (dict(return_value=None), dict(side_effect=OSError)):
 			ui.set_state(1, 'member_add')
-			with patch.object(members, 'lookup_target', AsyncMock(**outcome)):
+			with patch.object(member_accounts, 'lookup_target', AsyncMock(**outcome)):
 				await members.add_member_process(screens.event(1, text='@nobody'), self.bot)
 			call = self.bot.edit_message.await_args or self.bot.send_message.await_args
 			self.assertIn(i18n.text(1, 'owner.lookup_error'), call.args)
@@ -463,7 +466,7 @@ class LinkStart(screens.ScreenCase):
 		client = AsyncMock()
 		client.get_me.return_value = Row(id=2, bot=False)
 		client.session = Row(save=Mock(return_value='linked'))
-		with patch.object(sessions, 'wait_ready', AsyncMock(return_value=True)):
+		with patch.object(session_link, 'wait_ready', AsyncMock(return_value=True)):
 			await auth.complete(screens.event(), self.bot, dict(client=client))
 		self.assertTrue((await models.get_settings(2))['is_active'])
 		client.log_out.assert_not_awaited()

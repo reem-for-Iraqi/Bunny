@@ -10,8 +10,11 @@ import config
 from database import archive, models
 from handlers.common import guide as guide_screen, start
 from handlers.owner import advanced, commands, members
+from handlers.owner import member_accounts
+from handlers.owner import advanced_view, backup_job, restore_screen
 from handlers.user import lists, settings
 from handlers.user.report import REPORT_COMMENT, REPORT_LINKS, REPORT_REASON, flow, task
+from handlers.user.report import targets
 from managers import backups, health, list_notices, permissions, process_manager as jobs, recovery, session_manager as sessions
 from tests.test_functional_ui import ScreenCase as FunctionalScreen, event
 from utils import guide, localization as i18n, ui
@@ -434,19 +437,19 @@ class Members(ScreenCase):
 		self.assertEqual((self.text(), self.rows()), (t(1, 'owner.ask_member'), [[b'owner_members']]))
 		for number, fields, name in ((5, dict(first_name='A', username='u'), 'A'), (6, dict(first_name='', username='u'), 'u')):
 			ui.set_state(1, 'member_add')
-			with patch.object(members, 'lookup_target', AsyncMock(return_value=types.User(number, **fields))) as lookup:
+			with patch.object(member_accounts, 'lookup_target', AsyncMock(return_value=types.User(number, **fields))) as lookup:
 				await members.add_member_process(event(1, text=f' {number} '), self.bot)
 			lookup.assert_awaited_once_with(self.bot, number)
 			self.assertEqual((await models.get_user(number))['username'], name)
 			self.start.assert_awaited_with(number)
 		for number, fields in ((7, dict(bot=True)), (8, dict(deleted=True))):
 			ui.set_state(1, 'member_add')
-			with patch.object(members, 'lookup_target', AsyncMock(return_value=types.User(number, **fields))) as lookup:
+			with patch.object(member_accounts, 'lookup_target', AsyncMock(return_value=types.User(number, **fields))) as lookup:
 				await members.add_member_process(event(1, text='@name'), self.bot)
 			lookup.assert_awaited_once_with(self.bot, '@name')
 			self.assertIsNone(await models.get_user(number))
 		ui.set_state(1, 'member_add')
-		with patch.object(members, 'lookup_target', AsyncMock(return_value=None)):
+		with patch.object(member_accounts, 'lookup_target', AsyncMock(return_value=None)):
 			await members.add_member_process(event(1, text='@gone'), self.bot)
 		self.assertEqual((self.text(), self.rows(), ui.get_state(1)), (t(1, 'owner.lookup_error'), [[b'member_add']], None))
 
@@ -551,7 +554,7 @@ class Advanced(ScreenCase):
 	async def asyncSetUp(self):
 		await super().asyncSetUp()
 		self.enterContext(patch.object(recovery, 'rescue', False))
-		self.enterContext(patch.object(advanced, 'jobs', set()))
+		self.enterContext(patch.object(backup_job, 'jobs', set()))
 		self.enterContext(patch.object(advanced, 'confirmation', {}))
 		self.enterContext(patch.object(archive, 'password', return_value=b'x'))
 
@@ -568,7 +571,7 @@ class Advanced(ScreenCase):
 		for uid, private, owner in ((2, True, 1), (1, False, 1), (0, True, 0)):
 			with patch.object(config, 'OWNER_ID', owner):
 				click = self.click('menu', uid, private)
-				self.assertFalse(advanced.authorized(click))
+				self.assertFalse(advanced_view.authorized(click))
 				await advanced.handle(click, self.bot)
 				await advanced.policy_panel(click, self.bot, 'restrict_send')
 				click.answer.assert_not_awaited()
@@ -577,23 +580,23 @@ class Advanced(ScreenCase):
 
 	async def test_menu_and_rescue_menu(self):
 		ui.set_state(1, 'backup_bind')
-		self.assertEqual(await self.press('menu'), (advanced.label('title'), [[b'advanced_permissions'], [b'guide:manage'], [b'advanced_data'], [b'advanced_health'],
+		self.assertEqual(await self.press('menu'), (advanced_view.label('title'), [[b'advanced_permissions'], [b'guide:manage'], [b'advanced_data'], [b'advanced_health'],
 			[b'advanced_stop'], [b'main_menu']]))
 		self.assertIsNone(ui.get_state(1))
 		self.assertEqual(colours(self.shown()[1]), {b'advanced_stop': 'bg_danger'})
 		with patch.object(recovery, 'rescue', True):
 			for action in ('menu', 'permissions', 'stop', 'health', 'save', 'data'):
-				self.assertEqual(await self.press(action), (advanced.label('rescue'), [[b'advanced_restore']]))
+				self.assertEqual(await self.press(action), (advanced_view.label('rescue'), [[b'advanced_restore']]))
 			self.assertEqual((await self.press('restore'))[1], [[b'advanced_upload'], [b'advanced_menu']])
 			with patch.object(archive, 'password', side_effect=ValueError):
-				self.assertEqual(await self.press('restore'), (advanced.label('setup_required'), [[b'advanced_menu']]))
+				self.assertEqual(await self.press('restore'), (advanced_view.label('setup_required'), [[b'advanced_menu']]))
 
 	async def test_policy_colours_follow_the_stored_state(self):
 		self.enterContext(patch.object(permissions, 'loaded_store', None))
 		await self.press('restrict_kick')
 		self.assertEqual(permissions.restricted, {'kick'})
 		text, rows = await self.press('permissions')
-		self.assertEqual((text, rows), (advanced.label('permissions'), [[f'advanced_restrict_{name}'.encode()] for name in permissions.FEATURES] + [[b'advanced_menu']]))
+		self.assertEqual((text, rows), (advanced_view.label('permissions'), [[f'advanced_restrict_{name}'.encode()] for name in permissions.FEATURES] + [[b'advanced_menu']]))
 		colour = colours(self.shown()[1])
 		self.assertEqual({name for name in permissions.FEATURES if colour[f'advanced_restrict_{name}'.encode()] == 'bg_danger'}, {'kick'})
 		self.assertEqual(len(set(colour.values())), 2)
@@ -607,51 +610,51 @@ class Advanced(ScreenCase):
 		with patch.object(health, 'report', return_value='REPORT') as report:
 			self.assertEqual(await self.press('health'), ('REPORT', [[b'advanced_menu']]))
 		report.assert_called_once_with(1)
-		self.assertEqual(await self.press('data'), (advanced.label('data'), [[b'advanced_bind'], [b'advanced_save'], [b'advanced_restore'], [b'advanced_menu']]))
+		self.assertEqual(await self.press('data'), (advanced_view.label('data'), [[b'advanced_bind'], [b'advanced_save'], [b'advanced_restore'], [b'advanced_menu']]))
 		entries = [dict(id=1, stamp=0), dict(id=2, stamp=86400, partial=True), dict(id=3, stamp=86400 * 2)]
 		state = dict(channel=5, title='old', entries=entries)
 		with patch.object(backups, 'state', return_value=state), patch.object(backups, 'target', AsyncMock(return_value=Record(title='now'))) as target:
 			text, _ = await self.press('data')
-			self.assertEqual(text, advanced.label('channel', channel='now', last='1970-01-03 00:00:00 UTC · #3'))
-			self.assertEqual(self.buttons()[b'advanced_bind'], advanced.label('change'))
+			self.assertEqual(text, advanced_view.label('channel', channel='now', last='1970-01-03 00:00:00 UTC · #3'))
+			self.assertEqual(self.buttons()[b'advanced_bind'], advanced_view.label('change'))
 			self.assertIsNone(self.shown()[2]['parse_mode'])
 			target.side_effect = OSError
 			with self.assertLogs(level='WARNING'):
 				self.assertIn('old', (await self.press('data'))[0])
 			state.pop('title')
 			with self.assertLogs(level='WARNING'):
-				self.assertIn(advanced.label('unavailable'), (await self.press('data'))[0])
+				self.assertIn(advanced_view.label('unavailable'), (await self.press('data'))[0])
 			# النسخ الجزئية آخر القائمة، والأحدث أولًا.
 			text, rows = await self.press('restore')
-			self.assertEqual((text, rows), (advanced.label('choose'), [[b'advanced_pick_3'], [b'advanced_pick_1'], [b'advanced_pick_2'], [b'advanced_upload'], [b'advanced_data']]))
-			self.assertTrue(self.buttons()[b'advanced_pick_2'].startswith(advanced.label('partial') + ' '))
+			self.assertEqual((text, rows), (advanced_view.label('choose'), [[b'advanced_pick_3'], [b'advanced_pick_1'], [b'advanced_pick_2'], [b'advanced_upload'], [b'advanced_data']]))
+			self.assertTrue(self.buttons()[b'advanced_pick_2'].startswith(advanced_view.label('partial') + ' '))
 		with patch.object(backups, 'state', side_effect=ValueError):
 			self.assertEqual((await self.press('restore'))[1], [[b'advanced_upload'], [b'advanced_data']])
 
 	async def test_waiting_inputs_and_missing_password(self):
-		self.assertEqual(await self.press('bind'), (advanced.label('bind_prompt'), [[b'advanced_data']]))
+		self.assertEqual(await self.press('bind'), (advanced_view.label('bind_prompt'), [[b'advanced_data']]))
 		self.assertEqual(ui.get_state(1), 'backup_bind')
-		self.assertEqual(await self.press('upload'), (advanced.label('upload_prompt'), [[b'advanced_restore']]))
+		self.assertEqual(await self.press('upload'), (advanced_view.label('upload_prompt'), [[b'advanced_restore']]))
 		self.assertEqual(ui.get_state(1), 'backup_upload')
 		with patch.object(archive, 'password', side_effect=ValueError):
 			for action in ('save', 'restore', 'upload'):
-				self.assertEqual(await self.press(action), (advanced.label('setup_required'), [[b'advanced_data']]))
+				self.assertEqual(await self.press(action), (advanced_view.label('setup_required'), [[b'advanced_data']]))
 				self.assertIsNone(ui.get_state(1))
 
 	async def test_save_button_states(self):
-		self.assertEqual((await self.press('save'))[0], advanced.label('bind_prompt'))
-		with patch.object(backups, 'state', return_value=dict(channel=1)), patch.object(advanced, 'launch', return_value=True) as launch:
-			self.assertEqual(await self.press('save'), (advanced.label('saving'), [[b'advanced_data']]))
+		self.assertEqual((await self.press('save'))[0], advanced_view.label('bind_prompt'))
+		with patch.object(backups, 'state', return_value=dict(channel=1)), patch.object(backup_job, 'launch', return_value=True) as launch:
+			self.assertEqual(await self.press('save'), (advanced_view.label('saving'), [[b'advanced_data']]))
 			self.assertEqual(ui.get_state(1), 'backup_progress')
 			launch.return_value = False
-			self.assertEqual((await self.press('save'))[0], advanced.label('closing'))
+			self.assertEqual((await self.press('save'))[0], advanced_view.label('closing'))
 			self.assertIsNone(ui.get_state(1))
 			self.assertEqual(launch.call_count, 2)
 			async with backups.lock:
-				self.assertEqual((await self.press('save'))[0], advanced.label('busy'))
+				self.assertEqual((await self.press('save'))[0], advanced_view.label('busy'))
 			self.assertIsNone(ui.get_state(1))
-			advanced.jobs.add('running')
-			self.assertEqual((await self.press('save'))[0], advanced.label('busy'))
+			backup_job.jobs.add('running')
+			self.assertEqual((await self.press('save'))[0], advanced_view.label('busy'))
 			self.assertEqual(ui.get_state(1), 'backup_progress')
 			self.assertEqual(launch.call_count, 2)
 
@@ -662,9 +665,9 @@ class Advanced(ScreenCase):
 		failed.__cause__ = OSError()
 		complete = backups.RetentionFailed(False)
 		complete.__cause__ = OSError()
-		for result, expected, bad in ((False, advanced.label('saved'), False), (True, advanced.label('saved_partial'), False),
-				(OSError(), advanced.label('failure'), True), (failed, advanced.label('saved_partial') + '\n' + advanced.label('retention_warning'), True),
-				(complete, advanced.label('saved') + '\n' + advanced.label('retention_warning'), True)):
+		for result, expected, bad in ((False, advanced_view.label('saved'), False), (True, advanced_view.label('saved_partial'), False),
+				(OSError(), advanced_view.label('failure'), True), (failed, advanced_view.label('saved_partial') + '\n' + advanced_view.label('retention_warning'), True),
+				(complete, advanced_view.label('saved') + '\n' + advanced_view.label('retention_warning'), True)):
 			for watching in (True, False):
 				ui.set_state(1, 'backup_progress' if watching else None)
 				ui.last_messages[1] = 50
@@ -678,9 +681,9 @@ class Advanced(ScreenCase):
 						raise result
 					return result
 				with patch.object(backups, 'save', save), patch.object(ui, 'send_notification', AsyncMock()) as notice:
-					self.assertTrue(advanced.launch(self.bot))
-					await asyncio.gather(*advanced.jobs)
-				self.assertFalse(advanced.jobs)
+					self.assertTrue(backup_job.launch(self.bot))
+					await asyncio.gather(*backup_job.jobs)
+				self.assertFalse(backup_job.jobs)
 				self.assertEqual(seen, [int(watching)])
 				if watching:
 					self.assertEqual((self.bot.edit_message.await_args.args, self.rows()), ((1, 50, expected), [[b'advanced_data']]))
@@ -689,19 +692,19 @@ class Advanced(ScreenCase):
 				if notice.await_count:
 					notice.assert_awaited_once_with(1, expected, urgent=True)
 		self.bot.closing = True
-		self.assertIs(advanced.launch(self.bot), False)
+		self.assertIs(backup_job.launch(self.bot), False)
 
 	async def test_stop_question_expires_and_works_once(self):
-		self.assertEqual(await self.press('stop'), (advanced.label('none'), [[b'advanced_menu']]))
+		self.assertEqual(await self.press('stop'), (advanced_view.label('none'), [[b'advanced_menu']]))
 		with patch.object(jobs, 'member_counts', return_value=(3, 2)), patch.object(jobs, 'stop_members', AsyncMock(return_value=3)) as stop:
 			text, rows = await self.press('stop')
 			token = advanced.confirmation['token']
 			self.assertRegex(token, '^[0-9a-f]{16}$')
-			self.assertEqual((text, rows), (advanced.label('confirm_stop', count=3, users=2), [[f'advanced_halt_{token}'.encode()], [b'advanced_cancel']]))
+			self.assertEqual((text, rows), (advanced_view.label('confirm_stop', count=3, users=2), [[f'advanced_halt_{token}'.encode()], [b'advanced_cancel']]))
 			self.assertAlmostEqual(advanced.confirmation['expires'] - time.monotonic(), 60, delta=1)
 			await self.press('halt_wrong')
 			stop.assert_not_awaited()
-			self.assertEqual((await self.press('halt_' + token))[0], advanced.label('stopped', count=3))
+			self.assertEqual((await self.press('halt_' + token))[0], advanced_view.label('stopped', count=3))
 			await self.press('halt_' + token)
 			stop.assert_awaited_once_with()
 			await self.press('stop')
@@ -717,16 +720,16 @@ class Advanced(ScreenCase):
 		with patch.object(backups, 'state', return_value=dict(entries=[item])), patch.object(recovery, 'preview', AsyncMock(return_value=(2, 9, 'tok'))) as preview:
 			text, rows = await self.press('pick_7')
 			preview.assert_awaited_once_with(self.bot, item, None)
-			self.assertEqual((text, rows), (advanced.stamp(item) + '\n' + advanced.label('confirm_restore', members=2, files=9), [[b'advanced_apply_tok'], [b'advanced_cancel_restore_tok']]))
+			self.assertEqual((text, rows), (advanced_view.stamp(item) + '\n' + advanced_view.label('confirm_restore', members=2, files=9), [[b'advanced_apply_tok'], [b'advanced_cancel_restore_tok']]))
 			with self.assertLogs(level='ERROR'):
-				self.assertEqual(await self.press('pick_8'), (advanced.label('failure'), [[b'advanced_restore']]))
+				self.assertEqual(await self.press('pick_8'), (advanced_view.label('failure'), [[b'advanced_restore']]))
 		with patch.object(recovery, 'pending', dict(token='tok')), patch.object(recovery, 'discard') as discard:
 			count = len(self.bot.mock_calls)
 			for action in ('cancel_restore_old', 'cancel_restore', 'cancel_restore_'):
 				await self.press(action)
 			self.assertEqual(len(self.bot.mock_calls), count)
 			discard.assert_not_called()
-			self.assertEqual((await self.press('cancel_restore_tok'))[0], advanced.label('choose'))
+			self.assertEqual((await self.press('cancel_restore_tok'))[0], advanced_view.label('choose'))
 			discard.assert_called_once_with()
 
 	async def test_restore_outcomes(self):
@@ -735,14 +738,14 @@ class Advanced(ScreenCase):
 		async def disconnect():
 			closed.set()
 		self.bot.disconnect = disconnect
-		restored, warning = advanced.label('restored'), advanced.label('restored') + '\n' + advanced.label('cleanup_warning')
+		restored, warning = advanced_view.label('restored'), advanced_view.label('restored') + '\n' + advanced_view.label('cleanup_warning')
 		for result, rescue, text, restart in ((True, False, restored, False), (False, False, warning, False), (True, True, restored, True),
-				(recovery.RestartRequired(), False, advanced.label('restart_warning'), True)):
+				(recovery.RestartRequired(), False, advanced_view.label('restart_warning'), True)):
 			closed.clear()
 			ui.last_messages[1] = 123
 
 			async def confirm(token):
-				self.assertEqual((token, self.text()), ('tok', advanced.label('restoring')))
+				self.assertEqual((token, self.text()), ('tok', advanced_view.label('restoring')))
 				ui.last_messages.pop(1)
 				if isinstance(result, Exception):
 					raise result
@@ -753,10 +756,10 @@ class Advanced(ScreenCase):
 				await asyncio.sleep(0)
 			self.assertEqual((closed.is_set(), ui.last_messages[1]), (restart, 123))
 		with patch.object(recovery, 'confirm', AsyncMock(side_effect=ValueError)), self.assertLogs(level='ERROR'):
-			self.assertEqual(await self.press('apply_tok'), (advanced.label('failure'), [[b'advanced_restore']]))
-		with patch.object(recovery, 'confirm', AsyncMock(return_value=True)), patch.object(advanced, 'show', AsyncMock(side_effect=OSError)), \
+			self.assertEqual(await self.press('apply_tok'), (advanced_view.label('failure'), [[b'advanced_restore']]))
+		with patch.object(recovery, 'confirm', AsyncMock(return_value=True)), patch.object(advanced_view, 'show', AsyncMock(side_effect=OSError)), \
 				patch.object(ui, 'send_notification', AsyncMock()) as notice, self.assertLogs(level='WARNING'):
-			await advanced.apply_restore(self.click(''), self.bot, 'tok')
+			await restore_screen.apply_restore(self.click(''), self.bot, 'tok')
 		notice.assert_awaited_once_with(1, restored, urgent=True)
 
 	async def test_typed_channel_and_uploaded_file(self):
@@ -767,10 +770,10 @@ class Advanced(ScreenCase):
 			await advanced.receive(typed(text, uid), self.bot)
 			self.assertEqual(ui.get_state(1), state)
 		self.assertFalse(self.bot.mock_calls)
-		for state, problem, expected in (('backup_bind', None, (advanced.label('data'), b'advanced_menu')),
-				('backup_bind', ValueError, (advanced.label('bind_failed'), b'advanced_data')),
-				('backup_upload', None, (advanced.label('confirm_restore', members=1, files=2), b'advanced_cancel_restore_tok')),
-				('backup_upload', ValueError, (advanced.label('failure'), b'advanced_restore'))):
+		for state, problem, expected in (('backup_bind', None, (advanced_view.label('data'), b'advanced_menu')),
+				('backup_bind', ValueError, (advanced_view.label('bind_failed'), b'advanced_data')),
+				('backup_upload', None, (advanced_view.label('confirm_restore', members=1, files=2), b'advanced_cancel_restore_tok')),
+				('backup_upload', ValueError, (advanced_view.label('failure'), b'advanced_restore'))):
 			ui.set_state(1, state)
 			message = typed()
 			with patch.object(backups, 'bind', AsyncMock(side_effect=problem)) as bind, \
@@ -808,9 +811,9 @@ class Reports(ScreenCase):
 	def test_link_limits(self):
 		for text, expected in (('https://t.me/name/1', ('name', 1)), ('https://t.me/c/5/2147483647', ('c/5', 2 ** 31 - 1)), ('https://t.me/name/2147483648', None),
 				('https://t.me/name/0', None), ('https://t.me/c/0/5', None), ('http://t.me/name/1', None), ('https://t.me/name/1?x', None), ('x', None)):
-			self.assertEqual(flow.parse_link(text), expected, text)
-		self.assertEqual(flow.unique(' a \n\na\nb'), ['a', 'b'])
-		self.assertEqual(flow.unique(None), [])
+			self.assertEqual(targets.parse_link(text), expected, text)
+		self.assertEqual(targets.unique(' a \n\na\nb'), ['a', 'b'])
+		self.assertEqual(targets.unique(None), [])
 		self.assertEqual(flow.preview(list('abcdefghij')), '\n'.join('abcdefghij'))
 		self.assertEqual(flow.preview(list('abcdefghijk')), '\n'.join('abcdefghij…'))
 
@@ -827,10 +830,10 @@ class Reports(ScreenCase):
 		self.client.get_input_entity.side_effect = lambda target: types.InputPeerChannel(5, 1) if target == '@name' else types.InputPeerUser(3, 1)
 		self.assertEqual(await self.send('https://t.me/user/2'), (t(2, 'report.no_access', link='https://t.me/user/2'), cancel))
 		self.assertEqual(ui.get_data(2)['links'], [('name', 1)])
-		self.assertIsNone(await flow.resolve_channel(self.client, 'c/9'))
+		self.assertIsNone(await targets.resolve_channel(self.client, 'c/9'))
 		self.client.get_input_entity.side_effect = None
-		self.assertIsNone(await flow.resolve_channel(self.client, 'c/9'))
-		self.assertEqual(await flow.resolve_channel(self.client, 'c/5'), types.InputPeerChannel(5, 1))
+		self.assertIsNone(await targets.resolve_channel(self.client, 'c/9'))
+		self.assertEqual(await targets.resolve_channel(self.client, 'c/5'), types.InputPeerChannel(5, 1))
 		with patch.object(config, 'REPORT_MAX_LINKS', 2):
 			self.assertEqual((await self.send('https://t.me/name/2\nhttps://t.me/name/3'))[0], t(2, 'report.many', max=2))
 			self.assertEqual(ui.get_data(2)['links'], [])

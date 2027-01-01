@@ -4,7 +4,8 @@ from types import SimpleNamespace as Record
 from unittest.mock import AsyncMock, patch
 
 from database import models
-from handlers.user import interaction_reply, sending_task
+from handlers.user import interaction_reply
+from handlers.user import item_sender
 from managers import client_events, process_manager
 from tests.support import Case
 
@@ -20,7 +21,7 @@ class Album(Case):
 		await super().asyncSetUp()
 		self.enterContext(patch.object(client_events, 'ALBUM_DELAY', 0))
 		self.enterContext(patch.multiple(client_events, albums={}))
-		self.send = self.enterContext(patch.object(sending_task, 'send_item'))
+		self.send = self.enterContext(patch.object(item_sender, 'send_item'))
 
 	async def deliver(self, events):
 		# R11: انتظار حتمي حتى ينتهي تجميع الألبوم ومعالجته بدل مهلة ثابتة قد تقصر تحت البطء.
@@ -71,10 +72,10 @@ class Album(Case):
 		await models.add_muted_user(2, 7, 'lab', 5, 'test')
 		await models.add_list(2, 'lab', ['A', 'B'])
 		await models.update_settings(2, mute_reply=1, active_list_id=1)
-		self.enterContext(patch.object(sending_task, 'send_item'))
+		self.enterContext(patch.object(item_sender, 'send_item'))
 		failing = part(2, 71, delete=AsyncMock(side_effect=RuntimeError('denied')))
 		parts = [part(1, 71), failing, part(3, 71)]
 		await self.deliver(parts)
 		for event in parts:
 			event.delete.assert_awaited_once()
-		sending_task.send_item.assert_not_awaited()
+		item_sender.send_item.assert_not_awaited()

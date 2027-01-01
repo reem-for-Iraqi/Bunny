@@ -8,6 +8,7 @@ from telethon import Button, types, events, errors
 from database import db, models
 from handlers.user import previous_owner, transfer_checks as checks, transfer_delete as decision, auth
 from handlers.user.report import flow, task, REPORT_LINKS, REPORT_REASON
+from handlers.user.report import targets
 from managers import linking, session_manager as sessions
 from tests.test_events import notice
 from tests.test_transfer_delete import Client
@@ -191,7 +192,7 @@ class PrivateForms(Case):
 
 	async def test_report_input_empty_invalid_or_offline(self):
 		for link in ['https://t.me/c/0/12', 'https://t.me/test/0', 'https://t.me/test/2147483648']:
-			self.assertIsNone(flow.parse_link(link))
+			self.assertIsNone(targets.parse_link(link))
 		self.assertTrue(flow.preview(list('abcdefghijk')).endswith('…'))
 		event = message(' ')
 		event.delete.side_effect = OSError

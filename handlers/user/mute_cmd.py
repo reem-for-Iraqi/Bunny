@@ -2,8 +2,10 @@ import logging
 from telethon import errors
 from database import models
 from handlers.user.delete.commands import reply_target
-from handlers.user.mute_incoming import ask_group, mark_muted, unmuted
-from managers import client_events
+from handlers.user.mute_incoming import unmuted
+from handlers.user.mute_confirm import ask_group
+from handlers.user.mute_order import mark_muted
+from managers import event_info
 from utils import localization as i18n
 from utils.ui import discard, send_notification
 
@@ -35,7 +37,7 @@ async def find_target(event, muting):
 	except Exception as exc:
 		logging.warning('Mute target lookup failed: %s', type(exc).__name__)
 		message = None
-	target = client_events.identity(message) if message else None
+	target = event_info.identity(message) if message else None
 	if not target:
 		return None, None, 'unknown'
 	if muting and await missing_right(event):

@@ -10,6 +10,7 @@ from telethon import types
 from database import db, models
 from handlers.common import start
 from handlers.owner import commands, members
+from handlers.owner import member_accounts
 from handlers.user import list_editor as editor, lists, settings
 from managers import list_notices, permissions, session_manager as sessions
 from tests.support import Case
@@ -239,7 +240,7 @@ class Membership(ScreenCase):
 			return next(key for key in self.buttons() if key.startswith(b'member_confirm_2_'))
 		first = await request()
 		current = await request()
-		with patch.object(members, 'purge_member', return_value=True) as purge:
+		with patch.object(member_accounts, 'purge_member', return_value=True) as purge:
 			for key in (b'member_confirm_2', first):
 				await members.member_manage(event(1, key), self.bot)
 			ui.get_data(1)['expires'] = 0
@@ -254,7 +255,7 @@ class Membership(ScreenCase):
 		await models.add_list(1, 'public', ['b'], is_ready=True)
 		await models.add_list(1, 'own', ['c'])
 		with patch.object(sessions, 'logout_client', return_value=False):
-			self.assertTrue(await members.purge_member(2))
+			self.assertTrue(await member_accounts.purge_member(2))
 		self.assertIsNone(await models.get_user(2))
 		self.assertIsNone(await models.get_settings(2))
 		self.assertFalse(await models.get_lists(2))

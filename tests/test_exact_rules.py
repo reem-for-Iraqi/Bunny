@@ -16,6 +16,8 @@ from database import db, models
 from handlers.user import kick_all, mute_incoming, reply_target
 from managers import (access, alerts, backups, client_events, health, keep_online, keywords, linking, list_notices, media_cache, ownership, permissions,
 	process_manager as jobs, recovery, session_manager as sessions)
+from managers import ownership_check, ownership_notice, ownership_store
+from managers import command_router, event_info
 from tests.support import Case
 from tests.test_transfer_guard import START
 from utils import localization as i18n, ui
@@ -141,10 +143,10 @@ class Routing(Case):
 		self.assertIs(client_events.mute_hook(1, client_events.owner_hooks), client_events.owner_hooks['mute'])
 
 	def test_event_summary_defaults(self):
-		plain = client_events.classify(Record(chat_id=1, message=Record()))
+		plain = event_info.classify(Record(chat_id=1, message=Record()))
 		self.assertEqual((plain.sender_id, plain.identity, plain.outgoing, plain.forwarded, plain.grouped_id, plain.is_group, plain.bot, plain.album),
 			(None, None, False, False, None, False, False, False))
-		full = client_events.classify(Record(chat_id=1, sender_id=None, sender_chat=Record(id=8), out=True, is_group=True, parts=[1], chat=Record(bot=True),
+		full = event_info.classify(Record(chat_id=1, sender_id=None, sender_chat=Record(id=8), out=True, is_group=True, parts=[1], chat=Record(bot=True),
 			message=Record(fwd_from=object(), grouped_id=3)))
 		self.assertEqual((full.identity, full.outgoing, full.forwarded, full.grouped_id, full.is_group, full.bot, full.album), (8, True, True, 3, True, True, True))
 
@@ -157,7 +159,7 @@ class Routing(Case):
 				return answers.get(name, False)
 			return run
 		hooks = {name: hook(name) for name in ('transfer', 'monitor', 'mute')}
-		with patch.object(client_events, 'outgoing', AsyncMock(side_effect=lambda *args: calls.append('outgoing'))):
+		with patch.object(command_router, 'outgoing', AsyncMock(side_effect=lambda *args: calls.append('outgoing'))):
 			await client_events.route_message(event, uid, hooks)
 		return calls
 
@@ -171,7 +173,7 @@ class Routing(Case):
 		self.assertEqual(await self.route(forwarded), ['mute'])
 		forwarded.out = True
 		self.assertEqual(await self.route(forwarded), [])
-		with patch.object(client_events, 'outgoing', AsyncMock()) as outgoing:
+		with patch.object(command_router, 'outgoing', AsyncMock()) as outgoing:
 			await client_events.route_message(self.event(), 2, {})
 			outgoing.assert_not_awaited()
 
@@ -216,18 +218,18 @@ class Routing(Case):
 		with patch.object(client_events, 'dispatch', AsyncMock()) as dispatch, patch.object(jobs, 'start', AsyncMock()) as start:
 			for word, feature in ((mute, 'mute'), (unmute, 'unmute')):
 				event = self.event(out=True, text=word)
-				await client_events.outgoing(event, 2)
+				await command_router.outgoing(event, 2)
 				self.assertEqual(dispatch.await_args.args[:2], (2, feature))
 				dispatch.reset_mock()
 			replying = self.event(out=True, text='other words')
 			replying.message.reply_to_msg_id = 3
-			await client_events.outgoing(replying, 2)
+			await command_router.outgoing(replying, 2)
 			dispatch.assert_not_awaited()
 			start.assert_not_awaited()
 			with patch.object(kick_all, 'handle_kickall', AsyncMock()) as kickall:
 				event = self.event(out=True, text=kick)
 				event.delete.side_effect = OSError
-				await client_events.outgoing(event, 2)
+				await command_router.outgoing(event, 2)
 				self.assertEqual(start.await_args.args[:3], (2, 20, 'kick'))
 				with self.assertLogs(level='WARNING'):
 					await start.await_args.args[3]
@@ -237,7 +239,7 @@ class Routing(Case):
 		commands = await models.get_commands()
 		await models.update_commands(repeat_keyword=commands['mention_keyword'])
 		with patch.object(ui, 'send_notification', AsyncMock()) as notice, patch.object(jobs, 'start', AsyncMock()) as start:
-			await client_events.outgoing(self.event(out=True, text=commands['mention_keyword']), 2)
+			await command_router.outgoing(self.event(out=True, text=commands['mention_keyword']), 2)
 		notice.assert_not_awaited()
 		start.assert_not_awaited()
 
@@ -245,11 +247,11 @@ class Routing(Case):
 		commands = await models.get_commands()
 		await models.update_settings(2, reply_status='continuous')
 		with patch.object(jobs, 'tag') as tag, patch('handlers.user.start_cmd.process_start_command', AsyncMock()) as start:
-			await client_events.prepare_send(self.event(), 2, 'start_keyword', commands, 'x', '  x')
+			await command_router.prepare_send(self.event(), 2, 'start_keyword', commands, 'x', '  x')
 			tag.assert_called_once_with('send', replace=True)
 			self.assertEqual(start.await_args.args[3], 'x')
 			await models.update_settings(2, reply_status='interaction')
-			await client_events.prepare_send(self.event(), 2, 'start_keyword', commands, 'x', 'x')
+			await command_router.prepare_send(self.event(), 2, 'start_keyword', commands, 'x', 'x')
 			tag.assert_called_with('interaction', replace=True)
 
 	async def test_only_an_official_upgrade_moves_records(self):
@@ -345,8 +347,10 @@ class Policy(Case):
 class Reminders(Case):
 	async def asyncSetUp(self):
 		await super().asyncSetUp()
-		self.enterContext(patch.multiple(ownership, users={}, tasks={}, wakes={}, views={}, quiet={}, no_profile=set(), working=set(), loaded=None, writable=True,
-			CONFIRM_SECONDS=0))
+		self.enterContext(patch.multiple(ownership_store, users={}, views={}, loaded=None, writable=True))
+		self.enterContext(patch.multiple(ownership, tasks={}, wakes={}, CONFIRM_SECONDS=0))
+		self.enterContext(patch.multiple(ownership_check, quiet={}))
+		self.enterContext(patch.multiple(ownership_notice, no_profile=set(), working=set()))
 		self.enterContext(patch.multiple(permissions, restricted=set(), member_restricted=set()))
 		self.bot = AsyncMock()
 		self.bot.send_message.side_effect = lambda *args, **kwargs: Record(id=self.bot.send_message.await_count)
@@ -355,7 +359,7 @@ class Reminders(Case):
 	async def item(self, number=501, uid=2, **values):
 		chat = types.Channel(number, f'chat {number}', types.ChatPhotoEmpty(), None, creator=True, access_hash=number, broadcast=True)
 		token = await ownership.add(uid, chat, 9, None, START)
-		ownership.users[uid]['items'][token].update(values)
+		ownership_store.users[uid]['items'][token].update(values)
 		return token
 
 	def stored(self):
@@ -365,8 +369,8 @@ class Reminders(Case):
 		"""What a new process sees: only the file."""
 		for name in ('users', 'tasks', 'wakes', 'views'):
 			getattr(ownership, name).clear()
-		ownership.working.clear()
-		ownership.loaded = None
+		ownership_notice.working.clear()
+		ownership_store.loaded = None
 
 	async def test_every_entry_reads_the_file_first(self):
 		self.enterContext(patch.object(ownership, 'start'))
@@ -376,7 +380,7 @@ class Reminders(Case):
 		ownership.start.assert_called_once_with(2)
 		await self.restart()
 		await ownership.resume(2)
-		self.assertIn(2, ownership.users)
+		self.assertIn(2, ownership_store.users)
 		await self.restart()
 		await db.execute('UPDATE users SET is_approved=0 WHERE user_id=2')
 		await ownership.suspend(2)
@@ -387,8 +391,8 @@ class Reminders(Case):
 
 	async def test_pressed_button_after_restart(self):
 		tokens = [await self.item(501), await self.item(502)]
-		ownership.users[2]['notice'] = 70
-		await ownership.save()
+		ownership_store.users[2]['notice'] = 70
+		await ownership_store.save()
 		await self.restart()
 		event = Record(sender_id=2, message_id=66, data=f'transfer_ok_{tokens[0]}'.encode(), answer=AsyncMock())
 		with patch.object(ownership.asyncio, 'sleep', AsyncMock()) as pause:
@@ -403,21 +407,21 @@ class Reminders(Case):
 		self.assertIs(self.bot.send_message.await_args.kwargs.get('silent'), True)
 
 	async def test_file_from_another_place_replaces_old_memory(self):
-		ownership.users[7] = dict(notice=None, items={})
-		ownership.views[7] = {}
-		await ownership.ready()
-		self.assertEqual((ownership.users, ownership.views), ({}, {}))
+		ownership_store.users[7] = dict(notice=None, items={})
+		ownership_store.views[7] = {}
+		await ownership_store.ready()
+		self.assertEqual((ownership_store.users, ownership_store.views), ({}, {}))
 
 	async def test_unwritable_store_keeps_memory_and_says_so(self):
 		await self.item()
-		with patch.object(ownership.snapshots, 'atomic', side_effect=OSError), self.assertLogs(level='ERROR'):
-			self.assertIs(await ownership.save(), False)
+		with patch.object(ownership_store.snapshots, 'atomic', side_effect=OSError), self.assertLogs(level='ERROR'):
+			self.assertIs(await ownership_store.save(), False)
 			self.assertIs(await ownership.forget(2), False)
-		self.assertIn(2, ownership.users)
-		with patch.object(ownership, 'writable', False), patch.object(ownership.snapshots, 'atomic') as write:
-			self.assertIs(await ownership.save(), False)
+		self.assertIn(2, ownership_store.users)
+		with patch.object(ownership_store, 'writable', False), patch.object(ownership_store.snapshots, 'atomic') as write:
+			self.assertIs(await ownership_store.save(), False)
 			write.assert_not_called()
-			ownership.users.clear()
+			ownership_store.users.clear()
 			self.assertIs(await ownership.forget(2), False)
 
 	async def test_result_of_protection_is_saved_and_wakes_the_task(self):
@@ -427,7 +431,7 @@ class Reminders(Case):
 			start.assert_called_once_with(2, now=True)
 		saved = self.stored()['2']['items'][token]
 		self.assertEqual((saved['acted'], saved['complete'], len(token)), (True, False, 16))
-		self.assertNotIn(token, ownership.working)
+		self.assertNotIn(token, ownership_notice.working)
 
 	async def test_pause_tells_a_new_incident_from_a_period(self):
 		ownership.wakes[2] = asyncio.Event()
@@ -441,7 +445,7 @@ class Reminders(Case):
 		await models.save_session(2, 'x')
 		await models.update_settings(2, block_transfer=1)
 		token = await self.item()
-		ownership.working.discard(token)
+		ownership_notice.working.discard(token)
 		released = []
 
 		async def pause(uid):
@@ -453,11 +457,11 @@ class Reminders(Case):
 			ownership.start(2)
 			await asyncio.sleep(0)
 			task = ownership.tasks[2]
-			ownership.no_profile.update((2, 3))
-			ownership.views.update({2: {}, 3: {}})
+			ownership_notice.no_profile.update((2, 3))
+			ownership_store.views.update({2: {}, 3: {}})
 			await ownership.halt(2)
 			self.assertEqual((released, task.done()), ([2], True))
-			self.assertEqual((ownership.tasks, ownership.wakes, ownership.views, ownership.no_profile), ({}, {}, {3: {}}, {3}))
+			self.assertEqual((ownership.tasks, ownership.wakes, ownership_store.views, ownership_notice.no_profile), ({}, {}, {3: {}}, {3}))
 			await ownership.halt(2)
 			ownership.start(2)
 			task = ownership.tasks[2]
@@ -480,14 +484,14 @@ class Reminders(Case):
 	async def test_telegram_wait_is_respected_exactly(self):
 		clock = Record(monotonic=lambda: clock.now, now=0.0)
 		client = AsyncMock(side_effect=[errors.FloodWaitError(None, capture=5), 'ok', 'ok'])
-		with patch.object(ownership, 'time', clock):
-			self.assertIsNone(await ownership.ask(2, client, 'x'))
+		with patch.object(ownership_store, 'time', clock):
+			self.assertIsNone(await ownership_check.ask(2, client, 'x'))
 			clock.now = 5.9
-			self.assertIsNone(await ownership.ask(2, client, 'x'))
+			self.assertIsNone(await ownership_check.ask(2, client, 'x'))
 			client.assert_awaited_once()
-			self.assertEqual(await ownership.ask(3, client, 'x'), 'ok')
+			self.assertEqual(await ownership_check.ask(3, client, 'x'), 'ok')
 			clock.now = 6
-			self.assertEqual(await ownership.ask(2, client, 'x'), 'ok')
+			self.assertEqual(await ownership_check.ask(2, client, 'x'), 'ok')
 
 	async def test_one_refused_chat_does_not_hide_the_rest(self):
 		items = [dict(chat=number, hash=1) for number in (5, 6, 7)]
@@ -497,54 +501,54 @@ class Reminders(Case):
 			if 6 in ids:
 				raise errors.ChannelPrivateError(None)
 			return Record(chats=[Record(id=number) for number in ids])
-		found = await ownership.fetch(2, client, items)
+		found = await ownership_check.fetch(2, client, items)
 		self.assertEqual((set(found), found[6], found[5].id), ({5, 6, 7}, None, 5))
-		self.assertEqual(set(await ownership.fetch(2, client, items[:2])), {5, 6})
-		self.assertEqual(await ownership.fetch(2, AsyncMock(side_effect=errors.BadRequestError(None, 'x')), items[:1]), {})
+		self.assertEqual(set(await ownership_check.fetch(2, client, items[:2])), {5, 6})
+		self.assertEqual(await ownership_check.fetch(2, AsyncMock(side_effect=errors.BadRequestError(None, 'x')), items[:1]), {})
 		with self.assertLogs(level='WARNING'):
-			self.assertEqual(await ownership.fetch(2, AsyncMock(side_effect=OSError), items), {})
+			self.assertEqual(await ownership_check.fetch(2, AsyncMock(side_effect=OSError), items), {})
 
 	async def test_refusal_proof(self):
 		item = dict(chat=5, hash=6)
 		for answer, proven in ((errors.ChannelPrivateError(None), True), (errors.UserNotParticipantError(None), True), (errors.BadRequestError(None, 'x'), False), (None, False)):
 			client = AsyncMock(side_effect=answer)
-			self.assertIs(await ownership.excluded(2, client, item), proven)
+			self.assertIs(await ownership_check.excluded(2, client, item), proven)
 			request = client.await_args.args[0]
 			self.assertIsInstance(request, functions.channels.GetParticipantRequest)
 			self.assertEqual((request.channel.channel_id, request.channel.access_hash), (5, 6))
 
 	async def test_checked_state_is_saved_only_when_it_changes(self):
 		kept, gone, unknown = await self.item(501, hold=False), await self.item(502), await self.item(503)
-		items = dict(ownership.users[2]['items'])
+		items = dict(ownership_store.users[2]['items'])
 
 		def chat(title):
 			return {501: types.Channel(501, title, types.ChatPhotoEmpty(), None, creator=True, username='open')}
-		with patch.object(ownership, 'save', AsyncMock()) as save:
-			await ownership.apply_verdicts(2, items, {kept: True, unknown: None}, chat('chat 501'), {9: 'former'})
+		with patch.object(ownership_store, 'save', AsyncMock()) as save:
+			await ownership_check.apply_verdicts(2, items, {kept: True, unknown: None}, chat('chat 501'), {9: 'former'})
 			save.assert_not_awaited()
-			self.assertEqual(ownership.views[2][kept], dict(link='open', former='former'))
-			await ownership.apply_verdicts(2, items, {kept: True}, chat('renamed'), {})
+			self.assertEqual(ownership_store.views[2][kept], dict(link='open', former='former'))
+			await ownership_check.apply_verdicts(2, items, {kept: True}, chat('renamed'), {})
 			save.assert_awaited_once_with()
-			self.assertEqual(ownership.users[2]['items'][kept]['name'], 'renamed')
+			self.assertEqual(ownership_store.users[2]['items'][kept]['name'], 'renamed')
 			items[kept]['hold'] = True
-			await ownership.apply_verdicts(2, items, {kept: True}, chat('renamed'), {})
+			await ownership_check.apply_verdicts(2, items, {kept: True}, chat('renamed'), {})
 			self.assertEqual((save.await_count, items[kept]['hold']), (2, False))
-			await ownership.apply_verdicts(2, items, {gone: False, 'closed': False}, {}, {})
-			self.assertEqual((save.await_count, set(ownership.users[2]['items'])), (3, {kept, unknown}))
+			await ownership_check.apply_verdicts(2, items, {gone: False, 'closed': False}, {}, {})
+			self.assertEqual((save.await_count, set(ownership_store.users[2]['items'])), (3, {kept, unknown}))
 
 	async def test_texts_and_buttons(self):
-		self.assertEqual(ownership.title(dict(name=' a  b ' + 'x' * 200)), 'a b ' + 'x' * 124)
+		self.assertEqual(ownership_notice.title(dict(name=' a  b ' + 'x' * 200)), 'a b ' + 'x' * 124)
 		view = dict(link=None, former=None)
 		item = dict(former=9)
-		button = ownership.former_button(item, view, 'label', True)
+		button = ownership_notice.former_button(item, view, 'label', True)
 		self.assertEqual((button.type.user_id.user_id, button.type.user_id.access_hash, button.text), (9, 0, 'label'))
-		self.assertIsNone(ownership.former_button(item, view, 'label', False))
-		self.assertIsNone(ownership.former_button(dict(former=None), view, 'label', True))
-		self.assertEqual(ownership.former_button(item, dict(former='name'), 'label', False).type.url, 'https://t.me/name')
+		self.assertIsNone(ownership_notice.former_button(item, view, 'label', False))
+		self.assertIsNone(ownership_notice.former_button(dict(former=None), view, 'label', True))
+		self.assertEqual(ownership_notice.former_button(item, dict(former='name'), 'label', False).type.url, 'https://t.me/name')
 		tokens = [await self.item(501, acted=True, complete=True), await self.item(502, acted=False, complete=False)]
-		ownership.working.clear()
-		ownership.views[2] = {tokens[0]: view}
-		text, rows = ownership.render(2)
+		ownership_notice.working.clear()
+		ownership_store.views[2] = {tokens[0]: view}
+		text, rows = ownership_notice.render(2)
 		blocks = text.split('\n\n')
 
 		def say(key, **values):
@@ -555,28 +559,28 @@ class Reminders(Case):
 
 	async def test_dropped_account_leaves_no_view(self):
 		token = await self.item()
-		ownership.working.discard(token)
-		self.assertIs(await ownership.deliver(2), True)
-		await ownership.drop(2)
-		self.assertEqual((ownership.users, ownership.views, self.stored()), ({}, {}, {}))
+		ownership_notice.working.discard(token)
+		self.assertIs(await ownership_notice.deliver(2), True)
+		await ownership_notice.drop(2)
+		self.assertEqual((ownership_store.users, ownership_store.views, self.stored()), ({}, {}, {}))
 		self.bot.delete_messages.assert_awaited_once_with(2, 1)
-		self.assertIs(await ownership.deliver(2), False)
+		self.assertIs(await ownership_notice.deliver(2), False)
 		with patch.object(sessions, 'bot_client', None):
-			self.assertIsNone(await ownership.erase(2, 5))
-		await ownership.erase(2, None)
+			self.assertIsNone(await ownership_notice.erase(2, 5))
+		await ownership_notice.erase(2, None)
 		self.bot.delete_messages.assert_awaited_once()
 
 	async def test_refused_profile_button_is_remembered(self):
 		token = await self.item()
-		ownership.working.discard(token)
+		ownership_notice.working.discard(token)
 		self.bot.send_message.side_effect = [errors.BadRequestError(None, 'x'), Record(id=5)]
 		with self.assertLogs(level='WARNING'):
-			await ownership.deliver(2)
+			await ownership_notice.deliver(2)
 		first, second = [call.kwargs for call in self.bot.send_message.await_args_list]
 		self.assertEqual((len(first['buttons']), len(second['buttons'])), (3, 2))
 		self.assertEqual((second['parse_mode'], second['link_preview'], second['silent']), (None, False, False))
 		self.bot.send_message.side_effect = [Record(id=6)]
-		await ownership.deliver(2)
+		await ownership_notice.deliver(2)
 		self.assertEqual(self.bot.send_message.await_count, 3)
 
 

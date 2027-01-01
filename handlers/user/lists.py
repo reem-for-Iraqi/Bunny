@@ -10,7 +10,7 @@ from managers import process_manager, permissions
 from managers import list_notices
 from handlers.user import active_list, paging
 from handlers.user.mute_incoming import clear_queues
-from handlers.user.sending_task import stored_items
+from handlers.user.list_items import stored_items
 from handlers.user.list_editor import create_list_start, create_list_process, save_list, list_back
 
 def can_edit(row, user_id):

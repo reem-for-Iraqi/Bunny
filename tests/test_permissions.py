@@ -5,10 +5,13 @@ from telethon import events
 from database import db, models
 import config
 from handlers.owner import advanced
-from handlers.user import lists, mute_incoming, sending_task
+from handlers.owner import advanced_view
+from handlers.user import lists, mute_incoming
+from handlers.user import item_sender
 from handlers.user.delete import commands
 from handlers.user.interaction_reply import InteractionState
 from managers import access, client_events, keep_online, permissions as policy, process_manager as pm, session_manager
+from managers import command_router
 from tests.support import Case
 from tests.test_commands_v16 import event
 from utils import ui, localization as i18n
@@ -311,7 +314,7 @@ class Permissions(Case):
 
 		event = Record(chat_id=5, sender_id=2, message=Record(id=7))
 		with patch.object(client_events.models, 'get_settings', settings_then_revoke), patch.object(mention_cmd, 'process_mention_command', AsyncMock()) as mention:
-			await client_events.prepare_send(event, 2, 'mention_keyword', {'mention_keyword': 'x'}, 'x', 'x')
+			await command_router.prepare_send(event, 2, 'mention_keyword', {'mention_keyword': 'x'}, 'x', 'x')
 		mention.assert_not_called()
 
 	async def test_lifting_individual_online_denial_resumes_only_eligible(self):
@@ -332,7 +335,7 @@ class Permissions(Case):
 		from managers import permissions as policy
 		policy.restricted.add('send')
 		e = Record(sender_id=config.OWNER_ID, is_private=True, answer=AsyncMock(), data=b'advanced_permissions')
-		with patch.object(advanced, 'show', AsyncMock()) as show:
+		with patch.object(advanced_view, 'show', AsyncMock()) as show:
 			await advanced.handle(e, self.bot)
 			rows = show.await_args.args[3]
 			styles = {row[0].text.split(' · ')[0]: row[0].style.to_dict() for row in rows}
@@ -344,7 +347,7 @@ class Permissions(Case):
 		await advanced.handle(e, self.bot)
 		self.assertFalse(policy.restricted)
 		e.sender_id = 1
-		with patch.object(advanced, 'show', AsyncMock()) as screen:
+		with patch.object(advanced_view, 'show', AsyncMock()) as screen:
 			await advanced.handle(e, self.bot)
 			rows = screen.await_args.args[3]
 			self.assertEqual(len(rows), len(policy.FEATURES))
@@ -417,7 +420,7 @@ class Permissions(Case):
 	async def test_prepared_tasks_keep_identity(self):
 		await models.add_list(2, 'sample', ['sample'])
 		await models.update_settings(2, active_list_id=1)
-		with patch('handlers.user.sending_task.send_item', AsyncMock()):
+		with patch('handlers.user.item_sender.send_item', AsyncMock()):
 			for chat, text in enumerate(('start', 'repeat hello'), 1):
 				await client_events._handle_message(event(text, chat), 2)
 				await pm.active_processes[2][chat]
@@ -492,7 +495,7 @@ class Permissions(Case):
 		self.assertTrue(policy.allowed(2, 'send'))
 
 	async def test_no_policy_polling_in_running_task(self):
-		from handlers.user import sending_task
+		from handlers.user import item_sender
 		started, proceed, completed = asyncio.Event(), asyncio.Event(), asyncio.Event()
 		async def simulated(*args, **kwargs):
 			if started.is_set():
@@ -500,7 +503,7 @@ class Permissions(Case):
 			started.set()
 			await proceed.wait()
 		await models.update_settings(2, interval_ms=1)
-		with patch.object(sending_task, 'send_item', simulated):
+		with patch.object(item_sender, 'send_item', simulated):
 			await client_events._handle_message(event('repeat test'), 2)
 			await asyncio.wait_for(started.wait(), 2)
 			with patch.object(policy, 'allowed', wraps=policy.allowed) as checks:
@@ -520,7 +523,7 @@ class Permissions(Case):
 			await asyncio.sleep(60)
 		e = Record(chat_id=6, sender_id=5, delete=AsyncMock(), client=None,
 			out=False, message=Record(fwd_from=True))
-		with patch.object(sending_task, 'send_item', wait):
+		with patch.object(item_sender, 'send_item', wait):
 			task = asyncio.create_task(client_events._handle_message(e, 2))
 			await asyncio.wait_for(started.wait(), 2)
 			await policy.toggle('mute')
@@ -531,7 +534,7 @@ class Permissions(Case):
 		e.delete.assert_awaited_once()
 		self.assertTrue(await models.is_user_muted(2, 6, 5))
 		await policy.toggle('mute')
-		with patch.object(sending_task, 'send_item', AsyncMock()) as send:
+		with patch.object(item_sender, 'send_item', AsyncMock()) as send:
 			await client_events._handle_message(e, 2)
 			send.assert_awaited_once()
 

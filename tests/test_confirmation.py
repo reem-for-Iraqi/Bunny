@@ -8,7 +8,9 @@ from telethon import errors, events
 from database import models
 from handlers.user import confirmation, mute_cmd, redo
 from handlers.user.delete import tasks as deletion
-from managers import access, client_events, permissions, process_manager as jobs, session_manager
+from handlers.user.delete import scan
+from managers import access, permissions, process_manager as jobs, session_manager
+from managers import command_router
 from tests.support import Case
 from tests.test_chat_actions import CHAT, ME, OTHER, Actions, Chat, message
 from utils import localization as i18n
@@ -116,7 +118,7 @@ class Deletion(Actions):
 			self.assertEqual(chat.left, left)
 
 	async def test_large_scopes_stop_counting_early(self):
-		with patch.object(deletion, 'PREVIEW_LIMIT', 50):
+		with patch.object(scan, 'PREVIEW_LIMIT', 50):
 			for command, options, shown in (('delete 90', {}, i18n.text(ME, 'delete.about', count=90)), ('delete', dict(reply=1), i18n.text(ME, 'delete.more_than', count=50))):
 				chat = Chat(message(uid) for uid in range(1, 100))
 				bot = await self.ask(chat, command, 1, **options)
@@ -361,7 +363,7 @@ class Deletion(Actions):
 					raise errors.FloodWaitError(None, capture=3)
 		chat.iter_messages = interrupted
 		with patch('managers.limits.asyncio.sleep', AsyncMock()) as pause:
-			rows = [row.id async for row in deletion.messages_in_range(chat, CHAT, 0, 0, None, False)]
+			rows = [row.id async for row in scan.messages_in_range(chat, CHAT, 0, 0, None, False)]
 		self.assertEqual(rows, [5, 4, 3, 2, 1])
 		self.assertEqual([call['max_id'] for call in calls], [0, 4])
 		pause.assert_awaited_once_with(4)
@@ -475,7 +477,7 @@ class MuteFailure(Case):
 		event.message.message = 'mute'
 		event.out = True
 		with patch.object(permissions, 'restricted', {'mute'}), patch.object(permissions.ui, 'send_notification', AsyncMock()) as denied:
-			await client_events.outgoing(event, ME)
+			await command_router.outgoing(event, ME)
 		event.delete.assert_awaited_once_with()
 		denied.assert_awaited_once()
 		self.notice.assert_not_awaited()

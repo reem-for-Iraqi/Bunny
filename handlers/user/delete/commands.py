@@ -3,6 +3,7 @@ from telethon import utils
 from handlers.user import confirmation
 from managers.keywords import parse_count_arg
 from managers import process_manager, permissions, client_events
+from managers import event_info
 from utils import localization as i18n
 from utils.ui import discard, send_notification
 from .exclusions import handle_toggle_exclude
@@ -52,7 +53,7 @@ async def reply_sender(event, bounds=None):
 		if gid != message.grouped_id:
 			return UNRESOLVED
 		bounds.extend((min(ids), max(ids)))
-	return client_events.identity(message) or UNRESOLVED
+	return event_info.identity(message) or UNRESOLVED
 
 
 def reply_target(event):
@@ -127,7 +128,7 @@ def classify(clean_text, commands, reply_id):
 		return 'delete_range' if reply_id else 'delete_all'
 
 def range_topic(message):
-	from .tasks import message_topic
+	from .scan import message_topic
 	header = getattr(message, 'reply_to', None)
 	if getattr(header, 'forum_topic', False) or getattr(header, 'reply_to_top_id', None):
 		return message_topic(message)

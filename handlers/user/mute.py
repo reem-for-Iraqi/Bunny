@@ -33,11 +33,11 @@ def upgraded_chat_id(channel_id):
 async def migrate_muted_chat(user_id, old_chat_id, new_chat_id):
 	# البند 87: نقل سجلات الكتم عند الترقية الرسمية، في نطاق الحساب نفسه، وإعادة وصول الحدث لا تكرّر النقل.
 	from database import models
-	from handlers.user import mute_incoming
+	from handlers.user import mute_order
 	if old_chat_id == new_chat_id:
 		return False
 	await models.move_muted_chat(user_id, old_chat_id, new_chat_id)
-	mute_incoming.drop_since(user_id, old_chat_id)
+	mute_order.drop_since(user_id, old_chat_id)
 	return True
 
 
@@ -94,11 +94,12 @@ async def clear_all_muted(event, client):
 
 async def group_confirm(event, client, yes):
 	from handlers.user import mute_incoming
+	from handlers.user import mute_confirm
 	data = event.data.decode() if isinstance(event.data, bytes) else str(event.data)
 	token = data.rsplit('_', 1)[-1]
-	if mute_incoming.confirm.get(token, {}).get('user_id') != event.sender_id:
+	if mute_confirm.confirm.get(token, {}).get('user_id') != event.sender_id:
 		return
-	record = mute_incoming.take_confirm(token)
+	record = mute_confirm.take_confirm(token)
 	await discard(event, 'Question')
 	# R06: الرمز يخص حالته؛ رمز حساب آخر أو قديم لا ينفّذ شيئاً.
 	if record and record['user_id'] != event.sender_id:

@@ -1,6 +1,7 @@
 """خريطة شاشات الصفحات. أي شاشة جديدة متغيرة العدد تُضاف هنا."""
 from telethon import events
 from handlers.owner import advanced, members
+from handlers.owner import advanced_view, restore_screen
 from handlers.user import lists, monitor, mute, paging
 
 
@@ -9,8 +10,8 @@ async def policy(event, client):
 
 
 async def backups(event, client):
-	if advanced.authorized(event):
-		await advanced.restore_panel(event, client, 'restore')
+	if advanced_view.authorized(event):
+		await restore_screen.restore_panel(event, client, 'restore')
 
 
 SCREENS = {

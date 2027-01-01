@@ -5,6 +5,7 @@ from database import db, models, vault
 from handlers.common import start
 from handlers.user import auth
 from managers import linking, session_manager
+from managers import session_link
 from tests.support import Case
 from utils import localization as i18n, ui
 import config
@@ -24,7 +25,7 @@ def fake_client(account=2):
 def message(text):
 	return SimpleNamespace(sender_id=2, raw_text=text, delete=AsyncMock())
 
-REAL_WAIT_READY = session_manager.wait_ready
+REAL_WAIT_READY = session_link.wait_ready
 
 
 class Login(Case):
@@ -37,7 +38,7 @@ class Login(Case):
 		self.screen = self.enterContext(patch.object(auth, 'send_or_edit', AsyncMock()))
 		self.begin = self.enterContext(patch.object(session_manager, 'start_session', AsyncMock()))
 		# R14: الجهوزية تُقاس بإشارة التفعيل لا بجدولة العامل.
-		self.ready = self.enterContext(patch.object(session_manager, 'wait_ready', AsyncMock(return_value=True)))
+		self.ready = self.enterContext(patch.object(session_link, 'wait_ready', AsyncMock(return_value=True)))
 
 	async def asyncTearDown(self):
 		await linking.close()
@@ -96,13 +97,15 @@ class Login(Case):
 		# R14: العامل المجدول وحده ليس دليلاً على اتصال جاهز؛ الإشارة تُكملها التفعيل.
 		import asyncio
 		from managers import session_manager
-		self.enterContext(patch.multiple(session_manager, ready={}, clients={}))
-		self.enterContext(patch.object(session_manager, 'wait_ready', REAL_WAIT_READY))
-		self.assertFalse(await session_manager.wait_ready(2, 0.01))
-		session_manager.ready[2] = asyncio.Event()
-		self.assertFalse(await session_manager.wait_ready(2, 0.01))
-		session_manager.mark_ready(2)
-		self.assertTrue(await session_manager.wait_ready(2, 0.01))
+		from managers import session_link
+		self.enterContext(patch.multiple(session_link, ready={}))
+		self.enterContext(patch.multiple(session_manager, clients={}))
+		self.enterContext(patch.object(session_link, 'wait_ready', REAL_WAIT_READY))
+		self.assertFalse(await session_link.wait_ready(2, 0.01))
+		session_link.ready[2] = asyncio.Event()
+		self.assertFalse(await session_link.wait_ready(2, 0.01))
+		session_link.mark_ready(2)
+		self.assertTrue(await session_link.wait_ready(2, 0.01))
 
 	async def test_ready_timeout_shows_linked_not_ready(self):
 		# R14: انتهاء مهلة الجهوزية لا يلغي بدء الجلسة، ويُعرض «مرتبط غير جاهز».

@@ -2,7 +2,8 @@ import asyncio
 import logging
 from managers import process_manager
 from handlers.user import reply_target
-from handlers.user.sending_task import ListCycle, send_from
+from handlers.user.list_cycle import ListCycle
+from handlers.user.item_sender import send_from
 
 class InteractionState:
 	def __init__(self, items, prefix, suffix, target_id, list_id, account=None, shuffle=False, ready=False):

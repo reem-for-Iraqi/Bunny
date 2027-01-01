@@ -3,19 +3,18 @@ from functools import partial
 from collections import OrderedDict
 import time
 import asyncio
-from managers.keywords import conflicts, normalize, accepts, ambiguous
 from telethon import events, types
 from telethon.errors.rpcerrorlist import AuthKeyDuplicatedError
 from database import models
 from managers import process_manager, permissions
-from utils.ui import discard
 import config
+from managers import command_router
+from managers import event_info
 
 handlers = process_manager.handlers
 in_flight = process_manager.in_flight
 dispatch = process_manager.dispatch
 cancel_handlers = process_manager.cancel_handlers
-bot_id = None
 # البند 128: هذا الملف يملك ذاكرة الأحداث (seen) وألبومات الوارد الجارية (albums)،
 # ويُنظّفها بنفسه عند التجاوز؛ ولا يملك طوابير الكتم ولا مهام الحساب.
 seen = OrderedDict()
@@ -46,7 +45,7 @@ def duplicate(event, uid):
 	return False
 
 async def user_message_handler(event, db_user_id):
-	if bot_id is not None and event.chat_id == bot_id:
+	if event_info.bot_id is not None and event.chat_id == event_info.bot_id:
 		return
 	with process_manager.track_handler(db_user_id):
 		await handle_session_event(event, db_user_id)
@@ -72,7 +71,7 @@ member_hooks = {}
 
 def refresh_hooks():
 	from handlers.user.block_transfer import check_block_transfer
-	from handlers.user.monitor import check_and_notify_monitored_message
+	from handlers.user.monitor_notices import check_and_notify_monitored_message
 	from handlers.user.mute_incoming import process_mute_incoming
 	owner_hooks.update(transfer=check_block_transfer, monitor=check_and_notify_monitored_message,
 		mute=process_mute_incoming)
@@ -88,35 +87,6 @@ def mute_hook(uid: int, hooks: dict):
 	if uid != config.OWNER_ID and not permissions.allowed(uid, 'mute_reply'):
 		return partial(handler, reply_enabled=False)
 	return handler
-
-
-def identity(event):
-	# البند 85: هوية القناة هوية مستقلة، لا تُنسب إلى شخص ولا تُستبدل بمعرّف مرسل آخر.
-	return getattr(event, 'sender_id', None) or getattr(getattr(event, 'sender_chat', None), 'id', None)
-
-
-class Inbound:
-	# البند 92: استخراج واحد لبيانات الحدث، وكل ميزة تطبّق سياستها على هذه القيم بلا قراءة ثانية.
-	def __init__(self, event):
-		self.sender_id = getattr(event, 'sender_id', None)
-		self.chat_id = event.chat_id
-		self.identity = identity(event)
-		self.outgoing = bool(getattr(event, 'out', False))
-		self.forwarded = bool(getattr(event.message, 'fwd_from', None))
-		self.grouped_id = getattr(event.message, 'grouped_id', None)
-		self.is_group = bool(getattr(event, 'is_group', False))
-		self.bot = bot_message(event)
-		self.album = bool(getattr(event, 'parts', None))
-
-
-def classify(event):
-	return Inbound(event)
-
-
-def bot_message(event):
-	# البند 50: رسائل البوت المضمّن تُعامل كعضو عادي، فلا تُسقط هنا؛ يُستثنى فقط الخاص بالبوت نفسه.
-	return ((bot_id is not None and event.chat_id == bot_id)
-		or getattr(getattr(event, 'chat', None), 'bot', False) is True)
 
 
 ALBUM_DELAY = 0.4
@@ -174,13 +144,13 @@ async def flush_album(key: tuple):
 
 
 async def _handle_message(event, db_user_id: int):
-	if bot_message(event):
+	if event_info.bot_message(event):
 		return
 	if not owner_hooks:
 		refresh_hooks()
 	hooks = owner_hooks if db_user_id == config.OWNER_ID else member_hooks
 	# البند 89: أجزاء الألبوم تُجمَّع قبل قرار الرد والاستهلاك؛ الوسائط المستقلة لا تُجمَّع.
-	inbound = classify(event)
+	inbound = event_info.classify(event)
 	if inbound.grouped_id is not None:
 		await buffer_album(event, db_user_id, inbound.grouped_id)
 		return
@@ -189,7 +159,7 @@ async def _handle_message(event, db_user_id: int):
 
 async def route_message(event, db_user_id: int, hooks: dict):
 	chat_id = event.chat_id
-	inbound = classify(event)
+	inbound = event_info.classify(event)
 	if inbound.forwarded:
 		if not inbound.outgoing and 'mute' in hooks:
 			await dispatch(db_user_id, 'mute', mute_hook(db_user_id, hooks), event, db_user_id)
@@ -206,7 +176,7 @@ async def route_message(event, db_user_id: int, hooks: dict):
 		await dispatch(db_user_id, 'monitor', hooks['monitor'], event, db_user_id)
 
 	if inbound.outgoing or inbound.sender_id == db_user_id:
-		await outgoing(event, db_user_id)
+		await command_router.outgoing(event, db_user_id)
 		return
 	if 'mute' in hooks and await dispatch(db_user_id, 'mute', mute_hook(db_user_id, hooks), event, db_user_id):
 		return
@@ -214,91 +184,6 @@ async def route_message(event, db_user_id: int, hooks: dict):
 	if isinstance(process_manager.process_for(db_user_id, chat_id), InteractionState):
 		await process_interaction_reply(event, db_user_id)
 
-
-async def outgoing(event, db_user_id):
-	cmds = {k: normalize(v) for k, v in (await models.get_commands() or {}).items() if k != 'id'}
-	stop_kw = cmds.get('stop_keyword', 'stop')
-	text = event.message.message or ""
-	clean_text = text.strip().lower()
-	
-	from handlers.user.stop_cmd import process_stop_command
-	if await process_stop_command(event, db_user_id, clean_text, stop_kw):
-		return
-	if await process_stop_command(event, db_user_id, clean_text, cmds.get('kick_stop_keyword', 'stopkick'), 'kick'):
-		return
-	if not clean_text:
-		return
-	bad = conflicts(cmds)
-	if any(accepts(cmds, key, clean_text) for key, word in cmds.items() if word in bad and key.endswith('_keyword')):
-		# البندان 10 و197: يتجاوز الأمر المتعارض وحده. المالك نُبّه عند الإقلاع، والعضو لا يستطيع إصلاحه.
-		return
-	if ambiguous(cmds, clean_text):
-		return
-	from handlers.user.delete import process_delete_command
-	if await process_delete_command(event, db_user_id, cmds, True):
-		return
-
-	await run_command(event, db_user_id, cmds, text, clean_text)
-
-async def run_command(event, db_user_id, cmds, text, clean_text):
-	chat_id = event.chat_id
-	mute_kw = cmds.get('mute_keyword', 'mute').lower() if cmds else 'mute'
-	unmute_kw = cmds.get('unmute_keyword', 'unmute').lower() if cmds else 'unmute'
-	kickall_kw = cmds.get('kickall_keyword', 'kickall').lower() if cmds else 'kickall'
-	
-	from handlers.user.kick_all import handle_kickall
-	if clean_text == kickall_kw:
-		async def kick():
-			await discard(event, 'Command message')
-			await handle_kickall(event, db_user_id)
-		from handlers.user import confirmation
-		await confirmation.supersede(db_user_id, chat_id)
-		await process_manager.start(db_user_id, chat_id, 'kick', kick())
-		return
-
-	from handlers.user.mute_cmd import process_mute_command
-	if clean_text in (mute_kw, unmute_kw):
-		feature = 'mute' if clean_text == mute_kw else 'unmute'
-		if not permissions.allowed(db_user_id, feature):
-			# البند 185: الأمر يُحذف في كل الحالات، ومنها الميزة الممنوعة.
-			await discard(event, 'Mute command')
-			await permissions.require(db_user_id, feature)
-		else:
-			await dispatch(db_user_id, feature, process_mute_command, event, db_user_id, clean_text, mute_kw, unmute_kw)
-		return
-	
-	for key in ('mention_keyword', 'repeat_keyword', 'start_keyword'):
-		if accepts(cmds, key, clean_text):
-			work = prepare_send(event, db_user_id, key, cmds, clean_text, text)
-			feature = {'mention_keyword': 'mention', 'repeat_keyword': 'repeat'}.get(key)
-			await process_manager.start(db_user_id, chat_id, 'prepare', work, feature=feature)
-			return
-
-async def prepare_send(event, user_id, key, cmds, clean, text):
-	from handlers.user.mention_cmd import process_mention_command
-	from handlers.user.repeat_cmd import process_repeat_command
-	from handlers.user.start_cmd import process_start_command
-	settings = await models.get_settings(user_id)
-	if not settings:
-		return
-	# R04: قد يُسحب الإذن أثناء انتظار قراءة الإعدادات، فلا يُرسل عمل قديم بعدها.
-	feature = {'mention_keyword': 'mention', 'repeat_keyword': 'repeat'}.get(key)
-	if feature and not permissions.allowed(user_id, feature):
-		return
-	if key == 'start_keyword':
-		feature = 'send' if settings['reply_status'] == 'continuous' else 'interaction'
-		if not await permissions.require(user_id, feature):
-			return
-		process_manager.tag(feature, replace=True)
-	args = event, user_id, clean, text.lstrip(), cmds[key]
-	if key == 'repeat_keyword':
-		await process_repeat_command(*args, settings)
-	else:
-		asyncio.current_task().list_id = settings['active_list_id']
-		if key == 'mention_keyword':
-			await process_mention_command(*args, settings)
-		else:
-			await process_start_command(*args, cmds['prefix_symbol'], cmds['suffix_symbol'], settings)
 
 def register_user_client_handlers(client, db_user_id):
 	if getattr(client, '_bunny_bound', False):
