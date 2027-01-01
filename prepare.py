@@ -2,10 +2,12 @@ import argparse
 import asyncio
 import os
 from pathlib import Path
+
 import config
 from database import db, vault
 
-async def prepare(create):
+
+async def prepare(create: bool) -> None:
 	os.umask(0o077)
 	if create:
 		if Path(config.DB_PATH).exists():

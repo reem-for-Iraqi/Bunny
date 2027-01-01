@@ -1,11 +1,15 @@
 import asyncio
 from types import SimpleNamespace as Record
 from unittest.mock import AsyncMock, patch
+
 from telethon import types
+
 from database import models
-from handlers.user.delete import tasks, engine
+from handlers.user.delete import engine, tasks
 from managers import process_manager as manager
 from tests.support import Case
+
+
 class History:
 	def __init__(self, size=12, album=()):
 		self.data = {i: Record(id=i, grouped_id=71 if i in album else None,
@@ -20,12 +24,15 @@ class History:
 	async def get_me(self):
 		return Record(id=1)
 
-	async def get_messages(self, chat, ids):
+	async def get_messages(self, chat, ids=None, limit=None):
+		if ids is None:
+			return [self.data[i] for i in sorted(self.data, reverse=True)[:limit]]
 		if isinstance(ids, list):
 			return [self.data.get(i) for i in ids]
 		return self.data.get(ids)
 
-	async def iter_messages(self, chat, min_id=0, max_id=0):
+	async def iter_messages(self, chat, min_id=0, max_id=0, **options):
+		self.options = options
 		for i in sorted(self.data, reverse=True):
 			if min_id < i and (not max_id or i < max_id):
 				yield self.data[i]
@@ -59,6 +66,23 @@ class Operations(Case):
 		with patch.object(engine, 'send_notification', AsyncMock()):
 			await tasks.handle_delete_range(Record(client=client,chat_id=10), 2, 20011, 2)
 		self.assertEqual(client.targets(), list(range(20011, 1, -1)))
+
+	async def test_range_all_senders(self):
+		client = History(20012)
+		with patch.object(engine, 'send_notification', AsyncMock()):
+			await tasks.handle_delete_range(Record(client=client, chat_id=10), 2, 20011, 2)
+		# قرار المالك: النطاق بعلامتين بلا ردّ يحذف كل الرسائل بينهما أياً كان مرسلها.
+		self.assertNotIn('from_user', client.options)
+		self.assertEqual({client.data[i].sender_id for i in client.targets()}, {1, 2})
+
+	async def test_one_person(self):
+		client = History(20012)
+		client.data[17].sender_id = 7
+		with patch.object(engine, 'send_notification', AsyncMock()):
+			await tasks.handle_delete_person(Record(client=client, chat_id=10), 2, 7, 'Dana', None, 20011)
+		self.assertEqual(client.options, {'from_user': 7})
+		self.assertEqual(client.targets(), [17])
+		self.assertTrue(client.targets())
 
 	async def test_album(self):
 		client = History(110, (60,61,62))

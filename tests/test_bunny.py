@@ -1,11 +1,14 @@
 from types import SimpleNamespace as Record
 from unittest.mock import AsyncMock, patch
+
 from telethon import errors, functions
-from managers import alerts, profile, session_manager
+
 from handlers.common import start
 from handlers.user import kick_all
+from managers import alerts, profile, session_manager
 from tests.support import Case
 from utils import ui
+
 
 class Bunny(Case):
 	async def asyncSetUp(self):
@@ -46,7 +49,9 @@ class Bunny(Case):
 	async def test_refresh(self):
 		with patch.dict(ui.last_messages, {2:33}):
 			self.bot.edit_message.side_effect = errors.MessageNotModifiedError(None)
-			await start.refresh_handler(Record(sender_id=2, answer=AsyncMock()), self.bot)
+			click = Record(sender_id=2, answer=AsyncMock())
+			await start.refresh_handler(click, self.bot)
+			click.answer.assert_awaited_once_with()
 			self.bot.send_message.assert_not_awaited()
 			self.bot.delete_messages.assert_not_awaited()
 

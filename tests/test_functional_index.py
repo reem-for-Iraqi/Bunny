@@ -1,4 +1,5 @@
 """Keep the offline plan enforceable under standard unittest discovery."""
+import json
 import sys
 import unittest
 
@@ -30,6 +31,16 @@ class Evidence(unittest.TestCase):
 					others = {k: k for k in tests if k != name}
 					self.assertEqual(functional.assess(number, others, set(others)), 'MISSING TEST: ' + name)
 					self.assertEqual(functional.assess(number, tests, set(others)), 'NOT PASSED: ' + name)
+
+	def test_baseline_blocks_regressions(self):
+		baseline = json.loads(functional.BASELINE.read_text(encoding='utf-8'))['complete']
+		self.assertEqual(len(baseline), len(set(baseline)))
+		self.assertTrue(set(baseline) <= set(range(1, 97)))
+		self.assertFalse(set(baseline) & (set(functional.GAPS) - {93, 94}))
+		self.assertFalse(functional.check_baseline(dict.fromkeys(baseline, 'PASS (offline)')))
+		statuses = dict.fromkeys(baseline, 'PASS (offline)')
+		statuses[baseline[0]] = 'NOT PASSED: example'
+		self.assertTrue(functional.check_baseline(statuses))
 
 	def test_installation_credit_is_host_specific(self):
 		for number, platform in [(93, 'win32'), (94, 'linux')]:

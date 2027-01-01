@@ -1,9 +1,13 @@
 import asyncio
 from types import SimpleNamespace as Record
 from unittest.mock import AsyncMock, patch
-from managers import process_manager as pm, client_events, health
-from handlers.owner import advanced
+
+from handlers.owner import advanced, advanced_view
+from handlers.user import client_events
+from managers import health
+from managers import process_manager as pm
 from tests.support import Case
+
 
 class Advanced(Case):
 	async def test_owner_only(self):
@@ -30,11 +34,18 @@ class Advanced(Case):
 			self.assertTrue(client_events.duplicate(event,2))
 			self.assertFalse(client_events.duplicate(event,3))
 
+	async def test_duplicate_inbound(self):
+		event = Record(out=False,message=Record(id=4),chat_id=11)
+		with patch.dict(client_events.seen,clear=True):
+			self.assertFalse(client_events.duplicate(event,2))
+			self.assertTrue(client_events.duplicate(event,2))
+			self.assertFalse(client_events.duplicate(Record(out=False,message=None,chat_id=11),2))
+
 	async def test_report(self):
 		self.assertIn('MiB',health.report(1))
 
 	async def test_unbound_save(self):
-		with patch.object(advanced.archive,'password'), patch.object(advanced,'show',AsyncMock()):
+		with patch.object(advanced.archive,'password'), patch.object(advanced_view,'show',AsyncMock()):
 			await advanced.route(None,None,'save')
 			self.assertEqual(advanced.ui.get_state(1),'backup_bind')
 			advanced.ui.set_state(1,None)
@@ -42,8 +53,9 @@ class Advanced(Case):
 	async def test_recovery_restart(self):
 		bot = AsyncMock()
 		with patch.object(advanced.recovery,'rescue',True), patch.object(advanced.recovery,'confirm',AsyncMock()):
-			with patch.object(advanced,'show',side_effect=OSError()), self.assertRaises(OSError):
+			with patch.object(advanced_view,'show',side_effect=OSError()), patch.object(advanced.ui, 'send_notification') as notify:
 				await advanced.route(None,bot,'apply_example')
+			notify.assert_awaited_once_with(1, advanced_view.label('restored'), urgent=True)
 			await asyncio.sleep(0)
 			bot.disconnect.assert_awaited_once()
 

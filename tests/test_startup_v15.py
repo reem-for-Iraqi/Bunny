@@ -1,9 +1,30 @@
 import asyncio
 import sqlite3
-from unittest.mock import AsyncMock, Mock, patch, call
+from unittest.mock import AsyncMock, Mock, call, patch
+
 from cryptography.exceptions import InvalidTag
+
 from managers import startup
 from tests.support import Case
+
+
+class Ordering(Case):
+	async def test_pending_restore_is_reconciled_before_database_init(self):
+		# R09/4: فحص الاستعادة المسبق يسبق إنشاء القاعدة أو ترقيتها في كل مسار إقلاع.
+		from database import db as database
+		from database import restore
+		from managers import startup
+		order = []
+		def reconcile():
+			order.append("reconcile")
+			return "none"
+		async def init():
+			order.append("init")
+			raise RuntimeError("stop")
+		restore.write_marker("files", "a" * 64, "merge")
+		with patch.object(restore, "reconcile", reconcile), patch.object(database, "init_db", init):
+			await startup.initialize(lambda: None)
+		self.assertEqual(order, ["reconcile", "init"])
 
 class Startup(Case):
 	async def asyncSetUp(self):
@@ -24,6 +45,34 @@ class Startup(Case):
 		await restarted.recovered()
 		await startup.Incident().recovered()
 		self.assertEqual(self.notice.await_count, 2)
+
+	async def test_upgrade_report_sent_once(self):
+		import json
+		from pathlib import Path
+
+		import config
+		path = Path(config.DB_PATH).parent / '.upgrade-report.json'
+		path.write_text(json.dumps({'before': {'sessions': 1, 'lists': 2, 'items': 3, 'media': 4, 'decrypted': 1, 'failed': 0},
+			'after': {'sessions': 1, 'lists': 2, 'items': 3, 'media': 4, 'decrypted': 1, 'failed': 0}}))
+		await startup.initialize(Mock())
+		self.notice.assert_awaited_once()
+		self.assertIn('1 → 1', self.notice.await_args.args[0])
+		self.assertFalse(path.exists())
+		await startup.initialize(Mock())
+		self.notice.assert_awaited_once()
+
+	async def test_report_retained_after_failed_delivery(self):
+		import json
+		from pathlib import Path
+
+		import config
+		path = Path(config.DB_PATH).parent / '.upgrade-report.json'
+		counts = dict(sessions=2, lists=2, items=2, media=2, decrypted=2, failed=0)
+		path.write_text(json.dumps(dict(before=counts, after=dict(counts, media=1))))
+		self.notice.return_value = False
+		await startup.upgrade_report()
+		self.assertTrue(path.exists())
+		self.assertIn('نسخة جزئية', self.notice.await_args.args[0])
 
 	async def test_backoff(self):
 		busy = sqlite3.OperationalError()

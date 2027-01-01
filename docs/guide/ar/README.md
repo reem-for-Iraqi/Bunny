@@ -1,3 +1,4 @@
+<!-- Generated from docs/guide/source. Run python -m docs.build_guides -->
 # دليل استخدام Bunny
 
 [English](../en/README.md) · [الدليل التفاعلي](../Bunny_Guide_AR.html)
@@ -15,7 +16,7 @@
 
 - [أنشئ قائمة خاصة](new.md)
 - [اختر قائمة جاهزة أو خاصة](choose.md)
-- [أضف عناصر أو احذف قائمة](edit.md)
+- [أضف عناصر أو احذف عنصرًا أو قائمة](edit.md)
 
 ## الإرسال والرد
 
@@ -40,6 +41,7 @@
 
 - [استثنِ رسالة من الحذف](exclude.md)
 - [حذف الرسائل بعدد أو بالرد](delete.md)
+- [احذف رسائل شخص واحد](person.md)
 - [احذف رسائلك فقط](mine.md)
 - [حذف بين رسالتين](range.md)
 - [إدارة طرد الأعضاء](kick.md)

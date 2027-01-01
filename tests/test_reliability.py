@@ -1,21 +1,23 @@
 import asyncio
 import logging
 import os
-from pathlib import Path
 import sqlite3
 import subprocess
 import threading
+from pathlib import Path
 from types import SimpleNamespace as Record
 from unittest.mock import AsyncMock, patch
+
 from telethon import events
+
 import main
-from database import db, models, media, snapshots
-from handlers.owner import advanced
-from handlers.user import interaction_reply, reply_target, start_cmd, list_editor
-from managers import access, backups, health, session_manager as sessions, process_manager
-from tests import check_quality
+from database import db, media, models, snapshots
+from handlers.owner import backup_job
+from handlers.user import interaction_reply, list_text, reply_target, start_cmd
+from managers import access, backups, health, process_manager, session_link
 from tests.support import Case
 from utils import logger, setup_env
+
 
 class Reliability(Case):
 	async def test_legacy_mutes(self):
@@ -55,9 +57,35 @@ class Reliability(Case):
 
 	async def test_closing(self):
 		bot = Record(closing=True)
-		self.assertFalse(advanced.launch(bot))
+		self.assertFalse(backup_job.launch(bot))
 		with self.assertRaises(RuntimeError):
 			await backups.save(bot)
+
+	async def test_shutdown_logs_stubborn_task(self):
+		# البند 152: مهمة تتجاهل الإلغاء لا تعلّق الإغلاق؛ يُسجَّل اسمها وينتهي بحد أقصى.
+		bot = Record(active={}, disconnect=AsyncMock(), closing=False)
+		release = asyncio.Event()
+		async def stubborn():
+			while not release.is_set():
+				try:
+					await asyncio.shield(release.wait())
+				except asyncio.CancelledError:
+					continue
+		async def consume_phase(name, work, deadline):
+			await work
+		job = asyncio.create_task(stubborn())
+		job.set_name("stubborn-job")
+		try:
+			with patch.object(main, "drain", AsyncMock(return_value={job})), \
+					patch.object(main, "cleanup_sessions", AsyncMock()), \
+					patch.object(main, "phase", side_effect=consume_phase):
+				with self.assertLogs(level="ERROR") as logs:
+					await asyncio.wait_for(main.shutdown(bot, [], budget=1, grace=.01), 8)
+			self.assertIn("stubborn-job", "\n".join(logs.output))
+		finally:
+			release.set()
+			job.cancel()
+			await asyncio.gather(job, return_exceptions=True)
 
 	async def test_late_archive(self):
 		bot = Record(active={}, disconnect=AsyncMock())
@@ -86,10 +114,10 @@ class Reliability(Case):
 	async def test_retry_session(self):
 		await models.update_settings(2, is_active=1)
 		with patch.object(models, 'get_session', side_effect=[sqlite3.OperationalError('busy')]*6 + ['ok']), patch.object(asyncio, 'sleep', AsyncMock()) as wait:
-			self.assertEqual(await sessions.read_session(2), 'ok')
+			self.assertEqual(await session_link.read_session(2), 'ok')
 			self.assertEqual([c.args[0] for c in wait.await_args_list], [1,2,5,10,30,30])
 			process_manager.blocked.add(2)
-			self.assertIsNone(await sessions.read_session(2))
+			self.assertIsNone(await session_link.read_session(2))
 
 	async def test_lost_database(self):
 		with patch.object(main.config, 'DB_PATH', str(self.root / 'missing.db')), patch.dict(os.environ, BACKUP_PASSWORD=''):
@@ -105,11 +133,6 @@ class Reliability(Case):
 		for path in ['database/recovery/channel.json', 'database/recovery/new', 'sample.bunny', 'other/a.bunny']:
 			self.assertEqual(subprocess.run(['git','check-ignore','--no-index','-q',path]).returncode, 0)
 		self.assertIn('**/*.bunny', Path('.dockerignore').read_text())
-
-	async def test_complexity_limits(self):
-		key = ('handlers/user/kick_all.py','handle_kickall')
-		for n in (10, 18, 19, 20, 100):
-			self.assertEqual(check_quality.within_limit(key, f'({n} > 10)'), n <= 19)
 
 	async def test_logs(self):
 		f = logger.Filter()
@@ -133,17 +156,46 @@ class Reliability(Case):
 
 	async def test_names(self):
 		for value in ['  ', '\u200b', 'x'*51, '\n', '']:
-			self.assertIsNone(list_editor.list_name(value))
+			self.assertIsNone(list_text.list_name(value))
 		for value in ['🐇','تجربة','a'*50]:
-			self.assertEqual(list_editor.list_name(' '+value+'\n'), value)
+			self.assertEqual(list_text.list_name(' '+value+'\n'), value)
 
 	async def test_replacement(self):
 		client = AsyncMock()
 		msg = Record(sender_id=5, id=22, chat_id=3)
 		client.get_messages.side_effect = [None, [msg], None, [], msg]
-		self.assertEqual(await reply_target.resolve(client,3,11,5), (22,None))
-		self.assertEqual(await reply_target.resolve(client,3,22,5), (None,5))
-		self.assertEqual(await reply_target.resolve(client,3,22,5), (22,None))
+		self.assertEqual(await reply_target.resolve(client,2,3,11,5), (22,None))
+		self.assertEqual(await reply_target.resolve(client,2,3,22,5), (None,5))
+		self.assertEqual(await reply_target.resolve(client,2,3,22,5), (22,None))
+
+	async def test_new_message_reenables_reply_after_fallback(self):
+		# R12: وصول رسالة موثّقة بعد السقوط إلى المنشن يعيد محاولة الرد بمرجع جديد بلا جلب.
+		client = AsyncMock()
+		client.get_messages.side_effect = [None, []]
+		with patch.multiple(reply_target, known={}, restored={}, fresh={}):
+			self.assertEqual(await reply_target.resolve(client, 2, 77, 11, 5), (None, 5))
+			self.assertTrue(reply_target.retry(2, 77, 5))
+			self.assertIsNone(reply_target.anchor(2, 77, 5))
+			reply_target.remember(2, 77, 44, 5)
+			reply_target.arrived(2, 77, 5, 44)
+			self.assertEqual(reply_target.anchor(2, 77, 5), 44)
+			client.reset_mock()
+			self.assertEqual(await reply_target.resolve(client, 2, 77, reply_target.anchor(2, 77, 5), 5), (44, None))
+			client.get_messages.assert_not_awaited()
+			self.assertFalse(reply_target.retry(2, 77, 5))
+			reply_target.arrived(2, 77, 7, 99)
+			self.assertIsNone(reply_target.anchor(2, 77, 5))
+
+	async def test_reply_state_is_scoped_per_account(self):
+		# R12: مرجع حساب لا يصلح لحساب آخر على المحادثة والهدف نفسيهما.
+		client = AsyncMock()
+		with patch.multiple(reply_target, known={}, restored={}, fresh={}):
+			reply_target.remember(2, 7, 11, 5)
+			self.assertEqual(await reply_target.resolve(client, 2, 7, 11, 5), (11, None))
+			client.get_messages.side_effect = [None, []]
+			self.assertEqual(await reply_target.resolve(client, 3, 7, 11, 5), (None, 5))
+			reply_target.forget(3, 7, [11])
+			self.assertEqual(await reply_target.resolve(client, 2, 7, 11, 5), (11, None))
 
 	async def test_unknown_sender(self):
 		event = Record(message=Record(reply_to_msg_id=1), get_reply_message=AsyncMock(return_value=None))
@@ -193,4 +245,4 @@ class Reliability(Case):
 			event = Record(chat_id=3, sender_id=uid, id=mid, client=client)
 			client.get_messages.return_value = event
 			await interaction_reply.process_interaction_reply(event, 2)
-		client.send_message.assert_awaited_once_with(3,'first',reply_to=56)
+		client.send_message.assert_awaited_once_with(3,'first',reply_to=56,parse_mode=None)

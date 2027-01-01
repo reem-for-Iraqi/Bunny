@@ -1,11 +1,14 @@
-from datetime import datetime, timezone, timedelta
+from datetime import UTC, datetime, timedelta
 from types import SimpleNamespace as Record
 from unittest.mock import AsyncMock, patch
-from telethon import types, functions
+
+from telethon import functions, types
+
 from database import models
 from handlers.user import block_transfer
-from tests.test_events import notice
 from tests.support import Case
+from tests.test_events import notice
+
 
 class Client:
 	def __init__(self, msg, group=False):
@@ -36,7 +39,7 @@ class Client:
 		if self.former:
 			yield Record(original=self.former)
 
-	async def get_participants(self, chat, limit):
+	async def get_participants(self, chat, limit=None, filter=None):
 		class People(list):
 			pass
 		result = People(Record(id=uid) for uid in self.members[:limit])
@@ -56,9 +59,15 @@ class Fallback(Case):
 	async def prepare(self, group=False):
 		await models.update_settings(2, block_transfer=1)
 		msg = notice('\u26a0\ufe0f تم نقل مجموعة: تجربة إليك.', 'رفض نقل المجموعة') if group else notice()
-		msg.date = datetime.now(timezone.utc)
+		msg.date = datetime.now(UTC)
 		self.client = Client(msg, group)
 		self.event = Record(client=self.client, message=msg, get_input_chat=AsyncMock(return_value=types.InputPeerSelf()))
+
+	def age(self, seconds):
+		when = datetime.now(UTC) - timedelta(seconds=seconds)
+		self.client.msg.date = when
+		self.client.log.date = when
+		self.client.former.date = when
 
 	async def run_event(self):
 		with patch.object(block_transfer, 'send_notification', AsyncMock()):
@@ -78,6 +87,11 @@ class Fallback(Case):
 	async def test_other_members(self):
 		await self.prepare()
 		self.client.members.extend([3, 4, 5, 6])
+		self.assertIn(functions.channels.DeleteChannelRequest, await self.run_event())
+
+	async def test_seven_refused(self):
+		await self.prepare()
+		self.client.members.extend([3, 4, 5, 6, 7])
 		self.assertNotIn(functions.channels.DeleteChannelRequest, await self.run_event())
 
 	async def test_former_left(self):
@@ -190,17 +204,35 @@ class Fallback(Case):
 				self.client.members.extend([3, 4, 5, 6])
 			return self.client.msg
 		self.client.get_messages = get
-		self.assertNotIn(functions.channels.DeleteChannelRequest, await self.run_event())
+		self.assertIn(functions.channels.DeleteChannelRequest, await self.run_event())
+
+	async def test_reservation_blocks_concurrent_and_recovers_abandoned(self):
+		# R07: الحجز الحيّ يمنع محاولة ثانية، والمهجور قبل الإرسال يُستعاد بعد المهلة.
+		from handlers.user import block_transfer as guard
+		states = {}
+		self.assertTrue(guard.take_reservation(states, 11, 1000.0))
+		self.assertEqual(states['11']['state'], guard.RESERVED)
+		self.assertFalse(guard.take_reservation(states, 11, 1001.0))
+		self.assertTrue(guard.take_reservation(states, 11, 1000.0 + guard.RESERVATION_TTL + 1))
+		states['11'] = dict(state=guard.RUNNING, at=1000.0)
+		self.assertFalse(guard.take_reservation(states, 11, 99999.0))
+		states['11'] = dict(state=guard.DONE, at=1000.0)
+		self.assertFalse(guard.take_reservation(states, 11, 99999.0))
+		self.assertEqual(guard.load_states('["11"]'), {'11': dict(state=guard.DONE, at=None)})
 
 	async def test_count_unavailable(self):
 		await self.prepare()
 		self.client.get_participants = AsyncMock(side_effect=TimeoutError)
 		with patch('handlers.user.transfer_delete.asyncio.sleep', new_callable=AsyncMock) as sleep:
-			self.assertNotIn(functions.channels.DeleteChannelRequest, await self.run_event())
-		self.assertEqual(self.client.get_participants.await_count, 3)
-		self.assertEqual([args.args[0] for args in sleep.await_args_list], [1, 2])
+			calls = await self.run_event()
+		# 117–118: العدد المجهول لا يجيز الحذف. قراءتان متعذرتان لا تبقيان ما يكفي للتأكيد.
+		self.assertNotIn(functions.channels.DeleteChannelRequest, calls)
+		counts = [call for call in self.client.get_participants.await_args_list if call.kwargs.get('limit') == 0]
+		self.assertEqual(len(counts), 2)
+		self.assertEqual([args.args[0] for args in sleep.await_args_list], [1])
 
-	async def test_final_unknown_does_not_authorize_delete(self):
+	async def test_final_unknown_blocks_delete(self):
+		# 117–118: عدد صغير سابق لا يكفي إذا تعذّر تأكيده في القراءتين الباقيتين.
 		await self.prepare()
 		self.client.get_participants = AsyncMock(side_effect=[Record(total=2), TimeoutError, TimeoutError, TimeoutError])
 		with patch('handlers.user.transfer_delete.asyncio.sleep', new_callable=AsyncMock):
@@ -210,8 +242,76 @@ class Fallback(Case):
 		await self.prepare()
 		count = AsyncMock(side_effect=[Record(total=2), TimeoutError, Record(total=6)])
 		self.client.get_participants = count
-		self.assertNotIn(functions.channels.DeleteChannelRequest, await self.run_event())
+		with patch('handlers.user.transfer_delete.asyncio.sleep', new_callable=AsyncMock):
+			self.assertIn(functions.channels.DeleteChannelRequest, await self.run_event())
 		self.assertEqual(count.await_count, 3)
+
+	async def test_final_seven_refused(self):
+		await self.prepare()
+		self.client.get_participants = AsyncMock(side_effect=[Record(total=2), Record(total=7)])
+		self.assertNotIn(functions.channels.DeleteChannelRequest, await self.run_event())
+
+	async def test_no_second_press_after_timeout(self):
+		await self.prepare()
+		self.client.timeout = True
+		await self.run_event()
+		presses = [call for call in self.client.calls if isinstance(call, functions.messages.GetBotCallbackAnswerRequest)]
+		self.assertEqual(len(presses), 1)
+		self.client.timeout = False
+		self.client.calls.clear()
+		await self.run_event()
+		self.assertEqual([call for call in self.client.calls if isinstance(call, functions.messages.GetBotCallbackAnswerRequest)], [])
+
+	async def test_resume_after_failure_before_send(self):
+		await self.prepare()
+		self.event.get_input_chat = AsyncMock(side_effect=RuntimeError)
+		with patch.object(block_transfer, 'critical', AsyncMock()):
+			self.assertNotIn(functions.messages.GetBotCallbackAnswerRequest, await self.run_event())
+		self.client.calls.clear()
+		self.event.get_input_chat = AsyncMock(return_value=types.InputPeerSelf())
+		self.assertIn(functions.messages.GetBotCallbackAnswerRequest, await self.run_event())
+
+	async def test_failure_message_hides_notice_id(self):
+		await self.prepare()
+		self.event.get_input_chat = AsyncMock(side_effect=RuntimeError)
+		with patch.object(block_transfer, 'send_notification', AsyncMock()) as send, patch.object(block_transfer, 'critical', AsyncMock()):
+			await block_transfer.check_block_transfer(self.event, 2)
+		text = send.await_args.args[1]
+		self.assertNotIn(str(self.client.msg.id), text)
+
+	async def test_notice_inside_extended_window(self):
+		await self.prepare()
+		self.age(120)
+		self.assertIn(functions.channels.DeleteChannelRequest, await self.run_event())
+
+	async def test_notice_outside_window(self):
+		await self.prepare()
+		self.age(200)
+		self.assertNotIn(functions.channels.DeleteChannelRequest, await self.run_event())
+
+	async def test_success_message_names_channel(self):
+		from handlers.user import previous_owner
+		bot, client = AsyncMock(), AsyncMock()
+		with patch.object(previous_owner, 'contact', AsyncMock(return_value=('سابق', None))), patch.object(previous_owner, 'enabled', AsyncMock(return_value=True)):
+			await previous_owner.notify(bot, client, 2, ('group', 'تجربة', b''), (Record(), (9, Record())), True)
+		self.assertEqual(bot.send_message.await_args.args[1], 'تعذّر رفض ملكية المجموعة «تجربة»، فحذفتها لحمايتك.')
+
+	async def test_search_runs_once(self):
+		await self.prepare()
+		dialogs, log = self.client.iter_dialogs, self.client.iter_admin_log
+		seen = {'dialogs': 0, 'log': 0}
+		async def counted_dialogs():
+			seen['dialogs'] += 1
+			async for item in dialogs():
+				yield item
+		async def counted_log(*args, **kwargs):
+			seen['log'] += 1
+			async for item in log(*args, **kwargs):
+				yield item
+		self.client.iter_dialogs = counted_dialogs
+		self.client.iter_admin_log = counted_log
+		self.assertIn(functions.channels.DeleteChannelRequest, await self.run_event())
+		self.assertEqual(seen, {'dialogs': 1, 'log': 1})
 
 	async def test_count_without_evidence(self):
 		await self.prepare()

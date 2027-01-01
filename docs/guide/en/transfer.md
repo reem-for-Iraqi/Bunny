@@ -1,21 +1,20 @@
+<!-- Generated from docs/guide/source. Run python -m docs.build_guides -->
 [Guide index](README.md) · [العربية](../ar/transfer.md)
 
 # Reject ownership transfers
 
-When enabled, Bunny watches for new Telegram notices transferring a channel or group to your account.
+When you turn on Reject transfers, Bunny automatically tries to reject transfers of channel or group ownership to your account.
 
 > [!WARNING]
-> This can permanently delete a channel or group for everyone without asking you to confirm. An unknown member count blocks deletion after three attempts.
+> The channel or group may be permanently deleted for everyone without asking you to confirm.
 
-**Settings (إدارة الإعدادات) → Reject ownership transfers (رفض نقل الملكية)**
+After trying to reject the transfer, Bunny sends you the result. It deletes the chat only after confirming six members or fewer.
 
-1. If you intend to accept ownership, switch this setting off before the transfer.
-2. When enabled, Bunny tries the rejection button on a matching original Telegram notice from `777000`. A rejection marker ends the process.
-3. If the button remains, Bunny checks the transfer log, both parties, current ownership and the notice again before attempting deletion.
-4. A verified count above five blocks deletion. Missing counts are retried after one second and then two seconds. With a confirmed count of five or fewer, Bunny may delete immediately if the other checks pass.
-5. If Bunny cannot confirm the outcome, check the notice and ownership in Telegram yourself.
+If the count is larger or cannot be confirmed, the chat is not deleted. Bunny turns on preventive protection: it demotes the administrators, cancels the scheduled messages it can access and locks general member permissions in groups. It then reminds you every 30 seconds until you open the chat and tap I checked (تحققت). Bunny does not undo these changes afterwards.
 
-> The setting is off by default. Enabling it does not process past transfers.
+If you intend to accept ownership of a channel or group, turn this option off before accepting it.
+
+**Settings (إدارة الإعدادات) → Reject transfers (رفض نقل الملكية)**
 
 ## Related guides
 

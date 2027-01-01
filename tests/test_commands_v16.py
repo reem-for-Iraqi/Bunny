@@ -1,14 +1,19 @@
 import asyncio
 from types import SimpleNamespace as Record
 from unittest.mock import AsyncMock, patch
+
 from telethon import types
+
 from database import models
-from managers import client_events, keywords, process_manager as manager
-from handlers.user.delete import commands
-from handlers.user import stop_cmd, interaction_reply, settings
 from handlers.owner import commands as owner
+from handlers.user import client_events, interaction_reply, settings, stop_cmd
+from handlers.user.delete import commands, replies
+from managers import event_info, keywords
+from managers import process_manager as manager
 from tests.support import Case
+from utils import localization as i18n
 from utils import ui
+
 
 def event(text, chat_id=6):
 	message = Record(id=20, chat_id=chat_id, message=text, reply_to_msg_id=None)
@@ -28,12 +33,12 @@ class Commands(Case):
 			e.message = m
 			with patch.object(commands, 'send_notification', AsyncMock()) as send:
 				await commands.process_delete_command(e, 2, {}, True)
-				send.assert_awaited_once_with(2, 'يجب الرد على رسالة من نفس المحادثة.')
+				send.assert_awaited_once_with(2, 'مكنسة غبية، رد على رسالة من نفس المحادثة.', group='delete')
 			e.delete.assert_not_awaited()
 			self.assertFalse(manager.is_running(2, m.chat_id))
 			self.assertNotIn((2, m.chat_id), commands.range_starts)
 			m.reply_to.reply_to_peer_id = m.peer_id
-			self.assertFalse(commands.external_reply(e))
+			self.assertFalse(replies.external_reply(e))
 
 	async def test_conflict(self):
 		e = Record(sender_id=1, message=Record(text='delete 2\nstop'), delete=AsyncMock(), client=AsyncMock())
@@ -104,7 +109,7 @@ class Commands(Case):
 		for i in range(10, 15):
 			await manager.start(2, i, 'send', asyncio.sleep(30))
 		await commands.process_delete_command(event('delend'), 2, {}, True)
-		self.notice.assert_awaited_once_with(2, 'يرجى ايقاف احدى العمليات', topic='tasks.limit')
+		self.notice.assert_awaited_once_with(2, i18n.text(2, 'tasks.limit'), topic='tasks.limit', group='work')
 		self.assertIs(commands.range_starts[2, 6], entry)
 		await manager.stop(2, 10)
 		with patch.object(commands, 'handle_delete_range', AsyncMock()) as run:
@@ -126,19 +131,26 @@ class Commands(Case):
 		self.assertFalse(manager.active_processes)
 
 	async def test_bot_and_forwarded_messages_never_dispatch(self):
-		with patch.object(client_events, 'bot_id', 99), patch.object(models,'get_commands',AsyncMock()) as commands_read:
+		with patch.object(event_info, 'bot_id', 99), patch.object(models,'get_commands',AsyncMock()) as commands_read:
 			for word in ('stop', 'start', 'delme', 'repeat a', 'kickall', 'mute'):
-				for chat in (99, 6, 7, 8):
+				for chat in (99, 6, 8):
 					e = event(word, chat)
 					if chat == 6:
 						e.message.fwd_from = Record()
-					if chat == 7:
-						e.message.via_bot_id = 123
 					if chat == 8:
 						e.chat = Record(bot=True)
 					await client_events._handle_message(e, 2)
 					e.delete.assert_not_awaited()
 			commands_read.assert_not_awaited()
+
+	async def test_inline_bot_message_dispatches_like_member(self):
+		from handlers.user import client_events
+		from managers import event_info
+		with patch.object(event_info, 'bot_id', 99), patch.object(models, 'get_commands', AsyncMock(return_value={})) as commands_read:
+			e = event('start', 7)
+			e.message.via_bot_id = 123
+			await client_events._handle_message(e, 2)
+		commands_read.assert_awaited()
 
 	async def test_exact_field_count_and_forwarded_configuration(self):
 		self.addCleanup(ui.set_state, 1, None)

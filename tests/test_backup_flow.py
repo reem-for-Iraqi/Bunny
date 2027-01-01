@@ -3,11 +3,14 @@ from contextlib import chdir
 from pathlib import Path
 from types import SimpleNamespace as Record
 from unittest.mock import patch
+
 from telethon import types, utils
+
+import config
 from database import db, models
 from managers import backups, recovery
 from tests.support import Case
-import config
+
 
 class Channel:
 	def __init__(self):

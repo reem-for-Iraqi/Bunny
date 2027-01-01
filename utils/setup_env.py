@@ -1,11 +1,13 @@
 """Local, interactive configuration for Bunny. Uses only the standard library."""
 import getpass
 import os
-from pathlib import Path
 import re
 import sys
 import tempfile
 import warnings
+from pathlib import Path
+
+from utils import install_storage
 
 ENV = Path('.env')
 REQUIRED = ('API_ID', 'API_HASH', 'BOT_TOKEN', 'OWNER_ID')
@@ -18,27 +20,27 @@ FIELDS = (
 )
 
 
-def hidden(prompt):
+def hidden(prompt: str) -> str:
     with warnings.catch_warnings():
         warnings.simplefilter('error', getpass.GetPassWarning)
         return getpass.getpass(prompt)
 
 
-def contact_username(value):
+def contact_username(value: str | None) -> str:
     name = (value or '').strip().removeprefix('@').strip()
     if name.lower() != 'your_admin_username' and re.fullmatch(r'[A-Za-z][A-Za-z0-9_]{0,31}', name):
         return name
     return ''
 
 
-def numeric_id(value, *, signed=False):
+def numeric_id(value: str, *, signed: bool = False) -> int:
     number = int(value)
     if not number or not (-(1 << 63) if signed else 1) <= number < 1 << 63:
         raise ValueError('Invalid ID / الآيدي اللي أدخلته غير صحيح، تأكد منه وحاول مرة ثانية.')
     return number
 
 
-def valid(key, value, pattern):
+def valid(key: str, value: str, pattern: str) -> bool:
     if key == 'OWNER_ID':
         try:
             numeric_id(value)
@@ -49,7 +51,7 @@ def valid(key, value, pattern):
     return bool(re.fullmatch(pattern, value)) and (key != 'API_ID' or int(value) <= 2147483647)
 
 
-def collect(ar, missing):
+def collect(ar: bool, missing: set[str]) -> dict[str, str]:
     values = {}
     for key, arabic, english, pattern, secret in FIELDS:
         if key not in missing:
@@ -69,7 +71,7 @@ def collect(ar, missing):
     return values
 
 
-def backup_password(ar):
+def backup_password(ar: bool) -> str:
     while True:
         password = hidden('كلمة مرور النسخ الاحتياطي (اختيارية): ' if ar else 'Backup password (optional): ')
         # Keep the exact same value with both Compose interpolation and config.load_env.
@@ -83,7 +85,7 @@ def backup_password(ar):
         return password
 
 
-def save(values, original=None):
+def save(values: dict[str, str], original: bytes | None = None) -> None:
     # Publish a complete owner-only file without replacing a concurrent writer.
     fd, name = tempfile.mkstemp(dir='.', prefix='.env.')
     try:
@@ -110,7 +112,7 @@ def save(values, original=None):
         Path(name).unlink(missing_ok=True)
 
 
-def missing_fields(original):
+def missing_fields(original: bytes | None) -> set[str]:
     fields = dict(os.environ)
     if original is not None:
         for line in original.decode('utf-8').splitlines():
@@ -126,7 +128,7 @@ def missing_fields(original):
     return missing
 
 
-def configure(*, automatic=False):
+def configure(*, automatic: bool = False) -> bool:
     if os.path.lexists(ENV) and (not ENV.is_file() or ENV.is_symlink()):
         raise SystemExit('Invalid .env path / مسار الإعدادات غير صالح')
     original = ENV.read_bytes() if ENV.exists() else None
@@ -143,7 +145,7 @@ def configure(*, automatic=False):
     return interactive(automatic, original, missing)
 
 
-def interactive(automatic, original, missing):
+def interactive(automatic: bool, original: bytes | None, missing: set[str]) -> bool:
     if not sys.stdin.isatty() or not sys.stderr.isatty():
         raise SystemExit('Run python utils/setup_env.py in a terminal / شغّل معالج الإعداد من الطرفية')
     try:
@@ -153,10 +155,16 @@ def interactive(automatic, original, missing):
         ar = lang == '1'
         fresh = automatic and not original
         if fresh:
-            check_fresh_install()
+            from database import vault
+            legacy = Path('database/account_manager.db')
+            if legacy.is_file() and not os.path.lexists(vault.key_path()):
+                install_storage.verify_legacy(legacy)
+                fresh = False
+            else:
+                install_storage.check_fresh_install()
         values = collect(ar, missing)
         if fresh:
-            confirm_install(ar)
+            install_storage.confirm_install(ar)
         save(values, original)
         print('تم حفظ .env محليًا.' if ar else 'Saved .env locally.')
         return fresh or not automatic
@@ -164,62 +172,6 @@ def interactive(automatic, original, missing):
         raise SystemExit('Setup cancelled / أُلغي الإعداد') from None
     except OSError as exc:
         raise SystemExit(f'Cannot save .env / تعذّر حفظ الإعدادات ({exc.errno})') from None
-
-
-def check_fresh_install():
-    # A missing configuration is not proof of a new installation.
-    from database import vault
-    db = Path('database/account_manager.db')
-    existing = (os.path.lexists(vault.key_path()) or os.path.lexists(db)
-                or any(db.parent.glob(db.name + '-*')) or Path('bot_session.session').exists()
-                or Path('data/media').exists() or Path('database/backups').exists() or Path('database/recovery').exists())
-    if existing:
-        raise SystemExit('Restore your existing .env and key / استعد ملف الإعدادات والمفتاح الأصليين')
-
-
-SETUP_PENDING = Path('database/.setup-pending')
-
-
-def prepare_storage(fresh):
-    import asyncio
-    from prepare import prepare
-    from database import vault
-    create = needs_key(fresh)
-    db = Path('database/account_manager.db')
-    if create:
-        check_fresh_install()
-        SETUP_PENDING.parent.mkdir(parents=True, exist_ok=True)
-        if SETUP_PENDING.is_symlink():
-            raise SystemExit('Invalid pending setup path')
-        SETUP_PENDING.write_text(str(vault.key_path().resolve()), encoding='utf-8')
-    if not SETUP_PENDING.is_file() or SETUP_PENDING.is_symlink():
-        return
-    if SETUP_PENDING.read_text(encoding='utf-8') != str(vault.key_path().resolve()):
-        raise SystemExit('Setup key path changed. Restore the original key.')
-    if not os.path.lexists(db):
-        asyncio.run(prepare(create))
-    if db.is_file() and db.stat().st_size:
-        SETUP_PENDING.unlink(missing_ok=True)
-
-
-def needs_key(fresh):
-    from database import vault
-    if os.path.lexists(vault.key_path()):
-        vault.cipher()
-        return False
-    check_fresh_install()
-    if not fresh:
-        if not sys.stdin.isatty() or not sys.stderr.isatty():
-            raise SystemExit('Missing key. Restore the original key or confirm a new installation locally.')
-        confirm_install(True)
-    return True
-
-
-def confirm_install(ar):
-    prompt = ('تثبيت جديد وإنشاء مفتاح وقاعدة بيانات؟ [y/N] ' if ar else
-              'New installation? Create a key and database? [y/N] ')
-    if input(prompt).strip().lower() not in ('y', 'yes', 'نعم'):
-        raise SystemExit('Setup cancelled / أُلغي الإعداد')
 
 
 if __name__ == '__main__':

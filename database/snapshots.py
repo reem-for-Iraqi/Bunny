@@ -2,25 +2,28 @@ import os
 import sqlite3
 import tempfile
 import time
-from pathlib import Path
 from contextlib import closing
+from pathlib import Path
+from typing import Any
+
 from cryptography.hazmat.primitives import hashes
-from cryptography.hazmat.primitives.kdf.hkdf import HKDF
 from cryptography.hazmat.primitives.ciphers.aead import AESGCM
-from database import vault
+from cryptography.hazmat.primitives.kdf.hkdf import HKDF
+
 import config
+from database import vault
 
 label = b'Bunny-local-v1'
 
-def key():
+def key() -> Any:
 	kdf = HKDF(algorithm=hashes.SHA256(), length=32, salt=None, info=label)
 	return AESGCM(kdf.derive(vault.key_path().read_bytes()))
 
-def read(path):
+def read(path: Path) -> bytes:
 	data = path.read_bytes()
 	return key().decrypt(data[:12], data[12:], label)
 
-def atomic(path, value, exclusive=False):
+def atomic(path: Path, value: bytes, exclusive: bool = False) -> None:
 	path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
 	fd, name = tempfile.mkstemp(dir=path.parent)
 	try:
@@ -43,7 +46,7 @@ def atomic(path, value, exclusive=False):
 	finally:
 		Path(name).unlink(missing_ok=True)
 
-def serialize(source):
+def serialize(source: Any) -> bytes:
 	with closing(sqlite3.connect(':memory:')) as trial:
 		source.backup(trial, pages=256)
 		trial.execute('PRAGMA temp_store=MEMORY')
@@ -53,7 +56,7 @@ def serialize(source):
 			raise ValueError('Invalid snapshot')
 		return trial.serialize()
 
-def save(folder, data, stamp):
+def save(folder: Path, data: bytes, stamp: int | str) -> Path:
 	dest = folder / f'before-{stamp}.sealed'
 	nonce = os.urandom(12)
 	atomic(dest, nonce + key().encrypt(nonce, data, label))
@@ -61,10 +64,10 @@ def save(folder, data, stamp):
 		raise ValueError('Snapshot verification failed')
 	return dest
 
-def folder():
+def folder() -> Path:
 	return Path(config.DB_PATH).resolve().parent / 'backups'
 
-def protect_old():
+def protect_old() -> None:
 	for old in folder().glob('before-*.sqlite'):
 		if old.is_symlink() or not old.is_file():
 			continue
@@ -76,13 +79,13 @@ def protect_old():
 		save(folder(), data, str(old.stat().st_mtime_ns)+'-'+old.stem)
 		old.unlink()
 
-def before_upgrade():
+def before_upgrade() -> bytes:
 	with closing(sqlite3.connect(config.DB_PATH)) as source:
 		data = serialize(source)
 	path = save(folder(), data, time.time_ns())
 	return read(path)
 
-def prune():
+def prune() -> None:
 	files = sorted(folder().glob('before-*.sealed'), reverse=True)
 	if len(files) > 3:
 		for path in files[:3]:

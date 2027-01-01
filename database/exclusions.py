@@ -1,16 +1,20 @@
 import asyncio
-from weakref import WeakValueDictionary
+import sqlite3
+from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
+from typing import Any
+from weakref import WeakValueDictionary
+
 from database import db
 
-cache = {}
-locks = WeakValueDictionary()
+cache: dict[Any, Any] = {}
+locks: WeakValueDictionary[Any, Any] = WeakValueDictionary()
 
-def lock(chat_id):
+def lock(chat_id: int) -> asyncio.Lock:
 	return locks.get(chat_id) or locks.setdefault(chat_id, asyncio.Lock())
 
 @asynccontextmanager
-async def shared(chat_id):
+async def shared(chat_id: int) -> AsyncIterator[Any]:
 	async with lock(chat_id):
 		if chat_id not in cache:
 			rows = await db.fetchall("SELECT message_id, group_id FROM excluded_messages WHERE chat_id = ?", (chat_id,))
@@ -24,7 +28,7 @@ async def shared(chat_id):
 		if not entry[0]:
 			cache.pop(chat_id, None)
 
-def change(conn, chat_id, ids, group_id):
+def change(conn: sqlite3.Connection, chat_id: int, ids: list[int], group_id: int | None) -> tuple[list[sqlite3.Row], int]:
 	marks = ','.join('?' for _ in ids)
 	where = f"chat_id = ? AND (message_id IN ({marks}) OR group_id = ?)"
 	params = (chat_id, *ids, group_id)
@@ -36,21 +40,11 @@ def change(conn, chat_id, ids, group_id):
 	count = conn.execute("SELECT COUNT(DISTINCT COALESCE('g:' || group_id, 'm:' || message_id)) FROM excluded_messages WHERE chat_id = ?", (chat_id,)).fetchone()[0]
 	return found, count
 
-async def toggle(chat_id, ids, group_id):
+async def toggle(chat_id: int, ids: list[int], group_id: int | None) -> tuple[bool, int]:
 	async with lock(chat_id):
-		task = asyncio.create_task(commit(chat_id, ids, group_id))
-		cancelled = False
-		while not task.done():
-			try:
-				await asyncio.shield(task)
-			except asyncio.CancelledError:
-				cancelled = True
-		result = task.result()
-		if cancelled:
-			raise asyncio.CancelledError
-		return result
+		return await db.finish(asyncio.create_task(commit(chat_id, ids, group_id)))
 
-async def commit(chat_id, ids, group_id):
+async def commit(chat_id: int, ids: list[int], group_id: int | None) -> Any:
 	found, count = await db.run(lambda conn: change(conn, chat_id, ids, group_id))
 	if chat_id in cache:
 		_, messages, groups = cache[chat_id]

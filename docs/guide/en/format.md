@@ -1,3 +1,4 @@
+<!-- Generated from docs/guide/source. Run python -m docs.build_guides -->
 [Guide index](README.md) · [العربية](../ar/format.md)
 
 # Add a prefix or suffix
@@ -12,6 +13,9 @@ Attach text when sending without editing the saved list.
 4. Send `stop` to end the task.
 
 > The default symbols are underscore for a prefix and slash for a suffix. Use the owner’s symbols if customized.
+> Write `//` to put a literal slash inside the text instead of starting the suffix. A slash inside a link such as `https://example.org` is not read as a separator.
+>
+> If your symbols overlap, such as `__` for the prefix and `_` for the suffix, the prefix is read first and the suffix is searched after it, so `start__abc` gives the prefix `abc`.
 
 ## Related guides
 

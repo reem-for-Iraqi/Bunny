@@ -1,3 +1,4 @@
+<!-- Generated from docs/guide/source. Run python -m docs.build_guides -->
 [Guide index](README.md) · [العربية](../ar/help.md)
 
 # Why didn’t my command work?
@@ -12,6 +13,8 @@ Find the symptom that matches what you see.
 4. At the task limit? Stop another task first. If one is running in this chat, stop it before starting another here.
 5. Missing range start? Check the chat and the 15-minute timeout. Avoid repeating a deletion command when its outcome is uncertain.
 6. An Owner only notice means the owner has restricted this feature for all members. Contact the owner to request access.
+
+The bot chat keeps only the latest notice for each kind of task, such as deletion or removal. A notice with Run again (إعادة العملية) stays until a new one arrives for the same chat.
 
 > When asking for help, share the button name or command and the error text. Remove private details and account secrets.
 

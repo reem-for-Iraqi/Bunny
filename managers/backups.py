@@ -1,4 +1,3 @@
-from utils.setup_env import numeric_id
 import asyncio
 import json
 import logging
@@ -6,28 +5,34 @@ import os
 import re
 import tempfile
 import time
+from collections.abc import Callable
 from pathlib import Path
+from typing import Any
+
 from telethon import errors, functions, types, utils
+
+import config
 from database import archive, db, snapshots
 from managers.alerts import critical
-import config
+from utils.kinds import Client, Event
+from utils.setup_env import numeric_id
 
 lock = asyncio.Lock()
 period = 21600
 
-def directory():
+def directory() -> Path:
 	return Path(config.DB_PATH).resolve().parent / 'recovery'
 
-def state():
+def state() -> dict[str, Any]:
 	try:
 		return json.loads((directory() / 'channel.json').read_text())
 	except FileNotFoundError:
 		return {}
 
-def store(data):
+def store(data: dict[str, Any]) -> None:
 	snapshots.atomic(directory() / 'channel.json', json.dumps(data).encode())
 
-async def checked(bot, peer):
+async def checked(bot: Client, peer: Any) -> Any:
 	channel = await bot.get_entity(peer)
 	if not isinstance(channel, types.Channel) or not channel.broadcast or channel.username or channel.left:
 		raise ValueError('Private channel required')
@@ -44,7 +49,7 @@ async def checked(bot, peer):
 				raise ValueError('Insufficient rights')
 	return channel
 
-async def bind(bot, event):
+async def bind(bot: Client, event: Event) -> None:
 	if lock.locked():
 		raise RuntimeError('Busy')
 	async with lock:
@@ -62,11 +67,12 @@ async def bind(bot, event):
 		data = state()
 		if data.get('channel') == channel.id:
 			data['access'] = channel.access_hash
+			data['title'] = channel.title
 			store(data)
 		else:
-			store(dict(channel=channel.id, access=channel.access_hash, entries=[], next=time.time()+period))
+			store(dict(channel=channel.id, title=channel.title, access=channel.access_hash, entries=[], next=time.time()+period))
 
-async def target(bot, data):
+async def target(bot: Client, data: dict[str, Any]) -> Any:
 	peer = types.InputPeerChannel(data['channel'], data['access'])
 	return await checked(bot, peer)
 
@@ -75,7 +81,7 @@ TRANSIENT = (OSError, EOFError, errors.TimedOutError, errors.ServerError)
 class InvalidBackup(ValueError):
 	"""The remote document is missing, replaced, or has the wrong digest."""
 
-async def get_file(bot, chat, record, path):
+async def get_file(bot: Client, chat: Any, record: dict[str, Any], path: Path) -> None:
 	message = await bot.get_messages(chat, ids=record['id'])
 	if not message or not message.document or message.document.id != record['doc'] or message.chat_id != utils.get_peer_id(chat):
 		raise InvalidBackup('Missing backup')
@@ -84,7 +90,7 @@ async def get_file(bot, chat, record, path):
 	if await db.archive_job(archive.digest, path) != record['digest']:
 		raise InvalidBackup('Download mismatch')
 
-async def rotate(bot, chat, data):
+async def rotate(bot: Client, chat: Any, data: dict[str, Any]) -> None:
 	while len(data['entries']) > 4:
 		entries = data['entries']
 		keep_first = not entries[0].get('partial') and all(e.get('partial') for e in entries[1:])
@@ -99,7 +105,7 @@ async def rotate(bot, chat, data):
 		entries.remove(item)
 		store(data)
 
-async def verify_upload(bot, channel, data, folder):
+async def verify_upload(bot: Client, channel: Any, data: dict[str, Any], folder: Path) -> bool:
 	item = data['pending']
 	for attempt in range(3):
 		try:
@@ -120,7 +126,7 @@ async def verify_upload(bot, channel, data, folder):
 	store(data)
 	return True
 
-async def upload(bot, channel, data, folder):
+async def upload(bot: Client, channel: Any, data: dict[str, Any], folder: Path, verifying: Callable[..., Any] | None = None) -> None:
 	path = folder / f'Bunny-{time.time_ns()}.bunny'
 	stamp = int(time.time())
 	partial = await db.archive_job(archive.create, path)
@@ -128,10 +134,12 @@ async def upload(bot, channel, data, folder):
 	message = await bot.send_file(channel, str(path), force_document=True, silent=True)
 	data['pending'] = dict(id=message.id, doc=message.document.id, digest=digest, stamp=stamp, partial=partial)
 	store(data)
+	if verifying:
+		await verifying()
 	if not await verify_upload(bot, channel, data, folder):
 		raise InvalidBackup('New backup failed verification')
 
-async def notify_partial(data):
+async def notify_partial(data: dict[str, Any]) -> None:
 	partial = data['entries'][-1].get('partial', False)
 	if partial and not data.get('warned'):
 		await critical('owner.partial_backup', None)
@@ -139,7 +147,14 @@ async def notify_partial(data):
 		data['warned'] = partial
 		store(data)
 
-async def save(bot, scheduled=False):
+class RetentionFailed(RuntimeError):
+	"""The new backup is verified but older posts still need cleanup."""
+	def __init__(self, partial: bool) -> None:
+		super().__init__('Backup retention failed')
+		self.partial = partial
+
+
+async def save(bot: Client, scheduled: bool = False, *, verifying: Callable[..., Any] | None = None) -> bool:
 	if getattr(bot, 'closing', False) is True:
 		raise RuntimeError('Closing')
 	if lock.locked():
@@ -149,7 +164,7 @@ async def save(bot, scheduled=False):
 		channel = await target(bot, data)
 		with tempfile.TemporaryDirectory(prefix='bunny-save-', dir=directory()) as temp:
 			folder = Path(temp)
-			item = data.get('pending')
+			item: Any = data.get('pending')
 			try:
 				verified = item and await verify_upload(bot, channel, data, folder)
 			except TRANSIENT:
@@ -159,11 +174,16 @@ async def save(bot, scheduled=False):
 				# Keep the pending reference until a new upload actually succeeds.
 				verified = False
 			if not verified or not scheduled or item['stamp'] + period <= time.time():
-				await upload(bot, channel, data, folder)
+				await upload(bot, channel, data, folder, verifying)
 			await notify_partial(data)
-			await rotate(bot, channel, data)
+			partial = bool(data['entries'][-1].get('partial'))
+			try:
+				await rotate(bot, channel, data)
+			except Exception as exc:
+				raise RetentionFailed(partial) from exc
+			return partial
 
-async def scheduler(bot):
+async def scheduler(bot: Client) -> None:
 	failures = 0
 	while True:
 		await asyncio.sleep(30)

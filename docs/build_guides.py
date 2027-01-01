@@ -1,10 +1,15 @@
 """Build both offline guides from the Markdown indexes and pages, without network access."""
+import re
 from html import escape
 from pathlib import Path
-import re
+from typing import Any
+
+from utils import localization as i18n
 
 ROOT = Path(__file__).resolve().parent
 GUIDE = ROOT / 'guide'
+SOURCE = GUIDE / 'source'
+NOTE = '<!-- Generated from docs/guide/source. Run python -m docs.build_guides -->\n'
 LANGUAGES = {
     'ar': dict(direction='rtl', title='دليل الاستخدام', features='كل المميزات',
                commands='دليل الأوامر', search='ابحث عن ميزة أو أمر مثل كتم أو stop',
@@ -18,20 +23,29 @@ LANGUAGES = {
 LINK = re.compile(r'\[([^\]]+)\]\(([a-z_]+)\.md\)')
 
 
-def read(path):
+def read(path: Path) -> str:
     return path.read_text(encoding='utf-8')
 
 
-def inline(text):
+def page(lang: str, name: str) -> str:
+    """One source page with every button name taken from the bot messages."""
+    return i18n.names(lang, read(SOURCE / lang / name))
+
+
+def pages(lang: str) -> dict[Path, str]:
+    return {GUIDE / lang / path.name: NOTE + page(lang, path.name) for path in sorted((SOURCE / lang).glob('*.md'))}
+
+
+def inline(text: str) -> str:
     text = re.sub(r'`([^`]+)`', r'<code dir="auto">\1</code>', escape(text))
     return LINK.sub(r'<a href="#\2">\1</a>', text)
 
 
-def item(key, label, arrow):
+def item(key: str, label: str, arrow: str) -> str:
     return f'<a class="item" href="#{key}">{inline(label)}<span>{arrow}</span></a>'
 
 
-def block(lines, arrow):
+def block(lines: list[str], arrow: str) -> str:
     first = lines[0]
     if first.startswith('> [!WARNING]'):
         return '<aside>' + inline(' '.join(s.removeprefix('> ') for s in lines[1:])) + '</aside>'
@@ -50,18 +64,16 @@ def block(lines, arrow):
     return '<p>' + inline(' '.join(lines)) + '</p>'
 
 
-def article(folder, key, group, labels):
-    page = read(folder / f'{key}.md').strip()
-    parts = page.split('\n\n')
+def article(lang: str, key: str, group: str, labels: dict[str, Any]) -> str:
+    parts = page(lang, f'{key}.md').strip().split('\n\n')
     body = '\n'.join(block(p.splitlines(), labels['arrow']) for p in parts if '](README.md)' not in p)
     return (f'<article id="{key}"><a class="back" href="#home">{labels["features"]} ↑</a>'
             f'<div class="tag">{escape(group)}</div>\n{body}\n</article>')
 
 
-def render(lang):
-    folder = GUIDE / lang
+def render(lang: str) -> str:
     labels = LANGUAGES[lang]
-    intro, *groups = read(folder / 'README.md').split('\n## ')
+    intro, *groups = page(lang, 'README.md').split('\n## ')
     nav, sections, articles = [], [], []
     for n, group in enumerate(groups, 1):
         heading, pages = group.split('\n', 1)
@@ -69,7 +81,7 @@ def render(lang):
         links = []
         for label, key in LINK.findall(pages):
             links.append(item(key, label, labels['arrow']))
-            articles.append(article(folder, key, heading, labels))
+            articles.append(article(lang, key, heading, labels))
         sections.append(f'<section id="g{n}"><h2><small>{n:02}</small>{escape(heading)}</h2>'
                         + '\n'.join(links) + '</section>')
     fields = dict(labels, language=lang, description=inline(intro.strip().split('\n\n')[-1]),
@@ -77,10 +89,13 @@ def render(lang):
     return re.sub(r'\{\{(\w+)\}\}', lambda m: fields[m[1]], read(ROOT / 'guide.template.html'))
 
 
-def output(lang):
+def output(lang: str) -> Path:
     return GUIDE / f'Bunny_Guide_{lang.upper()}.html'
 
 
 if __name__ == '__main__':
     for language in LANGUAGES:
+        for target, text in pages(language).items():
+            target.parent.mkdir(exist_ok=True)
+            target.write_text(text, encoding='utf-8', newline='\n')
         output(language).write_text(render(language), encoding='utf-8', newline='\n')

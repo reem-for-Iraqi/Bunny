@@ -1,10 +1,13 @@
-from contextlib import chdir, redirect_stdout
 import io
 import os
-from pathlib import Path
+import sqlite3
 import tempfile
 import unittest
+from contextlib import chdir, closing, redirect_stdout
+from pathlib import Path
 from unittest.mock import patch
+
+from utils import install_storage
 from utils import setup_env as wizard
 
 
@@ -100,16 +103,94 @@ class SetupTests(unittest.TestCase):
 
     def test_resume_and_never_replace_key(self):
         self.read.return_value = 'yes'
-        self.assertTrue(wizard.needs_key(False))
+        self.assertTrue(install_storage.needs_key(False))
         Path('database').mkdir()
         db = Path('database/account_manager.db')
         db.write_bytes(b'old')
         with self.assertRaises(SystemExit):
-            wizard.needs_key(True)
+            install_storage.needs_key(True)
         self.assertEqual(db.read_bytes(), b'old')
         Path('test.key').write_bytes(b'k' * 32)
-        self.assertFalse(wizard.needs_key(True))
+        self.assertFalse(install_storage.needs_key(True))
         self.assertEqual(Path('test.key').read_bytes(), b'k' * 32)
+
+    def legacy(self, extra=()):
+        import sqlite3
+
+        from database.schema import tables
+        Path('database').mkdir(exist_ok=True)
+        db = Path('database/account_manager.db')
+        with closing(sqlite3.connect(db)) as conn:
+            for name, body in tables.items():
+                conn.execute(f'CREATE TABLE {name} ({body})')
+            for query in extra:
+                conn.execute(query)
+            conn.commit()
+        return db
+
+    def test_legacy_database_needs_no_prompt(self):
+        self.legacy(["INSERT INTO sessions (user_id, session_string) VALUES (5, 'demo')"])
+        with patch('sys.stdin.isatty', return_value=False):
+            self.assertTrue(install_storage.needs_key(True))
+        self.read.assert_not_called()
+        self.assertFalse(Path('test.key').exists())
+
+    def test_legacy_upgrade_creates_snapshot_before_key(self):
+        from database import vault
+        self.legacy(["INSERT INTO sessions (user_id, session_string) VALUES (5, 'demo')"])
+        os.environ['BACKUP_PASSWORD'] = os.urandom(16).hex()
+        with patch('config.DB_PATH', 'database/account_manager.db'):
+            install_storage.prepare_storage(True)
+        self.assertTrue(vault.key_path().is_file())
+        copies = list(Path('database').glob('account_manager.db-pre-upgrade-*.sqlite'))
+        self.assertEqual(len(copies), 1)
+        with closing(sqlite3.connect(f'file:{copies[0]}?mode=ro', uri=True)) as copy:
+            self.assertEqual(copy.execute('PRAGMA integrity_check').fetchone()[0], 'ok')
+            self.assertEqual(copy.execute('SELECT session_string FROM sessions').fetchone()[0], 'demo')
+        with closing(sqlite3.connect('database/account_manager.db')) as conn:
+            value = conn.execute('SELECT session_string FROM sessions').fetchone()[0]
+        self.assertTrue(value.startswith(vault.prefix))
+
+    def test_failed_copy_verification_removes_only_trial(self):
+        db = self.legacy()
+        with patch('database.migration.fingerprint', side_effect=['before','other']), self.assertRaises(SystemExit):
+            install_storage.copy_legacy(db)
+        self.assertTrue(db.exists())
+        self.assertFalse(list(db.parent.glob('*pre-upgrade*')))
+        self.assertFalse(Path('test.key').exists())
+
+    def test_reject_unrecognized_legacy_column_or_missing_database(self):
+        db = self.legacy(['ALTER TABLE users ADD COLUMN unexpected TEXT'])
+        for path in (db, db.with_name('missing')):
+            with self.assertRaises(SystemExit):
+                install_storage.verify_legacy(path)
+        self.assertFalse(Path('test.key').exists())
+
+    def test_copy_includes_committed_wal(self):
+        db = self.legacy()
+        with closing(sqlite3.connect(db)) as conn:
+            conn.execute('PRAGMA journal_mode=WAL')
+            conn.execute('PRAGMA wal_autocheckpoint=0')
+            conn.execute("INSERT INTO sessions(user_id,session_string) VALUES (5,'demo')")
+            conn.commit()
+            with closing(sqlite3.connect(install_storage.copy_legacy(db))) as trial:
+                self.assertEqual(trial.execute('SELECT user_id FROM sessions').fetchall(), [(5,)])
+
+    def test_encrypted_legacy_sessions_stop(self):
+        self.legacy(["INSERT INTO sessions (user_id, session_string) VALUES (5, 'bunny:v1:abc')"])
+        with self.assertRaises(SystemExit):
+            install_storage.needs_key(True)
+
+    def test_unknown_legacy_table_stops(self):
+        self.legacy(["CREATE TABLE extra_table (id INTEGER)"])
+        with self.assertRaises(SystemExit):
+            install_storage.needs_key(True)
+
+    def test_unreadable_legacy_database_stops(self):
+        Path('database').mkdir()
+        Path('database/account_manager.db').write_bytes(b'not a database')
+        with self.assertRaises(SystemExit):
+            install_storage.needs_key(True)
 
     def test_contact(self):
         for value in (' @support ', 'support', '@support'):
@@ -118,21 +199,20 @@ class SetupTests(unittest.TestCase):
             self.assertFalse(wizard.contact_username(value))
 
     def test_resume_after_key_creation_with_backup_password(self):
-        from database import vault
         import config
-        from database import db
+        from database import db, vault
         os.environ['BACKUP_PASSWORD'] = os.urandom(16).hex()
         old = os.umask(0o077)
         self.addCleanup(os.umask, old)
         with patch.object(config, 'DB_PATH', 'database/account_manager.db'), patch.object(db,'init_db',side_effect=InterruptedError):
             with self.assertRaises(InterruptedError):
-                wizard.prepare_storage(True)
+                install_storage.prepare_storage(True)
         key = vault.key_path().read_bytes()
         with patch.object(config, 'DB_PATH', 'database/account_manager.db'):
-            wizard.prepare_storage(False)
+            install_storage.prepare_storage(False)
             self.assertGreater(Path(config.DB_PATH).stat().st_size, 0)
         self.assertEqual(vault.key_path().read_bytes(), key)
-        self.assertFalse(wizard.SETUP_PENDING.exists())
+        self.assertFalse(install_storage.SETUP_PENDING.exists())
 
     def test_unattended_legacy_contact(self):
         wizard.ENV.write_text('API_ID=123\nAPI_HASH=' + 'b'*32 + '\nBOT_TOKEN=' + self.token + '\nOWNER_ID=456\nADMIN_USERNAME_TO_CONNECT=\n')

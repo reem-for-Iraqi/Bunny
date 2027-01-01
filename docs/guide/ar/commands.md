@@ -1,3 +1,4 @@
+<!-- Generated from docs/guide/source. Run python -m docs.build_guides -->
 [فهرس الدليل](README.md) · [English](../en/commands.md)
 
 # دليل الأوامر السريع
@@ -19,6 +20,7 @@
 - [`mute · unmute` اكتم شخصًا أو ألغِ كتمه](mute.md)
 - [`delexclude` استثنِ رسالة من الحذف](exclude.md)
 - [`delete 5` حذف الرسائل بعدد أو بالرد](delete.md)
+- [`deluser` احذف رسائل شخص واحد](person.md)
 - [`delme 5` احذف رسائلك فقط](mine.md)
 - [`delstart · delend` حذف بين رسالتين](range.md)
 - [`kickall · stopkick` إدارة طرد الأعضاء](kick.md)

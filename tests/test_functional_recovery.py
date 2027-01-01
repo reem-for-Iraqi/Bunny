@@ -7,8 +7,10 @@ from types import SimpleNamespace as Record
 from unittest.mock import AsyncMock, patch
 
 from database import db, models, vault
-from handlers.owner import advanced
-from managers import client_events, permissions, alerts, backups, health, recovery, session_manager as sessions
+from handlers.owner import advanced, advanced_view
+from handlers.user import client_events
+from managers import alerts, backups, health, permissions, recovery, session_link
+from managers import session_manager as sessions
 from tests.support import Case
 from tests.test_backup_flow import Channel
 from utils import localization as i18n
@@ -53,8 +55,13 @@ class BackupSchedule(Case):
 		await models.update_settings(2, language='en')
 		_, _, token = await recovery.preview(self.bot, backups.state()['entries'][0])
 		path = recovery.pending['path']
-		with patch.object(advanced, 'panel'):
+		await advanced.route(Record(sender_id=1), self.bot, 'cancel_restore_old')
+		self.assertTrue(path.exists())
+		with patch.object(advanced_view, 'show'):
 			await advanced.route(Record(sender_id=1), self.bot, 'cancel')
+			await advanced.route(Record(sender_id=1), self.bot, 'cancel_restore')
+			self.assertEqual(recovery.pending['token'], token)
+			await advanced.route(Record(sender_id=1), self.bot, 'cancel_restore_' + token)
 		self.assertFalse(path.exists())
 		with self.assertRaises(ValueError):
 			await recovery.confirm(token)
@@ -141,8 +148,8 @@ class BackupSchedule(Case):
 class Diagnostics(Case):
 	async def test_f89_health_in_both_languages(self):
 		self.enterContext(patch.object(i18n, 'english_users', {2}))
-		self.enterContext(patch.object(sessions, 'clients', {}))
-		self.enterContext(patch.multiple(health, started=0, samples=[], previous=health.previous, disk=0.5,
+		self.enterContext(patch.multiple(sessions, clients={}, stopped={}))
+		self.enterContext(patch.multiple(health, faults={}, started=0, samples=[], previous=health.previous, disk=0.5,
 			integrity=True, measure=lambda: (120, 0.3, 64.5, 0, 0, 13)))
 		with patch.object(backups, 'state', return_value={'entries': [{'stamp': 100}]}), \
 				patch.object(health, 'time', Record(time=lambda: 700, monotonic=lambda: 120)):
@@ -156,7 +163,41 @@ class Diagnostics(Case):
 					event.data = button.type.data
 					await advanced.handle(event, None)
 					self.assertEqual(screen.await_args.args[2], i18n.text(1, 'advanced.report', uptime=2, cpu=0.3,
-						memory=64.5, peak=64.5, users=0, tasks=0, total=13, disk=0.5, age=10, status='OK'))
+						memory=64.5, peak=64.5, users=0, tasks=0, total=13, disk=0.5, age=10, status='OK', disconnect='-', stopped='-', peak_age='0'))
+
+	async def test_health_reports_member_disconnect_only_to_owner(self):
+		with patch.object(sessions, 'stopped', {5:'expired'}), patch.object(health, 'faults', {}):
+			health.note_disconnect(5, 'TimeoutError')
+			self.assertEqual(health.session_status(1), ('5 · TimeoutError · 0m', '5 · expired'))
+			self.assertEqual(health.session_status(2), ('-', '-'))
+
+	async def test_peak_age_is_a_minute_difference(self):
+		# R14: قياس في الثانية 120 يُعرض عند الثانية 720 بعمر عشر دقائق.
+		self.enterContext(patch.multiple(sessions, clients={}, stopped={}))
+		self.enterContext(patch.multiple(health, faults={}, started=0, samples=[], previous=health.previous, disk=0.5,
+			integrity=True, measure=lambda: (720, 0.3, 64.5, 0, 0, 13)))
+		health.samples.append((120, 0.1, 70.0, 0, 0, 10))
+		with patch.object(backups, 'state', return_value={'entries': [{'stamp': 700}]}), \
+				patch.object(health, 'time', Record(time=lambda: 700, monotonic=lambda: 720)):
+			text = health.report(1)
+		self.assertEqual(text, i18n.text(1, 'advanced.report', uptime=12, cpu=0.3, memory=64.5, peak=70.0,
+			users=0, tasks=0, total=13, disk=0.5, age=0, status='OK', disconnect='-', stopped='-', peak_age='10'))
+
+	async def test_f154_alerts_count_affected(self):
+		from managers import alerts
+		# البند 154: تجميع 900 ثانية وعدّاد المتأثرين في الرسالة نفسها.
+		sent = AsyncMock()
+		self.enterContext(patch.object(alerts, 'next_alert', {}))
+		self.enterContext(patch.object(alerts, 'affected_accounts', {}))
+		self.enterContext(patch.object(alerts, 'messages', {}))
+		with patch.object(alerts, 'send_notification', AsyncMock(return_value=sent)) as send:
+			await alerts.critical('owner.session_fault', 2)
+			await alerts.critical('owner.session_fault', 3)
+			await alerts.critical('owner.session_fault', 4)
+		send.assert_awaited_once()
+		self.assertEqual(alerts.affected_accounts['owner.session_fault'], {2, 3, 4})
+		sent.edit.assert_awaited()
+		self.assertIn(i18n.text(1, 'alerts.count', count=3), sent.edit.await_args.args[0])
 
 	async def test_f92_failed_alert_retries_then_cools_down(self):
 		self.enterContext(patch.object(alerts, 'next_alert', {}))
@@ -169,6 +210,22 @@ class Diagnostics(Case):
 			for call in send.await_args_list:
 				self.assertEqual(call.args[0], 1)
 				self.assertTrue(call.kwargs['urgent'])
+
+	async def test_new_alert_window_resets_the_count(self):
+		# R15: نافذة 900 ثانية جديدة تبدأ بعدّاد جديد ولا ترث حسابات النافذة السابقة.
+		from managers import alerts
+		self.enterContext(patch.multiple(alerts, next_alert={}, affected_accounts={}, messages={}))
+		sent = AsyncMock()
+		with patch.object(alerts, 'time') as clock, patch.object(alerts, 'send_notification', AsyncMock(return_value=sent)) as send:
+			clock.monotonic.return_value = 100
+			await alerts.critical('owner.session_fault', 2)
+			clock.monotonic.return_value = 120
+			await alerts.critical('owner.session_fault', 3)
+			clock.monotonic.return_value = 1100
+			await alerts.critical('owner.session_fault', 4)
+		self.assertEqual(send.await_count, 2)
+		self.assertEqual(send.await_args_list[-1].args[1], i18n.text(1, 'owner.session_fault'))
+		self.assertEqual(alerts.affected_accounts['owner.session_fault'], {4})
 
 	async def test_f05_resume_active_only(self):
 		await models.add_user(3)
@@ -203,8 +260,9 @@ class Diagnostics(Case):
 		self.assertEqual((await models.get_lists(2))[0]['name'], 'persistent')
 
 	async def test_f90_restart_service(self):
-		import main
 		from unittest.mock import Mock
+
+		import main
 		self.enterContext(chdir(self.root))
 		self.addAsyncCleanup(db.close_pool)
 		self.enterContext(patch.object(os, 'umask'))
@@ -251,11 +309,12 @@ class Diagnostics(Case):
 					await health.network(bot)
 			notify.assert_called_once()
 		self.assertFalse(wake.is_set())
-		self.assertIsNone(sessions.network)
+		self.assertIsNone(session_link.network)
 
 	async def test_f96_read_preupgrade_snapshot(self):
-		from contextlib import closing
 		import sqlite3
+		from contextlib import closing
+
 		from database import snapshots
 		await models.add_list(2, 'legacy', ['first'])
 		await models.save_session(2, 'local-fixture')

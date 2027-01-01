@@ -1,44 +1,55 @@
 import asyncio
-from telethon import utils
+from collections.abc import Callable, Coroutine
+from typing import Any, NamedTuple
+
+from handlers.user import confirmation
+from handlers.user.delete import replies
+from managers import permissions, process_manager
 from managers.keywords import parse_count_arg
-from managers import process_manager, permissions, client_events
 from utils import localization as i18n
-from utils.ui import send_notification
+from utils.kinds import Event
+from utils.ui import discard, send_notification
+
 from .exclusions import handle_toggle_exclude
-from .tasks import handle_delete_messages, handle_delete_my_messages, handle_delete_range
+from .scan import message_topic
+from .tasks import handle_delete_messages, handle_delete_my_messages, handle_delete_person, handle_delete_range
 
-range_starts = {}
 
-def forget(key):
+class Words(NamedTuple):
+	delete: str
+	start: str
+	end: str
+	own: str
+	exclude: str
+	user: str = ''
+
+
+def accepts(text: str, word: str) -> bool:
+	return bool(word) and (text == word or parse_count_arg(text, word) is not None)
+
+
+range_starts: dict[Any, Any] = {}
+range_targets: dict[Any, Any] = {}
+
+def forget(key: tuple[int, int]) -> None:
+	range_targets.pop(key, None)
 	entry = range_starts.pop(key, None)
 	if entry:
 		entry[1].cancel()
 
-def remember(key, edge):
+def remember(key: tuple[int, int], edge: int, topic: int | None = None) -> None:
 	forget(key)
+	# R01: الحدّ والموضوع يُخزَّنان معاً، فلا يُستهلك نطاق في موضوع آخر.
+	range_targets[key] = {'topic': topic}
 	loop = asyncio.get_running_loop()
-	range_starts[key] = edge, loop.call_later(900, range_starts.pop, key, None)
+	range_starts[key] = edge, loop.call_later(900, forget, key)
 
-def external_reply(event):
-	header = getattr(event.message, 'reply_to', None)
-	peer = getattr(header, 'reply_to_peer_id', None)
-	if peer is None:
-		return False
-	try:
-		return utils.get_peer_id(peer) != event.chat_id
-	except (TypeError, ValueError):
-		return True
 
-async def _delete_cmd_msg(event):
-	try:
-		await event.delete()
-	except Exception:
-		pass
-
-async def _start_delete_task(db_user_id, chat_id, coro, feature):
+async def _start_delete_task(db_user_id: int, chat_id: int, coro: Coroutine[Any, Any, Any], feature: str) -> bool | None:
+	await confirmation.supersede(db_user_id, chat_id)
 	return await process_manager.start(db_user_id, chat_id, 'delete', coro, feature=feature)
 
-async def process_delete_command(event, db_user_id, cmds_dict, is_outgoing):
+async def process_delete_command(event: Event, db_user_id: int, cmds_dict: dict[str, Any] | None, is_outgoing: bool) -> bool:
 	if not is_outgoing:
 		return False
 
@@ -54,85 +65,132 @@ async def process_delete_command(event, db_user_id, cmds_dict, is_outgoing):
 	delete_me_kw = (cmds_dict.get('delete_me_keyword') or 'delme').strip().lower()
 	exclude_kw = (cmds_dict.get('delete_exclude_keyword') or 'delexclude').strip().lower()
 
-	commands = (delete_kw, range_start_kw, range_end_kw, delete_me_kw, exclude_kw)
-	feature = classify(clean_text, commands, event.message.reply_to_msg_id)
+	user_kw = (cmds_dict.get('delete_user_keyword') or '').strip().lower()
+	commands = Words(delete_kw, range_start_kw, range_end_kw, delete_me_kw, exclude_kw, user_kw)
+	feature = classify(clean_text, commands, replies.reply_target(event))
 	if not feature:
 		return False
+	if clean_text == range_start_kw:
+		forget((db_user_id, event.chat_id))
 	if not await permissions.require(db_user_id, feature):
 		return True
-	if external_reply(event):
-		await send_notification(db_user_id, i18n.text(db_user_id, 'delete.same'))
+	if feature == 'delete_all' and getattr(event, 'is_private', False) is True:
+		# البند 183: حذف السجل الكامل معطّل في الخاص. يُحذف الأمر وحده.
+		await discard(event, 'Command message')
+		await send_notification(db_user_id, i18n.text(db_user_id, 'delete.private_full'), group='delete')
+		return True
+	if replies.external_reply(event):
+		await send_notification(db_user_id, i18n.text(db_user_id, 'delete.same'), group='delete')
 		return True
 	return await run_delete(event, db_user_id, clean_text, commands, feature)
 
-def classify(clean_text, commands, reply_id):
-	delete_kw, range_start_kw, range_end_kw, delete_me_kw, exclude_kw = commands
-	if clean_text in commands or any(parse_count_arg(clean_text, kw) for kw in (delete_kw, delete_me_kw)):
-		if clean_text in (range_start_kw, range_end_kw):
-			return 'delete_range'
-		elif clean_text == exclude_kw:
-			return 'exclude'
-		elif clean_text == delete_me_kw or parse_count_arg(clean_text, delete_me_kw):
-			return 'delete_own'
-		elif clean_text != delete_kw:
-			return 'delete_count'
+def classify(clean_text: str, commands: tuple[str, ...], reply_id: int | None) -> str | None:
+	words = Words(*commands)
+	if clean_text in (words.start, words.end) or accepts(clean_text, words.user):
+		return 'delete_range'
+	if clean_text == words.exclude:
+		return 'exclude'
+	if accepts(clean_text, words.own):
+		return 'delete_own'
+	if clean_text == words.delete:
 		return 'delete_range' if reply_id else 'delete_all'
+	return 'delete_count' if accepts(clean_text, words.delete) else None
 
-async def run_delete(event, db_user_id, clean_text, commands, feature):
-	delete_kw, range_start_kw, range_end_kw, delete_me_kw, exclude_kw = commands
-	if exclude_kw and clean_text == exclude_kw and event.message.reply_to_msg_id:
-		async def exclude():
-			await _delete_cmd_msg(event)
-			await handle_toggle_exclude(event, db_user_id, event.message.reply_to_msg_id)
-		await client_events.dispatch(db_user_id, 'exclude', exclude)
+
+async def end_range(event: Event, db_user_id: int, feature: str) -> bool:
+	# R17: نهاية النطاق في دالة واحدة، بكل رفض مقصود قبل أي حذف.
+	edge_id = replies.reply_target(event) or event.message.id
+	key = (db_user_id, event.chat_id)
+	entry = range_starts.get(key)
+	if not entry or entry[1].when() <= asyncio.get_running_loop().time():
+		forget(key)
+		await send_notification(db_user_id, i18n.text(db_user_id, 'delete.range_no_start'), group='delete')
 		return True
-
-	if range_start_kw and clean_text == range_start_kw:
-		edge_id = event.message.reply_to_msg_id or event.message.id
-		remember((db_user_id, event.chat_id), edge_id)
-		await _delete_cmd_msg(event)
+	low, high = sorted((entry[0], edge_id))
+	stored = range_targets.get(key) or {}
+	if stored.get('bounds'):
+		low = min(low, stored['bounds'][0])
+		high = max(high, stored['bounds'][1])
+	current = message_topic(event.message)
+	if stored.get('topic') != current:
+		# R01: زوج العلامتين عبر موضوعين مختلفين مرفوض، ولا يبقى النطاق القديم متاحاً.
+		forget(key)
+		await send_notification(db_user_id, i18n.text(db_user_id, 'delete.topic'), group='delete')
 		return True
+	work = handle_delete_range(event, db_user_id, low, high, cmd_msg_id=event.message.id)
+	if await _start_delete_task(db_user_id, event.chat_id, work, feature):
+		forget(key)
+	return True
 
-	if range_end_kw and clean_text == range_end_kw:
-		edge_id = event.message.reply_to_msg_id or event.message.id
-		key = (db_user_id, event.chat_id)
-		entry = range_starts.get(key)
-		if not entry or entry[1].when() <= asyncio.get_running_loop().time():
-			forget(key)
-			await send_notification(db_user_id, i18n.text(db_user_id, 'delete.range_no_start'))
-			return True
-		low, high = sorted((entry[0], edge_id))
-		work = handle_delete_range(event, db_user_id, low, high, cmd_msg_id=event.message.id)
-		if await _start_delete_task(db_user_id, event.chat_id, work, feature):
-			forget(key)
+
+async def mark_start(event: Event, db_user_id: int) -> None:
+	edge_id = replies.reply_target(event) or event.message.id
+	key = db_user_id, event.chat_id
+	bounds: list[Any] = []
+	if replies.reply_target(event) and await replies.reply_sender(event, bounds) is replies.UNRESOLVED:
+		# R01: علامة بداية مربوطة برسالة لم تُقرأ لا تُخزَّن، ولا يبقى بديلها القديم متاحاً بالخطأ.
+		forget(key)
+	else:
+		remember(key, edge_id, message_topic(event.message))
+		range_targets[key]['bounds'] = bounds
+	await discard(event, 'Command message')
+
+
+async def exclude_reply(event: Event, db_user_id: int) -> None:
+	async def exclude() -> None:
+		await discard(event, 'Command message')
+		await handle_toggle_exclude(event, db_user_id, replies.reply_target(event))
+	await process_manager.dispatch(db_user_id, 'exclude', exclude)
+
+
+async def delete_from_reply(event: Event, db_user_id: int, feature: str) -> None:
+	"""البند 218: رسائل الجميع من الرسالة المردود عليها حتى الأمر."""
+	mid = event.message.id
+	if await replies.reply_sender(event) is replies.UNRESOLVED:
+		# R01: رسالة لم تُقرأ لا تُنشئ أي حذف، ولا يسقط الأمر إلى حذف الكل.
+		await discard(event, 'Command message')
+		return
+	work = handle_delete_range(event, db_user_id, replies.reply_target(event), mid, cmd_msg_id=mid)
+	await _start_delete_task(db_user_id, event.chat_id, work, feature)
+
+
+async def delete_person(event: Event, db_user_id: int, count: int | None, feature: str) -> None:
+	"""البند 218: رسائل شخص واحد في المحادثة كلها، أو آخر عدد منها."""
+	target = await replies.reply_sender(event) if replies.reply_target(event) else None
+	if target is None or target is replies.UNRESOLVED:
+		await discard(event, 'Command message')
+		await send_notification(db_user_id, i18n.text(db_user_id, 'delete.user_reply' if target is None else 'delete.user_unknown'), group='delete')
+		return
+	work = handle_delete_person(event, db_user_id, target, await replies.sender_name(event, target), count, event.message.id)
+	await _start_delete_task(db_user_id, event.chat_id, work, feature)
+
+
+async def delete_counted(event: Event, db_user_id: int, clean_text: str, word: str, feature: str, handler: Callable[..., Any]) -> bool:
+	"""أمر الحذف وحده أو مع عدد. يعيد False إذا لم يكن النص أمرًا لهذه الكلمة."""
+	if not accepts(clean_text, word):
+		return False
+	work = handler(event, db_user_id, count=parse_count_arg(clean_text, word), cmd_msg_id=event.message.id, start=replies.reply_target(event))
+	await _start_delete_task(db_user_id, event.chat_id, work, feature)
+	return True
+
+
+async def run_delete(event: Event, db_user_id: int, clean_text: str, commands: tuple[str, ...], feature: str) -> bool:
+	words = Words(*commands)
+	replied = bool(replies.reply_target(event))
+	if replied and clean_text == words.exclude:
+		await exclude_reply(event, db_user_id)
 		return True
-
-	delme_count = parse_count_arg(clean_text, delete_me_kw)
-	if (delete_me_kw and clean_text == delete_me_kw) or delme_count is not None:
-		await _start_delete_task(
-			db_user_id,
-			event.chat_id,
-			handle_delete_my_messages(event, db_user_id, count=delme_count, cmd_msg_id=event.message.id), feature,
-		)
+	if clean_text == words.start:
+		await mark_start(event, db_user_id)
 		return True
-
-	if delete_kw and clean_text == delete_kw and event.message.reply_to_msg_id:
-		reply_id = event.message.reply_to_msg_id
-		msg_id = event.message.id
-		await _start_delete_task(
-			db_user_id,
-			event.chat_id,
-			handle_delete_range(event, db_user_id, reply_id, msg_id, cmd_msg_id=msg_id), feature,
-		)
+	if clean_text == words.end:
+		return await end_range(event, db_user_id, feature)
+	if accepts(clean_text, words.user):
+		await delete_person(event, db_user_id, parse_count_arg(clean_text, words.user), feature)
 		return True
-
-	del_count = parse_count_arg(clean_text, delete_kw)
-	if (delete_kw and clean_text == delete_kw) or del_count is not None:
-		await _start_delete_task(
-			db_user_id,
-			event.chat_id,
-			handle_delete_messages(event, db_user_id, count=del_count, cmd_msg_id=event.message.id), feature,
-		)
+	if await delete_counted(event, db_user_id, clean_text, words.own, feature, handle_delete_my_messages):
 		return True
-
-	return False
+	if replied and clean_text == words.delete:
+		await delete_from_reply(event, db_user_id, feature)
+		return True
+	return await delete_counted(event, db_user_id, clean_text, words.delete, feature, handle_delete_messages)

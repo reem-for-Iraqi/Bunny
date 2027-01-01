@@ -7,13 +7,17 @@ from types import SimpleNamespace as Record
 from unittest.mock import AsyncMock, patch
 
 from telethon import types
+
 from database import db, models
 from handlers.common import start
-from handlers.owner import commands, members
-from handlers.user import list_editor as editor, lists, settings
-from managers import list_notices, permissions, session_manager as sessions
+from handlers.owner import commands, member_accounts, members
+from handlers.user import list_editor as editor
+from handlers.user import lists, settings
+from managers import list_notices, permissions
+from managers import session_manager as sessions
 from tests.support import Case
-from utils import localization as i18n, ui
+from utils import localization as i18n
+from utils import ui
 
 
 def event(uid=2, data=b'', text=''):
@@ -123,6 +127,11 @@ class Screens(ScreenCase):
 		await models.update_settings(2, random_send=0)
 		await self.check_toggle(b'settings_random', 'random_send', 1)
 
+	async def test_repeat_list_toggle_and_order(self):
+		await self.check_toggle(b'settings_repeat_list', 'repeat_list', 1)
+		keys = list(self.buttons())
+		self.assertEqual(keys.index(b'settings_repeat_list'), keys.index(b'settings_random') + 1)
+
 	async def test_f36_reply_mode(self):
 		await models.update_settings(2, reply_status='continuous')
 		await self.check_toggle(b'settings_status', 'reply_status', 'interaction')
@@ -194,6 +203,8 @@ class Membership(ScreenCase):
 			await self.add(identifier)
 			self.bot.get_entity.assert_awaited_once_with(expected)
 			self.assertEqual(self.bot.edit_message.await_args.args[2], i18n.text(1, 'owner.member_exists'))
+			self.assertEqual(set(self.buttons()), {b'member_add'})
+			self.assertIsNone(ui.get_state(1))
 			self.assertEqual(len(await models.get_all_users()), 1)
 		self.start.assert_not_awaited()
 		await self.assert_preserved()
@@ -216,17 +227,38 @@ class Membership(ScreenCase):
 
 	async def test_f14_cancel_purge(self):
 		await self.manage('purge')
-		self.assertIn(b'member_confirm_2', self.buttons())
+		old = next(key for key in self.buttons() if key.startswith(b'member_confirm_2_'))
+		self.assertEqual(set(self.buttons()), {old, b'member_show_2'})
+		await self.manage('show')
+		await members.member_manage(event(1, old), self.bot)
 		self.assertIn(b'owner_members', self.buttons())
 		await members.members_dashboard(event(1), self.bot)
 		self.assertTrue(await models.allowed(2))
 		await self.assert_preserved()
 
+	async def test_purge_requires_latest_unexpired_confirmation(self):
+		self.bot.gate = lambda target: asyncio.Lock()
+		async def request():
+			await self.manage('purge')
+			return next(key for key in self.buttons() if key.startswith(b'member_confirm_2_'))
+		first = await request()
+		current = await request()
+		with patch.object(member_accounts, 'purge_member', return_value=True) as purge:
+			for key in (b'member_confirm_2', first):
+				await members.member_manage(event(1, key), self.bot)
+			ui.get_data(1)['expires'] = 0
+			await members.member_manage(event(1, current), self.bot)
+			purge.assert_not_awaited()
+			valid = await request()
+			for _ in range(2):
+				await members.member_manage(event(1, valid), self.bot)
+			purge.assert_awaited_once_with(2)
+
 	async def test_f15_purge_only_member_data(self):
 		await models.add_list(1, 'public', ['b'], is_ready=True)
 		await models.add_list(1, 'own', ['c'])
 		with patch.object(sessions, 'logout_client', return_value=False):
-			self.assertTrue(await members.purge_member(2))
+			self.assertTrue(await member_accounts.purge_member(2))
 		self.assertIsNone(await models.get_user(2))
 		self.assertIsNone(await models.get_settings(2))
 		self.assertFalse(await models.get_lists(2))
@@ -254,7 +286,7 @@ class Lists(ScreenCase):
 	async def create(self, text='a', uid=2, shared=False):
 		await self.begin(uid, shared=shared)
 		await editor.create_list_process(event(uid, text=text), self.bot)
-		await editor.save_list(event(uid), self.bot)
+		await editor.save_list(event(uid, ui.get_data(uid)['save_button']), self.bot)
 		rows = await models.get_lists(uid, shared)
 		return max(r['list_id'] for r in rows)
 
@@ -308,12 +340,28 @@ class Lists(ScreenCase):
 		self.assertIsNone(await self.active())
 		self.assertFalse(await models.get_lists(2, True))
 
+	async def test_old_save_cannot_commit_new_draft(self):
+		await self.begin()
+		await editor.create_list_process(event(text='one'), self.bot)
+		old = next(key for key in self.buttons() if key.startswith(b'list_save_'))
+		await self.begin()
+		await editor.create_list_process(event(text='two'), self.bot)
+		for key in (old, b'list_save'):
+			click = event(data=key)
+			await editor.save_list(click, self.bot)
+			click.answer.assert_awaited_once()
+			self.assertEqual(ui.get_state(2), 'list_ask_content')
+			self.assertFalse(await models.get_lists(2))
+		current = next(key for key in self.buttons() if key.startswith(b'list_save_'))
+		await editor.save_list(event(data=current), self.bot)
+		self.assertEqual(len(await models.get_lists(2)), 1)
+
 	async def test_f25_order_after_reopen(self):
 		await self.begin()
 		await editor.create_list_process(event(text='first'), self.bot)
 		for ext in ('.jpg', '.ogg', '.webp', '.mp4', '.gif'):
 			await self.media(ext, voice=ext == '.ogg', sticker=ext == '.webp')
-		await editor.save_list(event(), self.bot)
+		await editor.save_list(event(data=ui.get_data(2)['save_button']), self.bot)
 		await db.init_db()
 		items = await self.items((await models.get_lists(2))[0]['list_id'])
 		self.assertEqual([x['type'] for x in items], ['text','media','voice','sticker','media','media'])
@@ -326,8 +374,9 @@ class Lists(ScreenCase):
 		await models.update_settings(2, active_list_id=key)
 		await lists.append_to_list_start(event(data=f'list_append_{key}'.encode()), self.bot)
 		await editor.create_list_process(event(text='b\nc'), self.bot)
-		await editor.save_list(event(), self.bot)
-		await editor.save_list(event(), self.bot)
+		save = event(data=ui.get_data(2)['save_button'])
+		await editor.save_list(save, self.bot)
+		await editor.save_list(save, self.bot)
 		self.assertEqual([x['content'] for x in await self.items(key)], ['a', 'b', 'c'])
 		self.assertEqual(len(await models.get_lists(2)), 1)
 		self.assertEqual(await self.active(), key)
@@ -353,12 +402,22 @@ class Lists(ScreenCase):
 	async def test_f29_saved_media_cleanup(self):
 		await self.begin()
 		path = await self.media('.jpg')
-		await editor.save_list(event(), self.bot)
+		await editor.save_list(event(data=ui.get_data(2)['save_button']), self.bot)
 		self.assertTrue(path.exists())
 		key = (await models.get_lists(2))[0]['list_id']
 		await lists.delete_list(event(data=f'list_delete_{key}'.encode()), self.bot)
 		self.assertFalse(path.exists())
 		self.assertFalse(await models.get_lists(2))
+
+	async def test_active_list_and_details_show_id(self):
+		for value in ('first', 'second'):
+			key = await self.create(value)
+			await lists.select_list(event(data=f'list_select_{key}'.encode()), self.bot)
+			self.assertIn(f'#{key}', self.bot.edit_message.await_args.args[2])
+			await start.start_handler(event(), self.bot)
+			self.assertIn(f'#{key}', self.buttons()[b'user_lists'])
+			await lists.manage_list(event(data=f'list_manage_{key}'.encode()), self.bot)
+			self.assertIn(f'#{key}', self.bot.edit_message.await_args.args[2])
 
 	async def test_f31_same_name(self):
 		key = await self.create('first')
@@ -373,7 +432,7 @@ class Lists(ScreenCase):
 	async def test_f32_shared_media_reference(self):
 		await self.begin()
 		path = await self.media('.jpg')
-		await editor.save_list(event(), self.bot)
+		await editor.save_list(event(data=ui.get_data(2)['save_button']), self.bot)
 		first = (await models.get_lists(2))[0]['list_id']
 		await models.add_list(2, 'other', await self.items(first))
 		await models.remove_list(first, 2)
@@ -391,14 +450,15 @@ class Lists(ScreenCase):
 
 class PolicyAndGuide(ScreenCase):
 	async def test_f19_revoke_between_draft_and_save(self):
-		from managers import access
 		from telethon import events
+
+		from managers import access
 		await models.add_list(2, 'kept', ['first'])
 		await editor.create_list_start(event(), self.bot)
 		await editor.create_list_process(event(text='draft'), self.bot)
 		await editor.create_list_process(event(text='second'), self.bot)
 		permissions.restricted.add('create_list')
-		save = event(data=b'list_save')
+		save = event(data=ui.get_data(2)['save_button'])
 		save.is_private = True
 		with patch.object(permissions.ui, 'send_notification') as warn, self.assertRaises(events.StopPropagation):
 			await access.check(save)
@@ -407,7 +467,7 @@ class PolicyAndGuide(ScreenCase):
 		self.assertEqual([r['name'] for r in await models.get_lists(2)], ['kept'])
 
 	async def test_f20_readded_member_inherits_policy(self):
-		with patch('managers.client_events.refresh_hooks'):
+		with patch('handlers.user.client_events.refresh_hooks'):
 			await permissions.toggle('create_list')
 			await members.member_manage(event(1, b'member_remove_2'), self.bot)
 			await models.add_user(2)
@@ -433,9 +493,10 @@ class PolicyAndGuide(ScreenCase):
 		self.assertEqual((await models.get_settings(2))['active_list_id'], own)
 
 	async def test_f83_f84_arabic_preview_cancel_save_reset(self):
+		from telethon import TelegramClient, events
+
 		from handlers.common import guide as menu
 		from tests.test_chat_guide import event as click
-		from telethon import TelegramClient, events
 		from utils import guide
 		self.bot.build_reply_markup = TelegramClient.build_reply_markup
 		ui.last_messages[1] = 81

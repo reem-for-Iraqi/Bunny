@@ -1,3 +1,4 @@
+<!-- Generated from docs/guide/source. Run python -m docs.build_guides -->
 [Guide index](README.md) · [العربية](../ar/advanced.md)
 
 # Advanced settings
@@ -10,6 +11,8 @@ Open Advanced settings on the owner dashboard. To control access to individual f
 2. Create a private channel you own. Make the bot an administrator with permission to post and delete messages.
 3. Open Manage data → Set backup channel. Forward a channel post or send the full channel ID or a private post link.
 4. Select Back up now and check the latest timestamp in UTC. Scheduled backups run every six hours.
+
+Once linked, the channel name appears with a Change backup channel button. The progress bar shows when the backup starts and when verification begins. Check the final status for missing files.
 
 Backups include the database and available list media. Save the settings, key and channel index `database/recovery/channel.json` separately. Changing channels leaves existing backups in the previous channel.
 
@@ -24,6 +27,8 @@ A media file was missing or empty. Bunny saves the available data and alerts you
 3. Check the member and file counts. Confirm within 15 minutes. Restoring stops tasks and replaces data.
 
 With a working database, current sessions, membership decisions and feature permissions take precedence. Members added after the snapshot retain their membership and sessions. Their settings reset to defaults and automation is disabled.
+
+Deletion exclusions are combined: those in the backup and your current ones. If an exclusion you removed comes back, remove it again with `delexclude`.
 
 > If the database is missing, skip initialization. Start recovery with the original key, backup password and owner ID. Send `/start` from the owner account and upload the file if the index is missing. Verify that Bunny restarts after recovery. Review memberships, sessions and feature permissions, which revert to their state at backup time.
 

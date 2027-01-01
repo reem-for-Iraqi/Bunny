@@ -6,10 +6,12 @@ from pathlib import Path
 from statistics import median
 from time import perf_counter
 from types import SimpleNamespace
-from unittest.mock import patch
+from unittest.mock import AsyncMock, patch
+
+import config
 from database import db, exclusions, vault
 from handlers.user.delete import tasks
-import config
+
 
 class History:
 	def __init__(self, toggle):
@@ -57,7 +59,8 @@ async def sample(toggle):
 
 	if toggle:
 		await db.execute('DELETE FROM excluded_messages')
-	with patch.object(exclusions, 'lock', timed), patch.object(db, 'get_connection', connect):
+	with patch.object(exclusions, 'lock', timed), patch.object(db, 'get_connection', connect), \
+			patch.object(tasks, 'confirmed', AsyncMock(return_value=True)):
 		start = perf_counter()
 		await tasks.handle_delete_messages(SimpleNamespace(chat_id=10, client=client), 2)
 		if client.change:

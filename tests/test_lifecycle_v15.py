@@ -1,10 +1,13 @@
 import asyncio
 from types import SimpleNamespace as Record
 from unittest.mock import AsyncMock, Mock, patch
+
 from database import models
-from managers import session_manager, process_manager, keep_online, list_notices
-from handlers.user import mute_incoming as mute, lists
+from handlers.user import lists
+from handlers.user import mute_incoming as mute
+from managers import keep_online, list_notices, process_manager, session_link, session_manager
 from tests.support import Case
+
 
 class Lifecycle(Case):
 	async def asyncSetUp(self):
@@ -42,6 +45,22 @@ class Lifecycle(Case):
 		task = asyncio.create_task(mute.process_mute_incoming(self.event, uid))
 		await asyncio.wait_for(inside.wait(), 1)
 		return task, release
+
+	async def test_old_worker_cleanup_keeps_replacement_state(self):
+		# R14: تنظيف عامل قديم لا يمحو حالة العامل البديل ولا يسجّل سببه.
+		from managers import session_link
+		from managers import session_manager as sessions
+		self.enterContext(patch.multiple(sessions, workers={}, stopped={}))
+		self.enterContext(patch.multiple(session_link, offline={}))
+		replacement = asyncio.get_running_loop().create_task(asyncio.sleep(5))
+		self.addCleanup(replacement.cancel)
+		sessions.workers[2] = replacement
+		old = asyncio.get_running_loop().create_task(asyncio.sleep(0))
+		await old
+		with patch.object(old, 'exception', return_value=RuntimeError('stale')):
+			sessions.cleanup(2, old)
+		self.assertIs(sessions.workers[2], replacement)
+		self.assertNotIn(2, sessions.stopped)
 
 	async def test_switch(self):
 		old, _ = await self.hold(2)
@@ -86,7 +105,7 @@ class Lifecycle(Case):
 	async def test_logout_cancels(self):
 		task, _ = await self.hold(2)
 		await models.save_session(2,'demo')
-		with patch.object(session_manager,'make_client',return_value=AsyncMock(side_effect=TimeoutError)):
+		with patch.object(session_link,'make_client',return_value=AsyncMock(side_effect=TimeoutError)):
 			self.assertFalse(await session_manager.logout_client(2))
 		await task
 		self.client.send_message.assert_not_awaited()
@@ -98,7 +117,7 @@ class Lifecycle(Case):
 		with self.assertRaises(RuntimeError):
 			await lists.delete_list(self.owner,None)
 		await list_notices.close()
-		list_notices.send_notification.assert_awaited_once_with(2, 'تم حذف القائمة «public» من قبل المالك')
+		list_notices.send_notification.assert_awaited_once_with(2, 'تم حذف القائمة «public» من قبل المالك', group='list')
 		self.assertIsNone((await models.get_settings(2))['active_list_id'])
 
 	async def test_slow_send_and_failure(self):
@@ -123,7 +142,7 @@ class Lifecycle(Case):
 		self.assertIsNotNone(await models.get_list(1,1))
 
 	async def test_pending_handler(self):
-		from managers import client_events
+		from handlers.user import client_events
 		entered = asyncio.Event()
 		finished = asyncio.Event()
 		async def watch(event, uid):
@@ -154,3 +173,14 @@ class Lifecycle(Case):
 			await lists.delete_list(Record(sender_id=2,data=b'list_delete_2'),None)
 		await list_notices.close()
 		list_notices.send_notification.assert_not_called()
+
+
+class Screens(Case):
+	async def test_missing_active_list_cleared_on_screen(self):
+		from utils import localization
+		localization.load_messages()
+		await models.update_settings(2, active_list_id=999999)
+		with patch.object(lists, 'send_or_edit', AsyncMock()) as screen:
+			await lists.lists_dashboard(Record(sender_id=2), None)
+		self.assertIsNone((await models.get_settings(2))['active_list_id'])
+		screen.assert_awaited_once()

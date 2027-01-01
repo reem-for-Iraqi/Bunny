@@ -1,13 +1,15 @@
 import asyncio
 from types import SimpleNamespace as Record
 from unittest.mock import AsyncMock, patch
+
 from telethon import errors, events, types
+
+import config
 from handlers.user.report import REPORT_COMMENT, REPORT_LINKS, REPORT_REASON, REPORT_STATES, flow, task
-from managers import permissions, process_manager, session_manager
+from managers import button_features, process_manager, session_manager
 from tests.support import Case
 from utils import localization as i18n
 from utils import ui
-import config
 
 
 def option(text, value):
@@ -46,6 +48,21 @@ class Report(Case):
 		await self.links('https://t.me/c/123456789/55')
 		await flow.choose(message(data=f'report_opt_{ui.get_data(2)["token"]}_0'.encode()), None)
 
+	async def test_confirmed_probe_skips_resend(self):
+		# البند 42: تأكيد نهائي مبكر في مرحلة الاختيار لا يُتبعه إرسال آخر.
+		data = {'peer': types.InputPeerChannel(22, 42), 'ids': [55], 'token': 'a' * 12, 'options': [b'spam']}
+		ui.set_state(2, REPORT_REASON, data)
+		event = AsyncMock()
+		event.sender_id = 2
+		event.data = ('report_opt_' + 'a' * 12 + '_0').encode()
+		client = AsyncMock()
+		with patch.object(session_manager, 'get_client', AsyncMock(return_value=client)), \
+			patch.object(flow, 'launch', AsyncMock()) as launch:
+			await flow.advance_report(event, None, data, types.ReportResultReported())
+			self.assertEqual(data['confirmed_ids'], [55])
+			launch.assert_not_awaited()
+		client.assert_not_awaited()
+
 	async def test_grouped_links(self):
 		self.client.side_effect = [types.ReportResultChooseOption('اختر السبب',
 			[option('سبام', b'spam'), option('إزعاج', b'abuse')])]
@@ -74,7 +91,9 @@ class Report(Case):
 		self.client.side_effect = [types.ReportResultReported()]
 		with patch.object(flow, 'launch', AsyncMock()) as launch:
 			await self.links('https://t.me/c/123456789/56', reset=False)
-			self.assertEqual(launch.await_args.args[2]['ids'], [55, 56])
+			# R08: التأكيد يخص ما أُرسل فعلاً (55) وحده، والباقي (56) يكمل بمساره المصرّح.
+			self.assertEqual(launch.await_args.args[2]['ids'], [56])
+			self.assertEqual(launch.await_args.args[2]['confirmed_ids'], [55])
 		self.assertIsNone(ui.get_state(2))
 
 	async def test_missing_link(self):
@@ -132,12 +151,39 @@ class Report(Case):
 		e.answer.assert_awaited_once_with(i18n.text(2, 'report.expired'))
 		self.assertEqual(ui.get_state(2), REPORT_COMMENT)
 
-	async def test_probe_reported_launches(self):
+	async def test_probe_reported_finishes_without_worker(self):
+		# R08: تأكيد نهائي مبكر ولا عمل متبقٍ => نتيجة نهائية بلا عامل جديد ولا إرسال آخر.
 		self.client.side_effect = [types.ReportResultReported()]
 		with patch.object(flow, 'launch', AsyncMock()) as launch:
 			await self.links('https://t.me/c/123456789/55')
-			self.assertEqual(launch.await_args.args[2]['ids'], [55])
+			launch.assert_not_awaited()
+		self.assertEqual(self.client.await_count, 1)
 		self.assertIsNone(ui.get_state(2))
+
+	async def test_local_error_before_send_is_not_counted_as_sent(self):
+		# R08: خطأ محلي قبل الإرسال لا يُعدّ طلباً مُرسلاً، ويبقى غير معروف.
+		self.client.side_effect = [ConnectionError('offline')]
+		with patch.object(flow, 'screen', AsyncMock()) as screen:
+			await self.links('https://t.me/c/123456789/55')
+		text = screen.await_args.args[2]
+		self.assertEqual(text, i18n.text(2, 'report.stopped', msgs=1, done=0, sent=0, unknown=1,
+			total=config.REPORT_MAX_COUNT, error=i18n.text(2, 'report.unknown')))
+		self.client.side_effect = [errors.ChatAdminRequiredError(None)]
+		with patch.object(flow, 'screen', AsyncMock()) as screen:
+			await self.links('https://t.me/c/123456789/55')
+		self.assertEqual(screen.await_args.args[2], i18n.text(2, 'report.stopped', msgs=1, done=0, sent=1,
+			unknown=1, total=config.REPORT_MAX_COUNT, error=i18n.text(2, 'report.rejected')))
+
+	async def test_partial_confirmation_survives_worker(self):
+		bot = AsyncMock()
+		self.client.side_effect = [types.ReportResultReported(), types.ReportResultReported()]
+		data = dict(peer=channel(), ids=[55, 56], submitted=[55])
+		with patch.object(config, 'REPORT_MAX_COUNT', 1):
+			await flow.advance_report(message(), bot, data, types.ReportResultReported())
+			await process_manager.active_processes[2][flow.REPORT_PROCESS_KEY]
+		self.assertEqual([call.args[0].id for call in self.client.await_args_list], [[56], [56]])
+		self.assertEqual(bot.edit_message.await_args.args[2],
+			i18n.text(2, 'report.done', msgs=2, done=2, total=2, sent=2, unknown=0))
 
 	async def test_launch_starts_task(self):
 		bot = AsyncMock()
@@ -149,7 +195,7 @@ class Report(Case):
 			await job
 		self.assertFalse(process_manager.is_running(2, flow.REPORT_PROCESS_KEY))
 		self.assertEqual(bot.edit_message.await_args.args[2],
-			i18n.text(2, 'report.done', msgs=2, done=1, total=1))
+			i18n.text(2, 'report.done', msgs=2, done=1, total=1, sent=1, unknown=0))
 
 	async def test_busy(self):
 		with patch.object(process_manager, 'unavailable', return_value='tasks.busy'), \
@@ -169,7 +215,7 @@ class Report(Case):
 		bot = AsyncMock()
 		self.client.side_effect = [types.ReportResultReported()] * 6
 		data = {'peer': channel(), 'ids': [55, 56], 'path': [b'spam'], 'final': b'spam', 'comment': 'تعليق'}
-		with patch.object(config, 'REPORT_MAX_COUNT', 3), patch.object(config, 'REPORT_MAX_DELAY', 1):
+		with patch.object(config, 'REPORT_MAX_COUNT', 3), patch.object(task.asyncio, 'sleep', AsyncMock()):
 			await task.run_report_task(bot, 2, data, 99)
 		calls = [call.args[0] for call in self.client.await_args_list]
 		self.assertEqual(len(calls), 6)
@@ -177,7 +223,7 @@ class Report(Case):
 			self.assertEqual(call.id, [55, 56])
 		self.assertEqual([call.option for call in calls], [b'', b'spam'] * 3)
 		texts = [call.args[2] for call in bot.edit_message.await_args_list]
-		self.assertEqual(texts[-1], i18n.text(2, 'report.done', msgs=2, done=3, total=3))
+		self.assertEqual(texts[-1], i18n.text(2, 'report.done', msgs=2, done=3, total=3, sent=3, unknown=0))
 		for done, text in enumerate(texts[:-1], 1):
 			self.assertEqual(text, i18n.text(2, 'report.progress', msgs=2, done=done, total=3,
 				bar=task.bar(done, 3)))
@@ -188,7 +234,7 @@ class Report(Case):
 		data = {'peer': channel(), 'ids': [55], 'path': [], 'comment': ''}
 		await task.run_report_task(bot, 2, data, 99)
 		text = bot.edit_message.await_args.args[2]
-		self.assertEqual(text, i18n.text(2, 'report.stopped', msgs=1, done=0,
+		self.assertEqual(text, i18n.text(2, 'report.stopped', msgs=1, done=0, sent=0, unknown=0,
 			total=config.REPORT_MAX_COUNT, error=i18n.text(2, 'report.wait', seconds=45)))
 		self.assertNotIn('Done!', text)
 
@@ -199,7 +245,7 @@ class Report(Case):
 		data = {'peer': channel(), 'ids': [55], 'path': [b'spam'], 'comment': ''}
 		await task.run_report_task(bot, 2, data, 99)
 		text = bot.edit_message.await_args.args[2]
-		self.assertEqual(text, i18n.text(2, 'report.stopped', msgs=1, done=0,
+		self.assertEqual(text, i18n.text(2, 'report.stopped', msgs=1, done=0, sent=1, unknown=1,
 			total=config.REPORT_MAX_COUNT, error=i18n.text(2, 'report.unknown')))
 		self.assertNotIn('Done!', text)
 
@@ -208,7 +254,7 @@ class Report(Case):
 		with patch.object(session_manager, 'get_client', AsyncMock(return_value=None)):
 			await task.run_report_task(bot, 2, {'peer': channel(), 'ids': [55]}, 99)
 		self.assertEqual(bot.edit_message.await_args.args[2], i18n.text(2, 'report.stopped', msgs=1,
-			done=0, total=config.REPORT_MAX_COUNT, error=i18n.text(2, 'report.no_session')))
+			done=0, sent=0, unknown=0, total=config.REPORT_MAX_COUNT, error=i18n.text(2, 'report.no_session')))
 
 	async def test_task_stop_cancels(self):
 		bot = AsyncMock()
@@ -220,4 +266,4 @@ class Report(Case):
 
 	def test_permission_states(self):
 		for state in REPORT_STATES:
-			self.assertEqual(permissions.state_feature(2, state), 'report')
+			self.assertEqual(button_features.state_feature(2, state), 'report')

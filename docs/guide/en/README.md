@@ -1,3 +1,4 @@
+<!-- Generated from docs/guide/source. Run python -m docs.build_guides -->
 # Bunny user guide
 
 [العربية](../ar/README.md) · [Interactive guide](../Bunny_Guide_EN.html)
@@ -15,7 +16,7 @@ Start with the first page or choose a feature. For offline search, download the 
 
 - [Create a private list](new.md)
 - [Choose an active list](choose.md)
-- [Add items or delete a list](edit.md)
+- [Add items, delete one item or delete a list](edit.md)
 
 ## Sending and replies
 
@@ -40,6 +41,7 @@ Start with the first page or choose a feature. For offline search, download the 
 
 - [Protect a message from deletion](exclude.md)
 - [Delete by count or reply](delete.md)
+- [Delete one person’s messages](person.md)
 - [Delete your own messages](mine.md)
 - [Delete between two messages](range.md)
 - [Remove group members](kick.md)

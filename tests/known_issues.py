@@ -1,8 +1,4 @@
-"""Explicit defect reproductions. Run with python -m unittest -v tests.known_issues.
-
-These assert the intended behavior. Move each to the regression suite after
-its production fix. Do not turn failures into successful assertions.
-"""
+"""Regression tests for issues reproduced during the field review."""
 import asyncio
 from types import SimpleNamespace as Record
 from unittest.mock import AsyncMock, patch

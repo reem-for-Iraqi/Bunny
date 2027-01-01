@@ -3,14 +3,18 @@ import os
 from pathlib import Path
 from types import SimpleNamespace as Record
 from unittest.mock import AsyncMock, patch
+
 from telethon import TelegramClient, errors, events, types
 from telethon.sessions import StringSession
+
 from database import models
-from managers import process_manager, session_manager
-from handlers.user import list_editor, sending_task, mute, mute_cmd, mute_incoming
+from handlers.user import list_editor, mute, mute_cmd, mute_incoming, sending_task
 from handlers.user.report import REPORT_LINKS, flow
+from managers import process_manager, session_link, session_manager
 from tests.support import Case
+from utils import localization as i18n
 from utils import ui
+
 
 class Services(Case):
 	async def asyncSetUp(self):
@@ -27,7 +31,7 @@ class Services(Case):
 			if len(delays) == 3:
 				await models.update_settings(2, is_active=0)
 		client = AsyncMock(side_effect=[errors.TimedOutError(None, 'timeout'), errors.TimeoutError(None), errors.FloodWaitError(None, capture=80)])
-		with patch.object(session_manager, 'make_client', return_value=client), patch.object(asyncio, 'sleep', pause):
+		with patch.object(session_link, 'make_client', return_value=client), patch.object(asyncio, 'sleep', pause):
 			with patch.object(session_manager, 'send_notification', AsyncMock()) as send:
 				await session_manager.watch(2)
 				send.assert_not_awaited()
@@ -45,7 +49,9 @@ class Services(Case):
 				e = Record(sender_id=2, message=Record(text=f'https://t.me/{name}/55'), delete=AsyncMock())
 				with self.assertRaises(events.StopPropagation):
 					await flow.handle_links_input(e, None)
-				self.assertEqual(launch.await_args.args[2]['ids'], [55])
+				# R08: تأكيد نهائي مبكر لمعرّف واحد ينهي بلا عامل ولا إرسال آخر.
+				launch.assert_not_awaited()
+				self.assertEqual(client.await_count, 1)
 			self.assertEqual(client.await_args.args[0].peer.channel_id, uid)
 			if name.startswith('c/'):
 				client.get_input_entity.assert_any_await(types.PeerChannel(uid))
@@ -83,7 +89,7 @@ class Services(Case):
 		e = Record(sender_id=2, client=Record(download_media=download), message=msg, delete=AsyncMock())
 		with patch.object(list_editor, 'send_or_edit', AsyncMock()) as screen:
 			await list_editor.create_list_process(e, e.client)
-			self.assertIn('تعذر إضافة الملف', screen.await_args.args[2])
+			self.assertEqual(i18n.text(2, 'lists.failed'), screen.await_args.args[2])
 		self.assertEqual(ui.get_data(2)['items'], ['first'])
 		self.assertFalse(list(self.root.rglob('*.jpg')))
 
@@ -96,7 +102,7 @@ class Services(Case):
 				await sending_task.start_sending_task(e, None, 2, settings, items, loop_forever=loop)
 				await asyncio.wait_for(process_manager.active_processes[2][6], 1)
 		e.client.send_file.assert_not_awaited()
-		e.client.send_message.assert_awaited_once_with(6, 'next', reply_to=None)
+		e.client.send_message.assert_awaited_once_with(6, 'next', reply_to=None, parse_mode=None)
 
 	async def test_unmute(self):
 		await models.add_list(2, 'reply', ['a', 'b'])

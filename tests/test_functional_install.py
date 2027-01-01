@@ -12,7 +12,7 @@ from unittest.mock import patch
 import bootstrap
 import config
 import main
-from utils import setup_env
+from utils import install_storage, setup_env
 
 
 class Installation(unittest.TestCase):
@@ -41,7 +41,7 @@ class Installation(unittest.TestCase):
 		self.pip_check.assert_called_once_with([sys.executable, '-m', 'pip', 'check'], check=True)
 		self.service.assert_awaited_once()
 		self.assertNotIn(self.token, self.output.getvalue())
-		self.assertFalse(setup_env.SETUP_PENDING.exists())
+		self.assertFalse(install_storage.SETUP_PENDING.exists())
 		env = Path('.env').read_bytes()
 		self.assertIn(b'OWNER_ID=456', env)
 		key = Path('test.key').read_bytes()

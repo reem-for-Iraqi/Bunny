@@ -1,14 +1,16 @@
 """Run all tests and report functional evidence. Usage: python -m tests.functional"""
 import argparse
+import json
 import sys
 import unittest
+from pathlib import Path
 
 # Pin required checks independently of discovery so removing a test cannot increase coverage.
 EVIDENCE = {
 	1: 'functional_ui.f01_roles',
 	2: 'language.membership_only language.no_contact_link_when_unconfigured',
 	3: 'login.steps login.other_account login.two_step',
-	4: 'login.cancelled_by_menu_and_stop login.expired_code functional_privacy.f04_timeout_disconnects_only_expired_attempt',
+	4: 'known_issues.f04_expired_attempt_clears_prompt login.cancelled_by_menu_and_stop login.expired_code functional_privacy.f04_timeout_disconnects_only_expired_attempt',
 	5: 'events.reconnect database.session_label_upgrade functional_recovery.f05_resume_active_only',
 	6: 'functional_ui.f06_pause_resume_keeps_data',
 	7: 'events.logout functional_privacy.f07_logout_keeps_lists',
@@ -71,7 +73,7 @@ EVIDENCE = {
 	64: 'operations.album deletion_v15.partial_and_denied',
 	65: 'deletion_v15.delayed_confirmation deletion_v15.real_client_listener_cleanup functional_boundaries.f65_summary_matches_received_events',
 	66: 'controls.stop_kick permissions.private_notice_throttled functional_boundaries.f66_deny_without_rights functional_boundaries.f66_exempt_accounts',
-	67: 'transfer_delete.disabled transfer_delete.no_evidence transfer_delete.final_unknown_does_not_authorize_delete',
+	67: 'transfer_delete.disabled transfer_delete.no_evidence transfer_delete.final_unknown_blocks_delete ownership.large_chat_is_contained_not_deleted ownership.restart_resumes_without_containment ownership.acknowledge_one_of_many',
 	68: 'previous_owner.9575 previous_owner.missing_username previous_owner.lost_access',
 	69: 'report_group.stop report_group.task_stop_cancels',
 	70: 'report_group.task_unconfirmed functional_privacy.f70_log_privacy',
@@ -92,7 +94,7 @@ EVIDENCE = {
 	85: 'chat_guide.preview_then_save_reset_and_replay',
 	86: 'chat_guide.live_commands_and_escaping chat_guide.catalog_titles_do_not_replace_saved_text',
 	87: 'button_styles.native_colors_preserve_text_and_callback language.catalogs functional_ui.f87_dashboard_colors_and_labels',
-	88: 'chat_guide.editor_uses_selected_language_and_returns_to_group bunny.cooldown functional_ui.f88_back_one_level functional_ui.f88_fallback_preserves_notifications',
+	88: 'known_issues.f88_pause_updates_original_dashboard chat_guide.editor_uses_selected_language_and_returns_to_group bunny.cooldown functional_ui.f88_back_one_level functional_ui.f88_fallback_preserves_notifications',
 	89: 'advanced.report reliability.ram functional_recovery.f89_health_in_both_languages',
 	90: 'safety.shutdown_cancels_hung_backup functional_recovery.f90_clean_shutdown_restart functional_recovery.f90_restart_service',
 	91: 'events.reconnect services_v16.silent_reconnect functional_recovery.f91_reconnect_wakes_waiters_once',
@@ -104,10 +106,8 @@ EVIDENCE = {
 
 # A green test for one branch is not enough to close these scenarios.
 GAPS = {
-	4: 'open defect: expired input state (tests.known_issues)',
 	65: 'match actual Telegram confirmations',
 	87: 'visual checks on both language clients',
-	88: 'open defect: dashboard replaced on pause (tests.known_issues)',
 	93: 'interactive setup on Windows',
 	94: 'interactive setup on Linux',
 	95: 'external check: docker/smoke.sh for this commit',
@@ -167,9 +167,22 @@ class Result(unittest.TextTestResult):
 		self.passed.add(test.id())
 
 
+BASELINE = Path(__file__).with_name('functional_baseline.json')
+
+
+def check_baseline(statuses):
+	baseline = json.loads(BASELINE.read_text(encoding='utf-8'))['complete']
+	regressed = [number for number in baseline if statuses[number] != 'PASS (offline)']
+	for number in regressed:
+		print(f'F{number:02}  REGRESSED: {statuses[number]}')
+	print(f'Functional baseline: {len(baseline) - len(regressed)}/{len(baseline)} completed scenarios still pass')
+	return bool(regressed)
+
+
 def main():
 	parser = argparse.ArgumentParser(description=__doc__)
 	parser.add_argument('--details', action='store_true', help='List checks for each plan item')
+	parser.add_argument('--check-baseline', action='store_true', help='Fail if a completed scenario regressed')
 	args = parser.parse_args()
 	suite = unittest.defaultTestLoader.discover('tests', top_level_dir='.')
 	if unittest.defaultTestLoader.errors:
@@ -179,8 +192,9 @@ def main():
 	cases = range(1, 97)
 	complete = 0
 	incomplete_run = False
+	statuses = {}
 	for number in cases:
-		status = assess(number, tests, result.passed)
+		status = statuses[number] = assess(number, tests, result.passed)
 		if status == 'PASS (offline)':
 			complete += 1
 		elif status.startswith(('NOT PASSED', 'MISSING TEST')):
@@ -191,7 +205,8 @@ def main():
 				print('    ' + tests.get(check, check))
 	print(f'Offline functional checks: {complete}/{len(cases)} ({complete / len(cases):.1%})')
 	print(f'Unit tests passed: {len(result.passed)}/{result.testsRun}. No live Telegram verification.')
-	return int(not result.wasSuccessful() or incomplete_run or complete != len(cases) - len(GAPS))
+	regressed = args.check_baseline and check_baseline(statuses)
+	return int(not result.wasSuccessful() or incomplete_run or regressed or complete != len(cases) - len(GAPS))
 
 
 if __name__ == '__main__':
