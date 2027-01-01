@@ -404,7 +404,14 @@ class ListForms(ScreenCase):
 		await list_editor.save_list(event(data=data['save_button']), self.bot)
 		self.assertEqual(len(await models.get_lists(2)), 1)
 
+	def hold_albums(self):
+		"""The album timer fires when the test says so, so a slow machine cannot close the album early."""
+		ready = asyncio.Event()
+		self.enterContext(patch.object(list_albums, 'asyncio', Record(sleep=lambda delay: ready.wait(), gather=asyncio.gather)))
+		return ready
+
 	async def test_album_parts_wait_for_each_other_before_saving(self):
+		ready = self.hold_albums()
 		data = dict(items=[], name='x')
 		ui.set_state(2, 'list_ask_content', data)
 		seen = []
@@ -419,12 +426,14 @@ class ListForms(ScreenCase):
 			self.assertEqual([part.delete.await_count for part in parts], [1, 1, 0])
 			self.assertEqual(self.bot.send_message.await_count + self.bot.edit_message.await_count, 1)
 			self.assertEqual(self.text(), t(2, 'lists.media_added').replace('{count}', '1'))
+			ready.set()
 			await list_editor.save_list(event(data=data['save_button']), self.bot)
 		self.assertEqual(seen, [[7, 9]])
 		self.assertEqual(json.loads((await models.get_lists(2))[0]['content']), [dict(type='text', content='joined')])
 		self.assertFalse(list_albums.bot_albums)
 
 	async def test_album_of_a_new_draft_drops_the_old_one(self):
+		ready = self.hold_albums()
 		first, second = dict(items=[]), dict(items=[])
 		with patch.object(list_media, 'download_album', AsyncMock(return_value=[])):
 			await list_editor.buffer_album_part(self.typed(grouped=70), self.bot, first, 70)
@@ -436,6 +445,7 @@ class ListForms(ScreenCase):
 			await list_albums.flush_pending(3)
 			self.assertTrue(list_albums.bot_albums)
 			current = list_albums.bot_albums[2, 2, 70]['task']
+			ready.set()
 			with self.assertNoLogs(level='ERROR'):
 				await list_albums.flush_pending(2)
 			self.assertTrue(current.done())
