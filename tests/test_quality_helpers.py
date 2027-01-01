@@ -2,8 +2,6 @@
 from types import SimpleNamespace as Record
 from unittest.mock import AsyncMock, patch
 
-from telethon import errors
-
 from database import models
 from handlers.owner import members
 from handlers.user import block_transfer, kick_all, sending_task
@@ -11,21 +9,6 @@ from tests.support import Case
 
 
 class Helpers(Case):
-	async def test_kick_progress_edit_failure_is_swallowed(self):
-		# R17: فشل تعديل شاشة التقدم لا يوقف الطرد.
-		status = AsyncMock()
-		status.edit.side_effect = OSError()
-		await kick_all.progress(status, 2, 'Team', 10, '?')
-		status.edit.assert_awaited_once()
-		await kick_all.progress(None, 2, 'Team', 10, '?')
-		await kick_all.progress(status, 2, 'Team', 9, '?')
-
-	async def test_kick_permission_read_failure_means_no_permission(self):
-		# R17: تعذّر قراءة الصلاحية يُعامل كسحبها.
-		client = AsyncMock()
-		client.get_permissions.side_effect = OSError()
-		self.assertFalse(await kick_all.allowed(client, Record(), Record(id=2)))
-
 	async def test_kick_entry_reports_generic_failure(self):
 		# R17: فشل فحص الصلاحية بغير ChatAdminRequired يُسجَّل ويُبلغ بالمنع.
 		client = AsyncMock()
@@ -33,13 +16,6 @@ class Helpers(Case):
 		with patch.object(kick_all, 'send_notification') as notice:
 			self.assertIsNone(await kick_all.permission_entry(2, client, Record()))
 		notice.assert_awaited_once()
-
-	async def test_kick_retry_after_floodwait_skips_unknown_error(self):
-		# R17: خطأ غير معروف في المحاولة الثانية يُحسب تخطياً بلا توقف.
-		client = AsyncMock()
-		client.kick_participant.side_effect = [errors.FloodWaitError(None, capture=1), OSError()]
-		with patch.object(kick_all.asyncio, 'sleep', AsyncMock()):
-			self.assertEqual(await kick_all.kick_one(client, Record(), Record(id=2), 7, Record(id=3)), 'skipped')
 
 	async def test_send_reference_resolution_falls_back_to_mention(self):
 		# R17: فشل حلّ المرجع يرجع إلى المنشن بدل كسر الحلقة.

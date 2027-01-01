@@ -233,9 +233,11 @@ def bot_feature(event):
 		return state_feature(uid, ui.get_state(uid))
 	if data.startswith(b'report_'):
 		return 'report'
-	if data.startswith(b'monitor_'):
+	if data.startswith((b'monitor_', b'page_monitor_')):
 		return 'monitor'
-	if data.startswith(b'mute_remove_') or data in (b'mute_clear_all', b'mute_dashboard'):
+	if data.startswith(b'page_ready_'):
+		return 'ready'
+	if data.startswith((b'mute_remove_', b'page_muted_')) or data in (b'mute_clear_all', b'mute_dashboard'):
 		return 'unmute'
 	if data == b'list_save' or data.startswith(b'list_save_'):
 		return state_feature(uid, ui.get_state(uid))

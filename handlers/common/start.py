@@ -2,6 +2,7 @@ from telethon import events, Button
 from utils import localization as i18n, ui
 from utils.ui import send_or_edit, set_state, contact_button, styled_button
 from database import models
+from handlers.user import paging
 from handlers.user.auth import pending
 from handlers.user.lists import list_label
 from managers import process_manager
@@ -11,6 +12,7 @@ import config
 async def start_handler(event, client):
 	user_id = event.sender_id
 	set_state(user_id, None)
+	paging.reset(user_id)
 	await linking.cancel(user_id)
 	user = await models.get_user(user_id)
 	force_new = isinstance(event, events.NewMessage.Event)

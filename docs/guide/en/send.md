@@ -13,6 +13,8 @@ Bunny sends the list once by default. To start another cycle after the last item
 
 If the message disappears after Bunny identifies the sender, it looks for their latest message in the same chat. If none exists, it uses a mention. If the original sender cannot be identified, the command does not start.
 
+If Telegram asks for a wait, Bunny waits up to 15 minutes and continues. If the wait is longer, you lose permission to write or three messages in a row cannot be confirmed, sending stops and you get the reason.
+
 > Only use this where repeated messages are welcome. Turning off Repeat list lets the current cycle finish.
 
 ## Related guides

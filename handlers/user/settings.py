@@ -2,12 +2,15 @@ from telethon import events, Button
 from utils import localization as i18n
 from utils.ui import send_or_edit, set_state, get_state, get_back_button
 from database import models
+from handlers.user import paging
+from handlers.user.sending_task import MIN_INTERVAL, MAX_INTERVAL
 from managers import keep_online, permissions
 
 async def settings_dashboard(event, client):
 	user_id = event.sender_id
 	settings = await models.get_settings(user_id)
 	set_state(user_id, None)
+	paging.reset(user_id)
 	
 	random_text = i18n.text(user_id, 'settings.random_on') if settings['random_send'] else i18n.text(user_id, 'settings.random_off')
 	status_text = i18n.text(user_id, 'settings.status_continuous') if settings['reply_status'] == 'continuous' else i18n.text(user_id, 'settings.status_interaction')
@@ -111,13 +114,13 @@ async def set_interval(event, client):
 	text = event.message.text.strip()
 	await event.delete()
 	
-	if text.isdecimal() and len(text) <= 19 and 100 <= int(text) <= 9223372036854775807:
+	if text.isdecimal() and len(text) <= 19 and MIN_INTERVAL <= int(text) <= MAX_INTERVAL:
 		await models.update_settings(user_id, interval_ms=int(text))
 		await settings_dashboard(event, client)
 	else:
 		await send_or_edit(
 			event, client,
-			i18n.text(user_id, 'errors.invalid_input'),
+			i18n.text(user_id, 'settings.interval_range' if text.lstrip('+-').isdecimal() else 'errors.invalid_input'),
 			buttons=[get_back_button(i18n.text(user_id, 'settings.back'), b'user_settings')]
 		)
 

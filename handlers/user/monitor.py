@@ -3,8 +3,10 @@ from telethon import events, Button, types
 from utils import localization as i18n
 from utils.ui import send_or_edit, set_state, get_state, get_back_button
 from database import models
+from handlers.user import paging
 import asyncio
 import logging
+import time
 
 async def monitor_dashboard(event, client):
 	user_id = event.sender_id
@@ -20,10 +22,9 @@ async def monitor_dashboard(event, client):
 		status = i18n.text(user_id, 'monitor.paused' if is_paused else 'monitor.active')
 		buttons.append([Button.inline(f"{status} · {target_name}", f"monitor_manage_{target_id}".encode('utf-8'))])
 		
-	buttons.append([Button.inline(i18n.text(user_id, 'monitor.add_btn'), b'monitor_add')])
-	buttons.append(get_back_button(i18n.text(user_id, 'settings.back'), b'user_settings'))
-	
-	await send_or_edit(event, client, i18n.text(user_id, 'monitor.title'), buttons)
+	after = [[Button.inline(i18n.text(user_id, 'monitor.add_btn'), b'monitor_add')], get_back_button(i18n.text(user_id, 'settings.back'), b'user_settings')]
+	text, buttons = paging.layout(user_id, 'monitor', i18n.text(user_id, 'monitor.title'), buttons, after=after)
+	await send_or_edit(event, client, text, buttons)
 
 async def manage_user_dashboard(event, client, override_target_id=None):
 	user_id = event.sender_id
@@ -47,7 +48,7 @@ async def manage_user_dashboard(event, client, override_target_id=None):
 		get_back_button(i18n.text(user_id, 'settings.back'), b'monitor_dashboard')
 	]
 	
-	await send_or_edit(event, client, monitored_user['target_name'], buttons)
+	await send_or_edit(event, client, monitored_user['target_name'], buttons, parse_mode=None)
 
 async def toggle_monitor_status(event, client):
 	user_id = event.sender_id
@@ -170,10 +171,43 @@ async def original_exists(event):
 	return found is not None and getattr(found, "id", None) is not None
 
 
+latest = {}
+last_notice = {}
+NOTICE_GAP = 5
+
+
+async def hold(key, event):
+	"""البند 180: عند الكتابة السريعة يُرسل الأخير وحده. يعيد None إذا وصلت رسالة أحدث أثناء الانتظار."""
+	latest[key] = event
+	if len(latest) > 4096:
+		latest.pop(next(iter(latest)))
+	sent = last_notice.get(key)
+	wait = NOTICE_GAP - (time.monotonic() - sent['at']) if sent else 0
+	if wait > 0:
+		await asyncio.sleep(wait)
+	return latest.get(key) is event
+
+
+async def replace_notice(bot, key, message):
+	# الجديد وصل أولًا، فلا يضيع الخبر إذا فشل الحذف.
+	old = last_notice.pop(key, None)
+	last_notice[key] = dict(at=time.monotonic(), id=message.id)
+	if len(last_notice) > 4096:
+		last_notice.pop(next(iter(last_notice)))
+	if old:
+		try:
+			await bot.delete_messages(key[0], [old['id']])
+		except Exception as exc:
+			logging.debug('Old monitor notice kept: %s', type(exc).__name__)
+
+
 async def deliver_notification(db_user_id, event):
 	# البند 88: الإشعار في مهمة مستقلة قابلة للإلغاء، فلا يُلغي سحبُ صلاحية المراقبة حذفَ الرسالة المكتومة.
 	from managers import session_manager
+	key = db_user_id, event.chat_id, event.sender_id
 	try:
+		if not await hold(key, event):
+			return
 		try:
 			sender = await event.get_sender()
 		except Exception as exc:
@@ -196,7 +230,10 @@ async def deliver_notification(db_user_id, event):
 			link = None
 		close = Button.inline(i18n.text(db_user_id, "monitor.delete_notif_btn"), b"delnotif")
 		buttons = [[Button.url(i18n.text(db_user_id, "monitor.read_btn"), link), close] if link else [close]]
-		await session_manager.bot_client.send_message(db_user_id, notification_text, buttons=buttons)
+		# البند 179: نص الشخص واسمه واسم المحادثة كما كُتبت دون تنسيق.
+		bot = session_manager.bot_client
+		message = await bot.send_message(db_user_id, notification_text, buttons=buttons, parse_mode=None)
+		await replace_notice(bot, key, message)
 	except asyncio.CancelledError:
 		raise
 	except Exception as exc:

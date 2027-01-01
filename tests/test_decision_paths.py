@@ -52,17 +52,17 @@ class Ownership(Case):
 		self.assertFalse(decision.matches(c.chat, 'channel', 'other', set()))
 		for field in ('left', 'min', 'creator'):
 			with patch.object(c.chat, field, field != 'creator'):
-				self.assertIsNone(await decision.target(c, msg, 'channel', name))
+				self.assertEqual(await decision.candidates(c, msg, 'channel', name), [])
 		c.chat.broadcast = False
-		self.assertIsNone(await decision.target(c, msg, 'group', name))
+		self.assertEqual(await decision.candidates(c, msg, 'group', name), [])
 		c.chat.broadcast = True
 		mention = types.MessageEntityMention(0, 5)
 		msg.get_entities_text = lambda: [(mention, '@one'), (mention, '@two')]
-		self.assertIsNone(await decision.target(c, msg, 'channel', name))
+		self.assertEqual(await decision.candidates(c, msg, 'channel', name), [])
 		msg.get_entities_text = lambda: [(mention, '@one')]
-		self.assertIsNone(await decision.target(c, msg, 'channel', name))
+		self.assertEqual(await decision.candidates(c, msg, 'channel', name), [])
 		c.chat.username = 'ONE'
-		self.assertIs(await decision.target(c, msg, 'channel', name), c.chat)
+		self.assertEqual(await decision.candidates(c, msg, 'channel', name), [c.chat])
 		self.assertEqual(c.calls, [])
 
 	async def test_admin_log_must_match_owner_and_time(self):

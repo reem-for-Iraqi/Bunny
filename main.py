@@ -19,10 +19,10 @@ import config
 from database import db, models
 from utils import localization as i18n
 from utils.logger import setup_logging
-from managers import session_manager, startup, list_notices, profile, linking, ownership
+from managers import session_manager, startup, list_notices, profile, linking, ownership, watchdog
 
 from handlers.common.start import register_start_handler
-from handlers.common import guide
+from handlers.common import guide, pages
 from handlers.user.auth import register_auth_handlers
 from handlers.user.settings import register_settings_handlers
 from handlers.user.lists import register_lists_handlers
@@ -33,6 +33,7 @@ from handlers.user.block_transfer import register_block_transfer_handlers
 from handlers.user import monitor
 from handlers.user.report.handlers import register_report_handlers
 from handlers.user.monitor import register_monitor_handlers
+from handlers.user import confirmation, redo
 
 def recovery_mode():
 	path = Path(config.DB_PATH)
@@ -57,9 +58,11 @@ async def main():
 		if incident is None:
 			raise SystemExit(1)
 		await recovery.load_state()
+		await startup.sweep_media()
 	await db.complete(recovery.clean_staging)
 	bot = TelegramClient('bot_session', config.API_ID, config.API_HASH, sequential_updates=False)
 	jobs = []
+	guard = watchdog.Watchdog()
 	try:
 		await bot.start(bot_token=config.BOT_TOKEN)
 		client_events.bot_id = (await bot.get_me()).id
@@ -77,9 +80,12 @@ async def main():
 				raise ConnectionError
 			await incident.recovered()
 			jobs.extend(asyncio.create_task(job) for job in (health.monitor(), health.network(bot), backups.scheduler(bot), profile.sync(bot), monitor.names(bot)))
+			await watchdog.report()
+		guard.start()
 		logging.info("Bunny is running")
 		await serve(bot)
 	finally:
+		guard.stop()
 		await shutdown(bot, jobs)
 
 async def serve(bot):
@@ -163,6 +169,9 @@ def register(bot):
 	ownership.register(bot)
 	register_report_handlers(bot)
 	register_monitor_handlers(bot)
+	confirmation.register(bot)
+	redo.register(bot)
+	pages.register(bot)
 
 def run(first_install):
 	try:

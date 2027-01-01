@@ -104,13 +104,14 @@ def contact_button(user_id, key):
 		return []
 	return [[Button.url(i18n.text(user_id, key), f'tg://resolve?domain={name}')]]
 
-async def send_notification(user_id: int, text: str, *, urgent=False, topic=None, contact=False):
+async def send_notification(user_id: int, text: str, *, urgent=False, topic=None, contact=False, rows=None):
 	from managers import session_manager
 	from telethon import Button
 	from utils import localization as i18n
 	try:
 		if session_manager.bot_client:
 			buttons = [[Button.inline(i18n.text(user_id, 'delete.close_btn'), b'close_notif')]]
+			buttons[:0] = rows or []
 			if contact:
 				buttons[:0] = contact_button(user_id, 'permissions.contact')
 			key = user_id, topic, i18n.language(user_id)
@@ -123,7 +124,8 @@ async def send_notification(user_id: int, text: str, *, urgent=False, topic=None
 				if len(recent) > 512:
 					recent.popitem(last=False)
 			try:
-				return await session_manager.bot_client.send_message(user_id, text, buttons=buttons, silent=not urgent)
+				# البند 179: أسماء الآخرين ونصوصهم تُعرض كما كُتبت دون تنسيق.
+				return await session_manager.bot_client.send_message(user_id, text, buttons=buttons, silent=not urgent, parse_mode=None)
 			except BaseException:
 				if topic and not urgent:
 					recent.pop(key, None)

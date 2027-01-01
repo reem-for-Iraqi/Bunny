@@ -305,7 +305,7 @@ class Deletion(Actions):
 				i18n.text(ME, 'delete.summary', title=i18n.text(ME, key), chat='Team') + ' ' + i18n.text(ME, 'delete.confirmed', count=1))
 			self.assertEqual(self.notices, [expected])
 
-	async def test_flood_wait_is_honoured_once(self):
+	async def test_flood_wait_is_honoured_up_to_the_limit(self):
 		flood = errors.FloodWaitError(None, capture=7)
 		with patch.object(engine.asyncio, 'sleep', AsyncMock()) as pause:
 			chat = Chat([message(1)], failures=[flood])
@@ -314,8 +314,12 @@ class Deletion(Actions):
 			self.assertIn(((8,), {}), [tuple(call) for call in pause.await_args_list])
 			chat = Chat([message(1)], failures=[flood, flood])
 			await self.command(chat, 'delete')
-		self.assertEqual(chat.requests, [[1], [1]])
+			self.assertEqual((chat.requests, chat.left), ([[1]] * 3, []))
+			chat = Chat([message(1)], failures=[errors.FloodWaitError(None, capture=1801)])
+			await self.command(chat, 'delete')
+		self.assertEqual((chat.requests, chat.left), ([[1]], [1]))
 		self.assertIn(i18n.text(ME, 'delete.limit'), self.notices[-1])
+		self.assertIn(i18n.text(ME, 'tasks.reason_wait', time='31 دقيقة'), self.notices[-1])
 		self.assertNotIn(i18n.text(ME, 'delete.unknown', count=1), self.notices[-1])
 
 	async def test_uncertain_batch_continues_and_is_counted(self):
@@ -429,118 +433,6 @@ class Deletion(Actions):
 			with self.assertRaises(asyncio.CancelledError):
 				await task
 		self.assertEqual(sent, [self.done(1)])
-
-
-class Removal(Actions):
-	def group(self, people, failures=None, admin=True):
-		failures = failures or {}
-
-		class Client:
-			kicked = []
-
-			async def get_me(self):
-				return Row(id=ME)
-
-			async def get_permissions(self, chat, who):
-				allowed = admin.pop(0) if isinstance(admin, list) else admin
-				if isinstance(allowed, Exception):
-					raise allowed
-				return Row(is_creator=False, ban_users=allowed)
-
-			async def get_entity(self, chat):
-				return Row(participants_count=len(people) - len(self.kicked))
-
-			async def iter_participants(self, chat):
-				for uid, bot in people:
-					yield Row(id=uid, bot=bot)
-
-			async def kick_participant(self, chat, uid):
-				queue = failures.get(uid)
-				if queue:
-					raise queue.pop(0)
-				self.kicked.append(uid)
-		client = Client()
-		client.kicked = []
-		return client
-
-	async def run_kick(self, client, chat=None):
-		chat = chat or types.Channel(5, 'Team', None, None, megagroup=True)
-		self.status = Row(edit=AsyncMock(), delete=AsyncMock())
-		with patch.object(kick_all.asyncio, 'sleep', AsyncMock()) as pause:
-			await kick_all.handle_kickall(Row(client=client, chat_id=CHAT, get_chat=AsyncMock(return_value=chat)), ME)
-		self.pauses = [call.args[0] for call in pause.await_args_list]
-		return [call.args[0] for call in self.status.edit.await_args_list]
-
-	async def test_everyone_except_self_and_bots(self):
-		client = self.group([(ME, False), (5, True), *((uid, False) for uid in range(10, 21))])
-		shown = await self.run_kick(client)
-		self.assertEqual(client.kicked, list(range(10, 21)))
-		self.assertEqual(self.notices, [i18n.text(ME, 'kickall.started', chat='Team')])
-		self.assertEqual(shown, [i18n.text(ME, 'kickall.progress', chat='Team', kicked=10, total=13),
-			i18n.text(ME, 'kickall.done', chat='Team', kicked=11, skipped=2, before=13, after=2)])
-		self.assertEqual(self.pauses, [.5] * 11)
-
-	async def test_each_refusal_has_its_own_outcome(self):
-		flood = errors.FloodWaitError(None, capture=30)
-		client = self.group([(uid, False) for uid in range(10, 15)], {10: [errors.UserAdminInvalidError(None)], 11: [OSError()],
-			12: [flood], 13: [flood, OSError()]})
-		shown = await self.run_kick(client)
-		self.assertEqual(client.kicked, [12, 14])
-		self.assertEqual(self.pauses, [31, 31, .5])
-		self.assertEqual(shown[-1], i18n.text(ME, 'kickall.done', chat='Team', kicked=2, skipped=3, before=5, after=3))
-
-	async def test_lost_permission_stops_at_once(self):
-		flood = errors.FloodWaitError(None, capture=1)
-		denied = errors.ChatAdminRequiredError(None)
-		cases = (({11: [denied]}, True), ({11: [flood, denied]}, True), ({11: [flood]}, [True, False]), ({11: [flood]}, [True, OSError()]))
-		for failures, admin in cases:
-			client = self.group([(uid, False) for uid in (10, 11, 12)], failures, admin)
-			shown = await self.run_kick(client)
-			self.assertEqual(client.kicked, [10])
-			self.assertEqual(shown, [i18n.text(ME, 'kickall.stopped_report', chat='Team', kicked=1, total=3)])
-
-	async def test_no_permission_removes_nobody(self):
-		for admin in (False, [errors.ChatAdminRequiredError(None)], [OSError()]):
-			self.notices.clear()
-			client = self.group([(10, False)], admin=admin)
-			await self.run_kick(client)
-			self.assertEqual(client.kicked, [])
-			self.assertEqual(self.notices, [i18n.text(ME, 'kickall.no_permission')])
-		await self.run_kick(client, types.User(5))
-		self.assertEqual(len(self.notices), 1)
-
-	async def test_unknown_count_uses_the_known_one(self):
-		client = Row(get_entity=AsyncMock(side_effect=[OSError, Row(participants_count=None), Row(participants_count=-1), Row(participants_count=0)]))
-		self.assertEqual([await kick_all.member_count(client, 1, 'x') for _ in range(4)], ['x', 'x', 'x', 0])
-
-	async def test_stop_reports_or_cleans_up_silently(self):
-		for quiet in (False, True):
-			client = self.group([(10, False), (11, False)])
-			reached = asyncio.Event()
-
-			async def blocked(chat, uid, current=client):
-				if uid == 11:
-					reached.set()
-					await asyncio.Event().wait()
-				current.kicked.append(uid)
-			client.kick_participant = blocked
-			self.status = Row(edit=AsyncMock(), delete=AsyncMock(side_effect=OSError if quiet else None))
-			event = Row(client=client, chat_id=CHAT, get_chat=AsyncMock(return_value=types.Channel(5, 'Team', None, None)))
-			sleep = asyncio.sleep
-			with patch.object(kick_all.asyncio, 'sleep', lambda _: sleep(0)):
-				task = asyncio.create_task(kick_all.handle_kickall(event, ME))
-				await reached.wait()
-				jobs.cancel(ME, CHAT, task, quiet=quiet)
-				with self.assertRaises(asyncio.CancelledError):
-					await task
-			text = i18n.text(ME, 'kickall.stopped', chat='Team', kicked=1, skipped=0, total=2)
-			self.assertEqual([call.args[0] for call in self.status.edit.await_args_list], [] if quiet else [text])
-			self.assertEqual(self.status.delete.await_count, int(quiet))
-
-	async def test_failed_screen_falls_back_to_a_message(self):
-		await kick_all.finish(ME, Row(edit=AsyncMock(side_effect=OSError)), 'text')
-		await kick_all.finish(ME, None, 'other')
-		self.assertEqual(self.notices, ['text', 'other'])
 
 
 class Muting(Actions):

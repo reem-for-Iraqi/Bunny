@@ -59,7 +59,7 @@ article .item span{margin-inline-start:auto}
 <h1>Create a private list</h1>
 <p>A list stores text and media for automatic replies or repeated sending.</p>
 <div class="path">Manage lists (إدارة القوائم) → Your lists (القوائم الخاصة فيك) → Create private list (سويلك قائمة خاصة)</div>
-<ol><li>Choose a name between 1 and 50 characters, such as Office replies.</li><li>Send one item per line or upload a UTF-8 <code dir="auto">.txt</code> file. You can also add photos, voice messages, videos, stickers and animations.</li><li>Check the item count, then tap Save (حفظ). Tap Cancel (إلغاء) to discard the draft.</li><li>Open the list and tap Use list (استخدام القائمة).</li></ol>
+<ol><li>Choose a name between 1 and 50 characters, such as Office replies.</li><li>Send one item per line or upload a UTF-8 <code dir="auto">.txt</code> file. You can also add photos, voice messages, videos, stickers and animations.</li><li>Text files can be up to 1 MB, media files up to 50 MB and all your files up to 500 MB. If a file exceeds a limit, the same screen tells you why.</li><li>Check the item count, then tap Save (حفظ). Tap Cancel (إلغاء) to discard the draft.</li><li>Open the list and tap Use list (استخدام القائمة).</li></ol>
 <p class="note">“Good morning” and “How can I help?” on separate lines become two replies. Blank lines are ignored.</p>
 <h2>Related guides</h2>
 <a class="item" href="#choose">Choose an active list<span>→</span></a><a class="item" href="#edit">Add items or delete a list<span>→</span></a><a class="item" href="#reply">Reply to incoming messages<span>→</span></a>
@@ -97,6 +97,7 @@ article .item span{margin-inline-start:auto}
 <div class="path">Settings (إدارة الإعدادات) → Reply mode (حالة الرد)</div>
 <ol><li>Choose a list and set the sending interval.</li><li>Select Send until stopped (يرسل طول الوقت).</li><li>Send <code dir="auto">start</code> on its own to post to the chat. Send it as a reply to target a specific message.</li><li>Send <code dir="auto">stop</code> in the same chat to end the loop.</li></ol>
 <p>If the message disappears after Bunny identifies the sender, it looks for their latest message in the same chat. If none exists, it uses a mention. If the original sender cannot be identified, the command does not start.</p>
+<p>If Telegram asks for a wait, Bunny waits up to 15 minutes and continues. If the wait is longer, you lose permission to write or three messages in a row cannot be confirmed, sending stops and you get the reason.</p>
 <p class="note">Only use this where repeated messages are welcome. Turning off Repeat list lets the current cycle finish.</p>
 <h2>Related guides</h2>
 <a class="item" href="#stop">Stop one task or all tasks<span>→</span></a><a class="item" href="#speed">Set timing and order<span>→</span></a><a class="item" href="#format">Add a prefix or suffix<span>→</span></a>
@@ -105,7 +106,7 @@ article .item span{margin-inline-start:auto}
 <h1>Set timing and order</h1>
 <p>Choose how long to wait between messages and how to order the items.</p>
 <div class="path">Dashboard → Settings (إدارة الإعدادات)</div>
-<ol><li>Tap Sending interval (سرعة الإرسال) and enter a number in milliseconds. The default is 1,000 milliseconds, or one second.</li><li>Enter <code dir="auto">2000</code> for two seconds. The minimum is <code dir="auto">100</code>. Actual delivery depends on connectivity and Telegram.</li><li>Tap Sending order (حالة الإرسال) to switch between list order and shuffle.</li><li>Repeat list is off by default. It applies to private and ready lists for sending, mentions, interactive replies and mute replies. The command for repeating a single message stays independent.</li><li>Bunny checks permissions and your preference at the end of each cycle. Edits take effect in the next cycle. Shuffle runs again for each cycle. Restarting Bunny resets progress and keeps your preference.</li></ol>
+<ol><li>Tap Sending interval (سرعة الإرسال) and enter a number in milliseconds. The default is 1,000 milliseconds, or one second.</li><li>Enter <code dir="auto">2000</code> for two seconds. Values from <code dir="auto">50</code> to <code dir="auto">1800000</code> (30 minutes) are accepted. Anything else is rejected and you are asked for another number. Actual delivery depends on connectivity and Telegram.</li><li>Tap Sending order (حالة الإرسال) to switch between list order and shuffle.</li><li>Repeat list is off by default. It applies to private and ready lists for sending, mentions, interactive replies and mute replies. The command for repeating a single message stays independent.</li><li>Bunny checks permissions and your preference at the end of each cycle. Edits take effect in the next cycle. Shuffle runs again for each cycle. Restarting Bunny resets progress and keeps your preference.</li></ol>
 <p class="note">For replies that follow a sequence, select In order (يرسل بالترتيب وحدة بعد وحدة).</p>
 <h2>Related guides</h2>
 <a class="item" href="#send">Send a list continuously<span>→</span></a><a class="item" href="#reply">Reply to incoming messages<span>→</span></a>
@@ -151,7 +152,7 @@ article .item span{margin-inline-start:auto}
 <h1>Mute or unmute someone</h1>
 <p>Bunny tries to delete that person’s incoming messages in a specific chat, subject to your permissions.</p>
 <div class="path">Settings (إدارة الإعدادات) → Mute mode (حالة الكتم)</div>
-<ol><li>Choose Mute only (كتم بس) or Mute and reply (كتم + رد) to also reply from your active list.</li><li>In the target chat, reply to the person’s message with <code dir="auto">mute</code>.</li><li>To undo the setting, reply with <code dir="auto">unmute</code> or open Muted users (قائمة المكتومين) on the dashboard and tap their name.</li><li>To clear all entries, tap Unmute everyone (إلغاء كتم الكل).</li></ol>
+<ol><li>Choose Mute only (كتم بس) or Mute and reply (كتم + رد) to also reply from your active list.</li><li>In the target chat, reply to the person’s message with <code dir="auto">mute</code>. The command is deleted and success is silent. If muting fails, the bot tells you why, for example when you cannot delete messages.</li><li>To undo the setting, reply with <code dir="auto">unmute</code> or open Muted users (قائمة المكتومين) on the dashboard and tap their name.</li><li>To clear all entries, tap Unmute everyone (إلغاء كتم الكل).</li></ol>
 <p>Each muted person has separate progress. Deletion continues when the list runs out. With Repeat list enabled, another message starts the next cycle. Each incoming message triggers at most one reply. Switching lists or unmuting and muting again resets progress.</p>
 <p class="note">If you only want silence, use Telegram’s notification settings. Unmuting cannot restore deleted messages.</p>
 <h2>Related guides</h2>
@@ -161,7 +162,7 @@ article .item span{margin-inline-start:auto}
 <h1>Group message alerts</h1>
 <p>Receive a bot notification with the sender, group and message text when your account receives a matching post.</p>
 <div class="path">Settings (إدارة الإعدادات) → Watchlist (قائمة المراقبة)</div>
-<ol><li>With a linked session, tap Add person (إضافة شخص) and enter a username or numeric user ID.</li><li>Tap Read (قراءة) to open the original message or Delete (حذف) to remove only the notification.</li><li>Open the person’s entry to pause (إيقاف المراقبة مؤقتاً), resume (استئناف المراقبة) or remove them from the list (حذف نهائياً).</li></ol>
+<ol><li>With a linked session, tap Add person (إضافة شخص) and enter a username or numeric user ID.</li><li>Only the latest alert is kept for each person in each group. The older one is deleted when they write again.</li><li>Tap Read (قراءة) to open the original message or Delete (حذف) to remove only the notification.</li><li>Open the person’s entry to pause (إيقاف المراقبة مؤقتاً), resume (استئناف المراقبة) or remove them from the list (حذف نهائياً).</li></ol>
 <p class="note">Alerts cover incoming messages in groups your account can access. Private chats and forwarded messages are excluded.</p>
 <h2>Related guides</h2>
 <a class="item" href="#account">Link your account<span>→</span></a><a class="item" href="#mute">Mute or unmute someone<span>→</span></a>
@@ -214,9 +215,9 @@ article .item span{margin-inline-start:auto}
 <article id="delete"><a class="back" href="#home">All features ↑</a><div class="tag">Deletion and group management</div>
 <h1>Delete by count or reply</h1>
 <p>Choose recent messages or everything from one message onward, subject to your permissions.</p>
-<aside>Deletion starts immediately and can include other people’s messages. Check the chat and count before sending.</aside>
+<aside>Deletion can include other people’s messages and cannot be undone. Check the chat and count before you proceed.</aside>
 <div class="path">Target chat</div>
-<ol><li>To target the five most recent messages, send <code dir="auto">delete 5</code> on its own. An album may count as one item.</li><li>To delete from a message up to the command, reply to it with <code dir="auto">delete</code>.</li><li>Sending <code dir="auto">delete</code> with no count and no reply targets the entire history. Use a range to specify both endpoints.</li><li>Send <code dir="auto">stop</code> to interrupt a running task.</li></ol>
+<ol><li>To target the five most recent messages, send <code dir="auto">delete 5</code> on its own. An album may count as one item.</li><li>To delete from a message up to the command, reply to it with <code dir="auto">delete</code>.</li><li>Sending <code dir="auto">delete</code> with no count and no reply targets the entire history in groups and channels. It is disabled in private chats. Use a range to specify both endpoints.</li><li>A message from your account appears in the chat with the count and exclusions. Tap Proceed (تنفيذ) or Cancel (إلغاء). Only you can use the buttons, and the message disappears after two minutes. Others in the chat can see it until then.</li><li>Send <code dir="auto">stop</code> to interrupt a running task.</li><li>If Telegram asks for a wait longer than 15 minutes, deletion stops and you get the reason. Tap Run again (إعادة العملية) afterwards to delete the rest.</li></ol>
 <p class="note">Exclusions and permissions affect the result. Check the chat if Bunny cannot confirm the count.</p>
 <h2>Related guides</h2>
 <a class="item" href="#exclude">Protect a message from deletion<span>→</span></a><a class="item" href="#range">Delete between two messages<span>→</span></a><a class="item" href="#mine">Delete your own messages<span>→</span></a>
@@ -234,9 +235,9 @@ article .item span{margin-inline-start:auto}
 <article id="range"><a class="back" href="#home">All features ↑</a><div class="tag">Deletion and group management</div>
 <h1>Delete between two messages</h1>
 <p>Select a range that includes both the first and last message.</p>
-<aside>The end command starts deletion without a preview. Stopping cannot recover deleted messages.</aside>
+<aside>Stopping cannot recover deleted messages. Check the count in the confirmation first.</aside>
 <div class="path">Within the same chat</div>
-<ol><li>Reply to the first message with <code dir="auto">delstart</code>. This saves the starting point only.</li><li>To correct it, set a new starting point. To let the selection expire, leave it unfinished for 15 minutes.</li><li>Within that time, reply to the last message with <code dir="auto">delend</code> to start deletion.</li><li>Selecting messages three and six targets messages three, four, five and six, subject to exclusions.</li></ol>
+<ol><li>Reply to the first message with <code dir="auto">delstart</code>. This saves the starting point only.</li><li>To correct it, set a new starting point. To let the selection expire, leave it unfinished for 15 minutes.</li><li>Within that time, reply to the last message with <code dir="auto">delend</code>. A confirmation shows the count, and deletion starts after Proceed (تنفيذ).</li><li>Selecting messages three and six targets messages three, four, five and six, subject to exclusions.</li></ol>
 <p class="note">You can select in either order. Without a reply, the command’s position becomes that endpoint. Start again if the selection expires.</p>
 <h2>Related guides</h2>
 <a class="item" href="#exclude">Protect a message from deletion<span>→</span></a><a class="item" href="#delete">Delete by count or reply<span>→</span></a><a class="item" href="#stop">Stop one task or all tasks<span>→</span></a>
@@ -244,10 +245,10 @@ article .item span{margin-inline-start:auto}
 <article id="kick"><a class="back" href="#home">All features ↑</a><div class="tag">Deletion and group management</div>
 <h1>Remove group members</h1>
 <p>Your account needs permission to remove members in the group.</p>
-<aside>This affects multiple members and starts immediately.</aside>
+<aside>This affects every member, including real ones. Removed members cannot return until you unban them.</aside>
 <div class="path">Group you manage</div>
-<ol><li>Check the group name and your permissions. Avoid testing this in an active community.</li><li>The <code dir="auto">kickall</code> command begins removing eligible members. It skips your account, bots and members you cannot remove.</li><li>Send <code dir="auto">stopkick</code> in the same group to halt removal. Check the report for removed and skipped members.</li></ol>
-<p class="note">Stopping does not bring back anyone already removed.</p>
+<ol><li>Check the group name and your permissions. Avoid testing this in an active community.</li><li>Send <code dir="auto">kickall</code> in the chat. The bot messages you the number of members to remove and admins to skip. Tap Proceed (تنفيذ) or Cancel (إلغاء). The message expires after two minutes.</li><li>Bunny demotes the admins you are allowed to demote, then removes members. It skips your account, the owner, bots and admins you cannot demote.</li><li>Send <code dir="auto">stopkick</code> in the same group to halt removal.</li><li>If the connection drops or Telegram asks for a wait longer than 15 minutes, removal stops and you get the reason and count. Tap Run again (إعادة العملية) to remove the rest.</li></ol>
+<p class="note">Stopping does not bring back removed members or restore demoted admins.</p>
 <h2>Related guides</h2>
 <a class="item" href="#stop">Stop one task or all tasks<span>→</span></a>
 </article>

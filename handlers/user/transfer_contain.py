@@ -35,13 +35,16 @@ async def administrators(client, channel, owner):
 	return [person for person in people if person.id != owner]
 
 
+def demotion(channel, person):
+	return functions.channels.EditAdminRequest(channel, utils.get_input_user(person), types.ChatAdminRights(), rank='')
+
+
 async def demote(client, chat, owner, former, progress):
 	channel = utils.get_input_channel(chat)
 	people = await administrators(client, channel, owner)
 	for person in sorted(people, key=lambda item: item.id != former):
-		query = functions.channels.EditAdminRequest(channel, utils.get_input_user(person), types.ChatAdminRights(), rank='')
 		try:
-			await patient(lambda: client(query))
+			await patient(lambda: client(demotion(channel, person)))
 			progress.append('demote')
 		except Exception as exc:
 			logging.warning('Transfer containment demotion failed: %s', type(exc).__name__)

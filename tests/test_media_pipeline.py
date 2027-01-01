@@ -347,7 +347,7 @@ class Sending(Workspace):
 		client.send_message.side_effect = problem
 		with self.assertRaises(errors.MediaInvalidError):
 			await sender.try_item(client, 7, 'text')
-		self.assertIs(await sender.try_item(Client(TimeoutError()), 7, self.item()), False)
+		self.assertEqual(await sender.try_item(Client(TimeoutError()), 7, self.item()), sender.UNKNOWN)
 		self.assertIs(await sender.try_item(Client(), 7, self.item()), True)
 		with self.assertRaises(OSError):
 			await sender.try_item(Client(OSError()), 7, self.item())
@@ -522,7 +522,7 @@ class Cycles(Workspace):
 		event = Row(chat_id=7, client=None)
 		started = AsyncMock(return_value=True)
 		task = Row()
-		for value, interval in ((5, .1), (2500, 2.5)):
+		for value, interval in ((5, .05), (50, .05), (2500, 2.5), (1800000, 1800), (1800001, 1800), (2 ** 63 - 1, 1800)):
 			with patch.object(sender, 'task_loop', Mock()) as loop, patch.object(sender.process_manager, 'start', started), \
 					patch.object(sender.process_manager, 'process_for', return_value=task):
 				await sender.start_sending_task(event, None, 2, dict(settings, interval_ms=value), ['a'])

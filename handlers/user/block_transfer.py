@@ -2,11 +2,12 @@ from utils import localization as i18n
 from managers.alerts import critical
 import time
 from handlers.user import previous_owner
-from handlers.user.transfer_delete import resolve_transfer, REJECTED, CONTAINED
+from handlers.user.transfer_delete import discover, recent, rejected, resolve_transfer, CONTAINED
 import json
-from telethon import events, functions
+import logging
+from telethon import events, functions, utils
 from database import models, db
-from handlers.user.transfer_checks import classify, SERVICE
+from handlers.user.transfer_checks import classify, foreign_button, reading, warn, Foreign, SERVICE
 from utils.ui import send_notification
 
 def get_block_transfer_status(settings, user_id=None):
@@ -65,45 +66,69 @@ def save_states(conn, user_id, states):
 	keep = sorted(states.items(), key=lambda item: int(item[0]) if str(item[0]).isdigit() else 0)[-128:]
 	conn.execute("UPDATE settings SET recent_transfers = ? WHERE user_id = ?", (json.dumps(dict(keep)), user_id))
 
+def reservation(user_id, mid):
+	def reserve(conn):
+		row = conn.execute("SELECT recent_transfers FROM settings JOIN users USING(user_id) WHERE user_id = ? AND block_transfer = 1 AND is_active = 1 AND is_approved = 1 AND is_paused = 0", (user_id,)).fetchone()
+		if not row:
+			return False
+		states = load_states(row[0])
+		if not take_reservation(states, mid, time.time()):
+			return False
+		save_states(conn, user_id, states)
+		return True
+	return reserve
+
+def marking(user_id, mid, state):
+	def update(conn):
+		row = conn.execute("SELECT recent_transfers FROM settings WHERE user_id = ?", (user_id,)).fetchone()
+		states = load_states(row[0]) if row else {}
+		states[str(mid)] = dict(state=state, at=time.time())
+		save_states(conn, user_id, states)
+		return True
+	return update
+
 async def check_block_transfer(event, db_user_id):
 	msg = event.message
 	if not original(msg):
 		return False
 	match = classify(msg)
-	if not match or not match[2]:
+	data = None if match else foreign_button(msg)
+	if not data and (not match or not match[2]):
 		return True
-	client = event.client
-	def reserve(conn):
-		row = conn.execute("SELECT recent_transfers FROM settings JOIN users USING(user_id) WHERE user_id = ? AND block_transfer = 1 AND is_active = 1 AND is_approved = 1 AND is_paused = 0", (db_user_id,)).fetchone()
-		if not row:
-			return False
-		states = load_states(row[0])
-		if not take_reservation(states, msg.id, time.time()):
-			return False
-		save_states(conn, db_user_id, states)
+	if not await db.run(reservation(db_user_id, msg.id)):
 		return True
-
-	def mark(state):
-		def update(conn):
-			row = conn.execute("SELECT recent_transfers FROM settings WHERE user_id = ?", (db_user_id,)).fetchone()
-			states = load_states(row[0]) if row else {}
-			states[str(msg.id)] = dict(state=state, at=time.time())
-			save_states(conn, db_user_id, states)
-			return True
-		return update
-
-	if not await db.run(reserve):
-		return True
-	from managers import session_manager
-	bot = session_manager.bot_client
 	try:
 		peer = await event.get_input_chat()
 	except Exception:
 		return await unreachable(db_user_id, msg)
-	found = await previous_owner.lookup(client, msg, db_user_id, match)
-	await db.run(mark(RUNNING))
+	if match:
+		found = await previous_owner.lookup(event.client, msg, db_user_id, match)
+	else:
+		match, found = await translate(event.client, msg, db_user_id, data)
+		if not match:
+			await db.run(marking(db_user_id, msg.id, DONE))
+			warn(msg)
+			return True
+	return await settle(event.client, peer, msg, db_user_id, match, found)
+
+async def translate(client, msg, user_id, data):
+	"""البند 186: لا ضغط على زر بلغة غير محفوظة إلا بعد إثبات نقل محادثة واحدة بعينها."""
+	try:
+		found = await discover(client, msg, user_id) if recent(msg) else None
+	except Exception as exc:
+		logging.warning('Transfer language check failed: %s', type(exc).__name__)
+		found = None
+	if not found:
+		return None, None
+	chat = found[0]
+	return Foreign(('channel' if chat.broadcast else 'group', chat.title, data)), found
+
+async def settle(client, peer, msg, db_user_id, match, found):
+	from managers import session_manager
+	bot = session_manager.bot_client
+	await db.run(marking(db_user_id, msg.id, RUNNING))
 	settled = await reject(client, peer, msg, db_user_id, match, found)
-	await db.run(mark(DONE if settled else RUNNING))
+	await db.run(marking(db_user_id, msg.id, DONE if settled else RUNNING))
 	# الاحتواء له تنبيهه المستقل، ولا يُعرض كنجاح للرفض.
 	if settled not in (None, CONTAINED) and bot and found:
 		await previous_owner.notify(bot, client, db_user_id, match[1], found[1])
@@ -146,14 +171,14 @@ async def verify(client, peer, msg, db_user_id, match, found=None):
 		return None
 	if not original(updated) or updated.id != msg.id or updated.date != msg.date:
 		return None
-	state = classify(updated)
-	if state == (kind, name, None):
-		return REJECTED
-	if state == match:
-		try:
+	state = reading(updated, match)
+	try:
+		if state == (kind, name, None):
+			return await rejected(client, utils.get_input_channel(found[0]) if found else None, db_user_id, match)
+		if state == match:
 			return await resolve_transfer(client, peer, msg, db_user_id, match, found)
-		except Exception:
-			return None
+	except Exception as exc:
+		logging.warning('Transfer verification failed: %s', type(exc).__name__)
 	return None
 
 def register_block_transfer_handlers(bot):

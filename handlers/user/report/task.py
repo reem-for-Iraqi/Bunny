@@ -45,7 +45,7 @@ async def rounds(bot_client, user_id, data, message_id, progress):
 	final = data.get('final') or (path[-1] if path else b'')
 	comment = data.get('comment') or ''
 	every = max(1, int(config.REPORT_UPDATE_EVERY))
-	delay = max(1, int(config.REPORT_MAX_DELAY))
+	low, high = config.REPORT_DELAY_MS
 	stop = [[Button.inline(i18n.text(user_id, 'report.stop_btn'), b'report_stop')]]
 	user_client = await session_manager.get_client(user_id)
 	if not user_client:
@@ -62,7 +62,7 @@ async def rounds(bot_client, user_id, data, message_id, progress):
 		if progress['done'] % every == 0 or progress['done'] == progress['total']:
 			await edit(bot_client, user_id, message_id, progress_text(user_id, progress), stop)
 		if progress['done'] < progress['total']:
-			await asyncio.sleep(random.randint(1, delay))
+			await asyncio.sleep(random.randrange(low, high + 1, config.REPORT_DELAY_STEP_MS) / 1000)
 	return ''
 
 

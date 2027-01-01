@@ -2,7 +2,7 @@ import asyncio
 import json
 from collections import deque
 from database import models
-from managers import permissions
+from managers import limits, permissions
 import unicodedata
 from database import media
 import random
@@ -12,9 +12,17 @@ from telethon.tl.types import MessageEntityMentionName
 from managers import media_cache
 from handlers.user.media_attributes import upload_options
 from managers import process_manager
+from utils import localization as i18n
+from utils.ui import send_notification
 from handlers.user import reply_target
 
 MAX_ITEM_CHARS = 2500
+# البند 196: حدّا السرعة بالملي ثانية، ويُطبّقان أيضًا على قيمة محفوظة قبل اعتمادهما.
+MIN_INTERVAL = 50
+MAX_INTERVAL = 30 * 60 * 1000
+# البند 174: ثلاثة تأخرات متتالية دون تأكيد توقف الإرسال.
+MAX_TIMEOUTS = 3
+UNKNOWN = 'unknown'
 
 ENTITY_TYPES = {
 	'bold': types.MessageEntityBold, 'italic': types.MessageEntityItalic,
@@ -237,6 +245,8 @@ async def resolve_name(client, mention_id, entities=None):
 			or getattr(entity, 'username', '') or '')
 		if not isinstance(name, str) or not name.strip():
 			raise ValueError('No usable name')
+	except limits.WAITS:
+		raise
 	except Exception as exc:
 		# البند 101: لا يُرسل رقم مكان الاسم؛ تعذّر التحقق يوقف الإرسال برسالة للمالك.
 		raise MentionUnavailable(str(mention_id)) from exc
@@ -343,9 +353,10 @@ async def try_item(client, chat_id, item, *args, **kwargs):
 		return False
 	try:
 		await send_item(client, chat_id, item, *args, **kwargs)
-	except TimeoutError:
+	except (TimeoutError, errors.TimedOutError):
+		# البند 174: قد تكون وصلت، فلا تُعاد الآن ويبقى العنصر لدورته التالية.
 		logging.warning('Send outcome unknown after timeout')
-		return False
+		return UNKNOWN
 	except errors.MessageTooLongError as exc:
 		logging.warning('Item skipped: %s', type(exc).__name__)
 		return False
@@ -379,6 +390,7 @@ class ReplyContext:
 		self.fallback = fallback
 		self.validated = None
 		self.entities = {}
+		self.timeouts = 0
 
 	async def resolve(self, client, uid, chat):
 		if not self.fallback:
@@ -390,17 +402,43 @@ class ReplyContext:
 			self.mention = self.explicit or mention
 
 
+async def deliver_item(client, chat, uid, item, prefix, suffix, context):
+	# البند 172: الانتظار المطلوب صامت ثم يُعاد العنصر نفسه. ما فوق الحد أو فقد الإذن يوقف بسبب.
+	while True:
+		await context.resolve(client, uid, chat)
+		if context.fallback and asyncio.current_task().cancelling():
+			return None
+		try:
+			return await try_item(client, chat, item, prefix, suffix, reply_to=context.reply,
+				mention_id=context.mention, entities=context.entities)
+		except limits.WAITS as exc:
+			await limits.pause(exc)
+		except limits.RIGHTS as exc:
+			raise limits.Stopped('rights') from exc
+
+
+def note_outcome(client, context, outcome):
+	if outcome != UNKNOWN:
+		context.timeouts = 0
+		return
+	if not limits.online(client):
+		raise ConnectionError('Session disconnected')
+	context.timeouts += 1
+	if context.timeouts >= MAX_TIMEOUTS:
+		raise limits.Stopped('timeout')
+
+
 async def send_round(client, chat, uid, cycle, prefix, suffix, context, interval):
 	accepted = []
 	while cycle:
 		item = cycle.popleft()
 		if not available(item, client):
 			continue
-		await context.resolve(client, uid, chat)
-		if context.fallback and asyncio.current_task().cancelling():
+		outcome = await deliver_item(client, chat, uid, item, prefix, suffix, context)
+		if outcome is None:
 			return False
-		if await try_item(client, chat, item, prefix, suffix, reply_to=context.reply,
-				mention_id=context.mention, entities=context.entities):
+		note_outcome(client, context, outcome)
+		if outcome:
 			cycle.last = item
 			accepted.append(item)
 			await asyncio.sleep(interval)
@@ -421,9 +459,10 @@ async def task_loop(client, chat_id, user_id, items, prefix, suffix, loop_foreve
 				cycle.begin(is_random)
 			else:
 				break
+	except limits.Stopped as exc:
+		chat = await limits.chat_title(client, chat_id)
+		await send_notification(user_id, i18n.text(user_id, 'tasks.send_stopped', chat=chat, reason=exc.text(user_id)))
 	except MentionUnavailable:
-		from utils import localization as i18n
-		from utils.ui import send_notification
 		await send_notification(user_id, i18n.text(user_id, 'mention.private'), topic='mention.private', contact=True)
 	except Exception as e:
 		logging.error("Send failed: %s", type(e).__name__)
@@ -432,7 +471,7 @@ async def task_loop(client, chat_id, user_id, items, prefix, suffix, loop_foreve
 async def start_sending_task(event, reply_to, user_id, settings, items, prefix="", suffix="", loop_forever=False, mention_id=None, fallback_mention_id=None, use_list=True):
 	if not items:
 		return
-	interval = max(100, settings['interval_ms']) / 1000.0
+	interval = min(MAX_INTERVAL, max(MIN_INTERVAL, settings['interval_ms'])) / 1000.0
 	chat_id = event.chat_id
 	work = task_loop(event.client, chat_id, user_id, items, prefix, suffix, loop_forever, reply_to, mention_id, fallback_mention_id, settings['random_send'], interval, settings['active_list_id'] if use_list else None)
 	if await process_manager.start(user_id, chat_id, 'send', work):

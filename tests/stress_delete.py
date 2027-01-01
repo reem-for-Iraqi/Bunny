@@ -9,6 +9,8 @@ import psutil
 from telethon import events, types
 import config
 from database import vault, db, exclusions
+from unittest.mock import AsyncMock, patch
+from handlers.user.delete import tasks as deletion
 from handlers.user.delete.tasks import handle_delete_messages
 from managers import process_manager as pm
 
@@ -48,6 +50,11 @@ class History:
 		self.calls += 1
 
 async def wave(users, size, cancel=False, *, confirm=True):
+	# The question before deletion is a human step. This measures the work after it.
+	with patch.object(deletion, 'confirmed', AsyncMock(return_value=True)):
+		return await run_wave(users, size, cancel, confirm=confirm)
+
+async def run_wave(users, size, cancel, *, confirm):
 	clients = []
 	tasks = []
 	for user in range(1, users+1):

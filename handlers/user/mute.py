@@ -3,6 +3,7 @@ from telethon import events, Button
 from utils import localization as i18n
 from utils.ui import send_or_edit, get_back_button
 from database import models
+from handlers.user import paging
 from handlers.user.mute_incoming import unmuted
 
 async def mute_dashboard(event, client):
@@ -10,8 +11,7 @@ async def mute_dashboard(event, client):
 	muted_list = await models.get_muted_users(user_id)
 	
 	buttons = []
-	if muted_list:
-		buttons.append([Button.inline(i18n.text(user_id, 'mute.unmute_all'), b'mute_clear_all')])
+	before = [[Button.inline(i18n.text(user_id, 'mute.unmute_all'), b'mute_clear_all')]] if muted_list else []
 		
 	for m in muted_list:
 		chat = m['chat_name']
@@ -20,9 +20,8 @@ async def mute_dashboard(event, client):
 		display_text = f"{m['target_user_name']} | {chat}"
 		buttons.append([Button.inline(display_text, f"mute_remove_{m['id']}".encode('utf-8'))])
 		
-	buttons.append(get_back_button(i18n.text(user_id, 'settings.back'), b'main_menu'))
-	
 	text = i18n.text(user_id, 'mute.title') if muted_list else i18n.text(user_id, 'mute.no_muted')
+	text, buttons = paging.layout(user_id, 'muted', text, buttons, before, [get_back_button(i18n.text(user_id, 'settings.back'), b'main_menu')])
 	await send_or_edit(event, client, text, buttons)
 
 def upgraded_chat_id(channel_id):

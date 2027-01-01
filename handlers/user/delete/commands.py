@@ -1,6 +1,7 @@
 import asyncio
 import logging
 from telethon import utils
+from handlers.user import confirmation
 from managers.keywords import parse_count_arg
 from managers import process_manager, permissions, client_events
 from utils import localization as i18n
@@ -83,6 +84,7 @@ async def _delete_cmd_msg(event):
 		logging.warning("Command message delete failed: %s", type(e).__name__)
 
 async def _start_delete_task(db_user_id, chat_id, coro, feature):
+	await confirmation.supersede(db_user_id, chat_id)
 	return await process_manager.start(db_user_id, chat_id, 'delete', coro, feature=feature)
 
 async def process_delete_command(event, db_user_id, cmds_dict, is_outgoing):
@@ -108,6 +110,11 @@ async def process_delete_command(event, db_user_id, cmds_dict, is_outgoing):
 	if clean_text == range_start_kw:
 		forget((db_user_id, event.chat_id))
 	if not await permissions.require(db_user_id, feature):
+		return True
+	if feature == 'delete_all' and getattr(event, 'is_private', False) is True:
+		# البند 183: حذف السجل الكامل معطّل في الخاص. يُحذف الأمر وحده.
+		await _delete_cmd_msg(event)
+		await send_notification(db_user_id, i18n.text(db_user_id, 'delete.private_full'))
 		return True
 	if external_reply(event):
 		await send_notification(db_user_id, i18n.text(db_user_id, 'delete.same'))

@@ -78,8 +78,18 @@ async def check(event):
 		logging.warning('Access denied: %s', type(exc).__name__)
 		raise events.StopPropagation from None
 
+def inline_answer(event):
+	"""البند 183: زر التأكيد داخل المحادثة. صاحبه يُفحص عند الضغط، ولا يُراسل غيره."""
+	if getattr(event, 'via_inline', False) is not True:
+		return False
+	if not event.data.startswith(b'ask_'):
+		raise events.StopPropagation
+	return True
+
 async def authorize(event):
 	from managers import recovery, permissions
+	if inline_answer(event) and not recovery.maintenance:
+		return
 	if recovery.maintenance or not event.is_private or getattr(event, 'out', False):
 		raise events.StopPropagation
 	user_id = event.sender_id

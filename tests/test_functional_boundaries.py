@@ -167,7 +167,7 @@ class Protection(Case):
 			await kick_all.handle_kickall(event, 2)
 		notice.assert_awaited_once_with(2, i18n.text(2, 'kickall.no_permission'))
 		client.iter_participants.assert_not_called()
-		client.kick_participant.assert_not_awaited()
+		client.assert_not_awaited()
 
 	async def test_f66_exempt_accounts(self):
 		async def exempt(chat):
@@ -179,8 +179,9 @@ class Protection(Case):
 		client.get_permissions.return_value = Record(is_creator=True)
 		client.iter_participants = Mock(side_effect=exempt)
 		event = Record(client=client, chat_id=7, get_chat=AsyncMock(return_value=object.__new__(types.Chat)))
-		with patch.object(kick_all, 'send_notification', return_value=None), patch.object(kick_all, 'finish') as finish:
+		with patch.object(kick_all, 'send_notification', return_value=None), patch.object(kick_all, 'finish') as finish, \
+				patch.object(kick_all.confirmation, 'in_bot', AsyncMock(return_value='status')):
 			await kick_all.handle_kickall(event, 2)
 		client.iter_participants.assert_called_once()
-		client.kick_participant.assert_not_awaited()
-		finish.assert_awaited_once_with(2, None, i18n.text(2, 'kickall.done', chat='7', kicked=0, skipped=2, before='?', after='?'))
+		client.assert_not_awaited()
+		finish.assert_awaited_once_with(2, 'status', i18n.text(2, 'kickall.done', chat='7', kicked=0, skipped=2, before='?', after='?'))

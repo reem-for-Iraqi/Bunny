@@ -217,9 +217,6 @@ class Routing(Case):
 			for word, feature in ((mute, 'mute'), (unmute, 'unmute')):
 				event = self.event(out=True, text=word)
 				await client_events.outgoing(event, 2)
-				dispatch.assert_not_awaited()
-				event.message.reply_to_msg_id = 3
-				await client_events.outgoing(event, 2)
 				self.assertEqual(dispatch.await_args.args[:2], (2, feature))
 				dispatch.reset_mock()
 			replying = self.event(out=True, text='other words')

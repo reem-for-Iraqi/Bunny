@@ -5,13 +5,13 @@
 Select a range that includes both the first and last message.
 
 > [!WARNING]
-> The end command starts deletion without a preview. Stopping cannot recover deleted messages.
+> Stopping cannot recover deleted messages. Check the count in the confirmation first.
 
 **Within the same chat**
 
 1. Reply to the first message with `delstart`. This saves the starting point only.
 2. To correct it, set a new starting point. To let the selection expire, leave it unfinished for 15 minutes.
-3. Within that time, reply to the last message with `delend` to start deletion.
+3. Within that time, reply to the last message with `delend`. A confirmation shows the count, and deletion starts after Proceed (تنفيذ).
 4. Selecting messages three and six targets messages three, four, five and six, subject to exclusions.
 
 > You can select in either order. Without a reply, the command’s position becomes that endpoint. Start again if the selection expires.

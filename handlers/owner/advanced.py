@@ -5,6 +5,7 @@ import secrets
 from datetime import datetime, timezone
 from telethon import events, Button
 from database import archive
+from handlers.user import paging
 from managers import backups, recovery, health, process_manager, permissions
 from utils import ui, localization as i18n
 import config
@@ -38,6 +39,7 @@ def stamp(item):
 
 async def panel(event, bot):
 	ui.set_state(config.OWNER_ID,None)
+	paging.reset(config.OWNER_ID)
 	if recovery.rescue:
 		return await show(event,bot,label('rescue'),[button('restore')],None)
 	guide = Button.inline(i18n.text(config.OWNER_ID, 'guide.manage'), b'guide:manage')
@@ -207,7 +209,8 @@ async def policy_panel(event, bot, action):
 		# البند 24: توحيد التلوين — أحمر للممنوع وأخضر للمسموح.
 		style = dict(bg_danger=True) if feature in permissions.restricted else dict(bg_success=True)
 		rows.append([ui.styled_button(f'{name} · {state}', ('advanced_restrict_' + feature).encode(), **style)])
-	return await show(event, bot, label('permissions'), rows)
+	text, rows = paging.layout(uid, 'policy', label('permissions'), rows)
+	return await show(event, bot, text, rows)
 
 async def stop_panel(event, bot, action):
 	if action == 'stop':
@@ -252,7 +255,8 @@ async def restore_panel(event, bot, action):
 		except (OSError,ValueError,AttributeError):
 			entries = []
 		rows = [[Button.inline(stamp(item), f"advanced_pick_{item['id']}".encode())] for item in sorted(reversed(entries), key=lambda e: bool(e.get('partial')))]
-		return await show(event,bot,label('choose'),rows+[button('upload', bg_primary=True)], back='menu' if recovery.rescue else 'data')
+		text, rows = paging.layout(uid, 'backups', label('choose'), rows, after=[button('upload', bg_primary=True)])
+		return await show(event, bot, text, rows, back='menu' if recovery.rescue else 'data')
 	if action.startswith('pick_'):
 		item = next(x for x in backups.state()['entries'] if str(x['id']) == action[5:])
 		return await preview(event,bot,item=item)

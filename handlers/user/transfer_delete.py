@@ -3,7 +3,7 @@ import logging
 from datetime import datetime, timezone
 from telethon import errors, functions, types, utils
 from database import db
-from handlers.user.transfer_checks import SERVICE, classify, normalize
+from handlers.user.transfer_checks import SERVICE, Foreign, heading, normalize, reading
 from handlers.user.transfer_contain import REQUEST_TIMEOUT, protect
 from managers import retry
 
@@ -27,27 +27,47 @@ def matches(chat, kind, name, handles):
 def recent(msg):
 	return 0 <= (datetime.now(timezone.utc) - msg.date).total_seconds() <= 180
 
-async def target(client, msg, kind, name):
+def owned(chat):
+	return isinstance(chat, types.Channel) and bool(chat.creator) and not chat.min and not chat.left
+
+def eligible(chat, kind, name, handles):
+	return owned(chat) and matches(chat, kind, name, handles) and chat.title == name and (kind != 'group' or bool(chat.megagroup))
+
+async def candidates(client, msg, kind, name):
+	"""البند 194: المحادثات المملوكة وحدها. تشابه الاسم مع محادثة لا يملكها الحساب لا يمنع الحماية."""
 	handles = {text.lstrip('@').casefold() for entity, text in msg.get_entities_text() if isinstance(entity, types.MessageEntityMention)}
 	if len(handles) > 1:
-		return None
+		return []
 	if handles:
 		chat = await client.get_entity('@' + next(iter(handles)))
-	else:
-		chat = None
-		async for dialog in client.iter_dialogs():
-			if not matches(dialog.entity, kind, name, handles):
-				continue
-			if chat is not None:
+		return [chat] if eligible(chat, kind, name, handles) else []
+	return [dialog.entity async for dialog in client.iter_dialogs() if eligible(dialog.entity, kind, name, handles)]
+
+async def prove(client, chats, owner, date):
+	"""محادثة واحدة فقط يثبت سجلها أن النقل وقع مع الإشعار، وإلا لا شيء."""
+	proven = []
+	for chat in chats:
+		try:
+			proof = await identify(client, chat, owner, date)
+		except errors.RPCError as exc:
+			# تعذّر قراءة واحدة منها يعني أن انفراد الأخرى غير مثبت.
+			if len(chats) > 1:
+				logging.warning('Transfer proof incomplete: %s', type(exc).__name__)
 				return None
-			chat = dialog.entity
-	if not isinstance(chat, types.Channel) or not matches(chat, kind, name, handles):
-		return None
-	if chat.title != name or chat.min or chat.left or not chat.creator:
-		return None
-	if kind == 'group' and not chat.megagroup:
-		return None
-	return chat
+			raise
+		if proof:
+			proven.append((chat, proof))
+	return proven[0] if len(proven) == 1 else None
+
+async def locate(client, msg, owner, kind, name):
+	return await prove(client, await candidates(client, msg, kind, name), owner, msg.date)
+
+async def discover(client, msg, owner):
+	"""البند 186: لغة غير محفوظة. يعيد المحادثة المثبتة إذا ورد اسمها في عنوان الإشعار."""
+	title = heading(msg)
+	chats = [dialog.entity async for dialog in client.iter_dialogs() if owned(dialog.entity)
+		and normalize(dialog.entity.title) and normalize(dialog.entity.title) in title]
+	return await prove(client, chats, owner, msg.date)
 
 async def identify(client, chat, owner, date):
 	received = set()
@@ -106,34 +126,31 @@ async def verified_count(client, chat, attempts=3):
 
 async def search(client, msg, user_id, match):
 	kind, name, _ = match
-	if not recent(msg):
-		return None
-	chat = await target(client, msg, kind, name)
-	if not chat:
-		return None
-	proof = await identify(client, chat, user_id, msg.date)
-	if not proof:
-		return None
-	return chat, proof
+	return await locate(client, msg, user_id, kind, name) if recent(msg) else None
 
 async def owns(client, channel, user_id):
 	member = (await client(functions.channels.GetParticipantRequest(channel, types.InputPeerSelf()))).participant
 	return isinstance(member, types.ChannelParticipantCreator) and member.user_id == user_id
+
+async def rejected(client, channel, user_id, match):
+	# بلغة غير محفوظة لا يكفي اختفاء الزر دليلًا، فتحسم قراءة الملكية.
+	return REJECTED if not isinstance(match, Foreign) or await released(client, channel, user_id) else None
+
+async def released(client, channel, user_id):
+	try:
+		return not await owns(client, channel, user_id)
+	except (errors.ChannelPrivateError, errors.UserNotParticipantError):
+		return True
 
 async def resolve_transfer(client, peer, msg, user_id, match, found=None):
 	"""يعيد REJECTED أو DELETED أو CONTAINED، أو None عند تعذّر الإثبات دون أي إجراء."""
 	if not recent(msg) or not await enabled(user_id):
 		return None
 	kind, name, _ = match
-	if found:
-		chat, proof = found
-	else:
-		chat = await target(client, msg, kind, name)
-		if not chat:
-			return None
-		proof = await identify(client, chat, user_id, msg.date)
-	if not proof or not proof[0]:
+	found = found or await locate(client, msg, user_id, kind, name)
+	if not found or not found[1] or not found[1][0]:
 		return None
+	chat, proof = found
 	channel = utils.get_input_channel(chat)
 	async with asyncio.TaskGroup() as tasks:
 		role = tasks.create_task(owns(client, channel, user_id))
@@ -167,9 +184,9 @@ async def confirm_transfer(client, peer, msg, user_id, match, chat, channel, cou
 		return None
 	if current.out or current.fwd_from or current.date != msg.date:
 		return None
-	state = classify(current)
+	state = reading(current, match)
 	if state == (kind, name, None):
-		return REJECTED
+		return await rejected(client, channel, user_id, match)
 	if state != match:
 		return None
 	small = await confirmed_small(client, chat, count, tried)

@@ -61,7 +61,34 @@ def callback(msg):
 		return normalize(button.text), data
 	return None
 
-def classify(msg):
+class Foreign(tuple):
+	"""البند 186: إشعار بالشكل الرسمي وبلغة غير محفوظة، ثبت نقله من سجل المشرفين."""
+
+
+def heading(msg):
+	return normalize((msg.message or '').strip().partition('\n')[0])
+
+
+def foreign_button(msg):
+	"""بيانات الزر إذا طابق الشكل وحده: العلامة والرابط وزر واحد. النقل نفسه يُثبت لاحقًا."""
+	title = heading(msg)
+	if not title.startswith('\u26a0') or title[1:].partition(':')[0].strip() in templates or not tips(msg):
+		return None
+	button = callback(msg)
+	return button[1] if button else None
+
+
+def reading(msg, match):
+	"""حالة الإشعار بعد إعادة قراءته، بنفس صيغة المطابقة الأولى."""
+	if not isinstance(match, Foreign):
+		return classify(msg)
+	if not getattr(msg.reply_markup, 'rows', None):
+		return match[0], match[1], None
+	return match if foreign_button(msg) == match[2] else None
+
+
+def classify(msg, quiet=False):
+	report = (lambda _: None) if quiet else warn
 	raw = (msg.message or '').strip()
 	title, _, body = raw.partition('\n')
 	prefix, _, name = title.replace('：', ':').partition(':')
@@ -76,16 +103,16 @@ def classify(msg):
 	if prefix.startswith('تم'):
 		match = re.fullmatch(r'(.+?)\s+إليك[.۔]?', name)
 		if not match:
-			return warn(msg)
+			return report(msg)
 		name = match[1]
 	if not name or not body or not tips(msg):
-		return warn(msg)
+		return report(msg)
 	tail = normalize(body.splitlines()[-1])
 	if re.fullmatch(r'\u274c\s*(?:تم رفض النقل|(?:the )?transfer (?:was )?rejected)[.!]?', tail):
 		if not getattr(msg.reply_markup, 'rows', None):
 			return kind, name, None
-		return warn(msg)
+		return report(msg)
 	button = callback(msg)
 	if not button or button[0] != label:
-		return warn(msg)
+		return report(msg)
 	return kind, name, button[1]

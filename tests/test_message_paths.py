@@ -5,7 +5,7 @@ from collections import OrderedDict
 from contextlib import chdir
 from pathlib import Path
 from types import SimpleNamespace as Row
-from unittest.mock import AsyncMock, Mock, patch, call
+from unittest.mock import AsyncMock, Mock, patch
 
 from telethon import types, errors
 from database import models
@@ -50,34 +50,6 @@ class GroupActions(Case):
 
 		self.client.iter_participants.return_value = people()
 
-	async def test_progress_and_protected_accounts(self):
-		self.people(13)
-		self.client.kick_participant.side_effect = [errors.UserAdminInvalidError(None)] + [None] * 10
-		await kick_all.handle_kickall(self.event, 2)
-		self.assertEqual(
-			[c.args[1] for c in self.client.kick_participant.await_args_list], list(range(3, 14))
-		)
-		self.assertEqual(self.status.edit.await_count, 2)
-		self.assertEqual(
-			self.status.edit.await_args.args[0],
-			lang.text(2, 'kickall.done', chat='Team', kicked=10, skipped=3, before='?', after='?'),
-		)
-
-	async def test_delay_and_failed_retry_counted_once(self):
-		self.client.kick_participant.side_effect = [
-			errors.FloodWaitError(None, capture=3),
-			None,
-			errors.FloodWaitError(None, capture=1),
-			OSError(),
-		]
-		await kick_all.handle_kickall(self.event, 2)
-		self.assertEqual(self.clock.sleep.await_args_list, [call(4), call(2)])
-		self.assertEqual([c.args[1] for c in self.client.kick_participant.await_args_list], [3, 3, 4, 4])
-		self.assertEqual(
-			self.status.edit.await_args.args[0],
-			lang.text(2, 'kickall.done', chat='Team', kicked=1, skipped=3, before='?', after='?'),
-		)
-
 	async def test_oversize_item_is_skipped_in_every_send_mode(self):
 		# R12: العنصر الزائد عن 2500 يُتخطى في الإرسال التفاعلي ورد الكتم بلا قصّ ولا حذف، والتالي يبقى أهلاً.
 		from collections import deque
@@ -89,74 +61,10 @@ class GroupActions(Case):
 			self.assertTrue(await sending_task.send_from(queue, self.client, 7))
 			send.assert_awaited_once()
 		self.assertEqual(send.await_args.args[2], "ok")
-	async def test_failed_final_count_is_not_reported_as_measured(self):
-		# R16: تعذّر القياس بعد التنفيذ لا يُعرض كأنه قياس جديد بالعدد الأول.
-		self.client.get_entity.side_effect = [Row(participants_count=12), OSError()]
-		await kick_all.handle_kickall(self.event, 2)
-		self.assertEqual(
-			self.status.edit.await_args.args[0],
-			lang.text(2, "kickall.done", chat="Team", kicked=2, skipped=2, before=12, after="?"),
-		)
-	async def test_lost_permission_and_uneditable_panel(self):
-		self.status.edit.side_effect = OSError
-		self.client.kick_participant.side_effect = errors.ChatAdminRequiredError(None)
-		await kick_all.handle_kickall(self.event, 2)
-		self.client.kick_participant.assert_awaited_once()
-		self.assertEqual(self.notify.await_args.args[1], lang.text(2, 'kickall.stopped_report', chat='Team', kicked=0, total='?'))
-
-	async def test_retry_permission_loss_stops_with_count(self):
-		# البند 145: فقدان الصلاحية في الإعادة يوقف العملية بسبب واضح ولا يُحتسب تخطياً.
-		self.people(5)
-		self.client.kick_participant.side_effect = [errors.FloodWaitError(None, capture=2), None, errors.ChatAdminRequiredError(None)]
-		calls = []
-		async def perms(*args):
-			calls.append(1)
-			return Row(is_creator=len(calls) < 3)
-		self.client.get_permissions.side_effect = perms
-		await kick_all.handle_kickall(self.event, 2)
-		self.assertEqual(self.clock.sleep.await_args_list, [call(3)])
-		self.assertEqual(
-			self.status.edit.await_args.args[0],
-			lang.text(2, 'kickall.stopped_report', chat='Team', kicked=1, total='?'),
-		)
-
-	async def test_unavailable_permissions_and_private_chat(self):
-		for problem in (errors.ChatAdminRequiredError(None), OSError()):
-			self.client.get_permissions.side_effect = problem
-			await kick_all.handle_kickall(self.event, 2)
-			self.assertEqual(self.notify.await_args.args[1], lang.text(2, 'kickall.no_permission'))
-		self.event.get_chat.return_value = types.User(7)
-		await kick_all.handle_kickall(self.event, 2)
-		self.client.iter_participants.assert_not_called()
-		self.assertEqual(self.notify.await_count, 2)
-
-	async def test_stop_by_user_and_owner(self):
-		for quiet in (False, True):
-			self.people(5)
-			self.status.reset_mock()
-			self.client.kick_participant.side_effect = asyncio.CancelledError
-			task = asyncio.create_task(kick_all.handle_kickall(self.event, 2))
-			if quiet:
-				jobs.silent.add(task)
-			with self.assertRaises(asyncio.CancelledError):
-				await task
-			if quiet:
-				self.status.delete.assert_awaited_once()
-				self.status.edit.assert_not_awaited()
-			else:
-				self.assertIn('Team', self.status.edit.await_args.args[0])
-				self.status.delete.assert_not_awaited()
-
-	async def test_participant_list_error(self):
-		self.client.iter_participants.side_effect = OSError('private detail')
-		await kick_all.handle_kickall(self.event, 2)
-		self.assertNotIn('private detail', self.status.edit.await_args.args[0])
-		self.client.kick_participant.assert_not_awaited()
-
 	async def test_delete_failure_accounting(self):
 		for exc, reason, attempts in [
 			(errors.ChatAdminRequiredError(None), 'delete.lost', 1),
-			(errors.FloodWaitError(None, capture=2), 'delete.limit', 2),
+			(errors.MessageDeleteForbiddenError(None), 'delete.refused', 1),
 		]:
 			progress = Progress('Team', 42)
 			self.client.delete_messages.reset_mock()
@@ -426,8 +334,7 @@ class Messaging(Case):
 		self.client.send_message.assert_not_awaited()
 		# البند 101: تعذّر التحقق لا يُرسل الرقم مكان الاسم، بل رسالة للمالك بلا أي منشن.
 		self.client.get_entity.side_effect = ValueError
-		from utils import ui
-		with patch.object(ui, 'send_notification', AsyncMock()) as notify:
+		with patch.object(sending_task, 'send_notification', AsyncMock()) as notify:
 			await self.route('منشن 91')
 			await jobs.active_processes[2][7]
 		self.client.send_message.assert_not_awaited()

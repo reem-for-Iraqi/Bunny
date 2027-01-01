@@ -35,7 +35,10 @@
 		"signed_out": "Signed out.",
 		"unconfirmed": "Could not confirm sign-out. Check Devices in Telegram and try again.",
 		"expired": "Session expired.",
-		"connection": "Connection failed. The session was kept for review."
+		"connection": "Connection failed. The session was kept for review.",
+		"banned": "Telegram banned your account. Contact Telegram support, then start the bot again once the ban is lifted.",
+		"deactivated": "Your Telegram account was deleted or deactivated. Link another account.",
+		"duplicated": "Telegram revoked your session because it was used in two places. Link your account again."
 	},
 	"auth": {
 		"ask_phone": "Send your phone number in international format (example: +96599999999):",
@@ -50,12 +53,13 @@
 		"code_expired": "The code expired. Tap Add session again and type the code with spaces.",
 		"timed_out": "This attempt timed out. Tap Add session again.",
 		"wait": "Too many attempts. Try again in {seconds} seconds.",
-		"linked_not_ready": "Linked, but the connection is not ready yet. We will keep trying; check the status from the menu if it persists."
+		"linked_not_ready": "Linked, but the connection is not ready yet. We will keep trying; check the status from the menu if it persists.",
+		"erase_failed": "Could not delete your password message. Delete it from the chat yourself."
 	},
 	"settings": {
 		"title": "Settings",
 		"interval": "Sending interval",
-		"interval_prompt": "Enter an interval of at least 100 milliseconds.",
+		"interval_prompt": "Enter the sending interval in milliseconds, from 50 to 1800000 (30 minutes). Example: 500. Lower is faster.",
 		"random": "Sending order",
 		"random_on": "Shuffle",
 		"random_off": "Sequential",
@@ -79,7 +83,8 @@
 		"arabic": "العربية",
 		"english": "English",
 		"warnings": "Warnings",
-		"risk": "Rejecting a transfer may permanently delete the chat."
+		"risk": "Rejecting a transfer may permanently delete the chat.",
+		"interval_range": "The interval must be between 50 milliseconds and 30 minutes (1800000). Enter another number within these limits."
 	},
 	"lists": {
 		"invalid_name": "Enter a list name between 1 and 50 characters.",
@@ -105,7 +110,12 @@
 		"incomplete": "Some files failed to download. Final count is {count}. Resend missing items or press Save to keep the rest.",
 		"failed": "Could not add the file. Try again.",
 		"removed": "The owner deleted the list “{name}”.",
-		"expired": "This page expired. Open Manage lists again."
+		"expired": "This page expired. Open Manage lists again.",
+		"text_size": "This text file is too large. The limit is 1 MB.",
+		"media_size": "This file is too large. The limit is 50 MB.",
+		"member_size": "You have reached your 500 MB file limit. Delete a list you do not need and try again.",
+		"disk_space": "The server does not have enough free space right now. Try again later.",
+		"kept": "You have {count} items."
 	},
 	"owner": {
 		"partial_backup": "Some media is missing or empty. Available data was saved. Any last complete backup is protected.",
@@ -164,7 +174,8 @@
 		"upgrade_partial": "Warning: partial copy — a file or a count is missing. Review the database and media before relying on it.",
 		"restore_verified": "The restored database and media were verified. No repeat restore is needed.",
 		"restore_rolled_back": "The restore did not complete. The previous state was verified.",
-		"restore_interrupted": "The restore could not be verified. Startup is blocked. Keep the restore journal and files for review."
+		"restore_interrupted": "The restore could not be verified. Startup is blocked. Keep the restore journal and files for review.",
+		"unresponsive": "The bot became unresponsive, restarted itself and is working again."
 	},
 	"mute": {
 		"title": "Manage muted users",
@@ -175,7 +186,12 @@
 		"private": "Private",
 		"confirm_group": "You are about to mute the whole group — continue?",
 		"confirm_yes": "Yes",
-		"confirm_no": "No"
+		"confirm_no": "No",
+		"failed": "Could not mute in {chat}. Reason: {reason}.",
+		"unmute_failed": "Could not unmute in {chat}. Reason: {reason}.",
+		"no_rights": "you have no permission to delete messages",
+		"unknown": "the sender could not be identified",
+		"no_reply": "send the command as a reply to the person"
 	},
 	"block_transfer": {
 		"title": "Reject transfers",
@@ -205,7 +221,8 @@
 		"open_channel": "Open channel",
 		"open_group": "Open group",
 		"checked": "I checked",
-		"stopped": "Done. The reminder is off."
+		"stopped": "Done. The reminder is off.",
+		"missed": "You received ownership of “{name}” while the bot was offline. If you do not want it, reject the transfer from Telegram’s notice."
 	},
 	"kickall": {
 		"no_permission": "You do not have permission to remove members from this chat.",
@@ -214,7 +231,9 @@
 		"done": "Finished in {chat}.\nRemoved: {kicked}. Skipped: {skipped}. Members before {before}, after {after}.",
 		"error": "Could not remove members. {error}",
 		"stopped": "Removal stopped in {chat}. Removed: {kicked}. Skipped: {skipped}. Members: {total}.",
-		"stopped_report": "Removal stopped in {chat}. Removed {kicked} of {total}. Reason: permission lost."
+		"stopped_report": "Removal stopped in {chat} · Removed {kicked} of {total} · Reason: {reason}.",
+		"confirm": "“{chat}”\n{count} members will be removed.\n{skipped} admins will be skipped.\nDo you want to continue?",
+		"demoting": "Demoting admins in {chat}... Total: {count}."
 	},
 	"errors": {
 		"invalid_input": "Invalid input. Try again.",
@@ -294,13 +313,29 @@
 		"unknown": "No confirmation for {count} messages. They may already be gone.",
 		"saved_messages": "Saved Messages",
 		"topic": "Could not determine the conversation topic, so the delete stopped without changes.",
-		"refused": "Telegram refused the deletion: this account cannot delete in this chat. Try another account."
+		"refused": "Telegram refused the deletion: this account cannot delete in this chat. Try another account.",
+		"private_full": "Deleting the full history is disabled in private chats. Set a count or reply to a message.",
+		"confirm": "{count} messages will be deleted from “{chat}”.\nExcluded messages: {excluded}.\nDo you want to continue?",
+		"about": "About {count}",
+		"more_than": "More than {count}"
 	},
 	"tasks": {
 		"none": "No matching task.",
 		"paused": "Tasks are paused.",
 		"busy": "A task is already running in this chat.",
-		"limit": "Stop one of your active tasks first."
+		"limit": "Stop one of your active tasks first.",
+		"send_stopped": "Sending stopped in {chat} · Reason: {reason}.",
+		"reason_wait": "Telegram asked to wait {time}",
+		"reason_rights": "you have no permission to write",
+		"reason_timeout": "the last 3 messages could not be confirmed",
+		"minutes": "{minutes} min",
+		"hours": "{hours} h",
+		"hours_minutes": "{hours} h {minutes} min",
+		"reason_offline": "connection lost",
+		"reason_kick_rights": "permission to remove members was lost",
+		"redo": "Run again",
+		"redo_wait": "Telegram asked to wait. Time left: {time}.",
+		"redo_offline": "Your account is offline. Try again once it reconnects."
 	},
 	"advanced": {
 		"unavailable": "Unavailable",
@@ -393,5 +428,16 @@
 	},
 	"alerts": {
 		"count": "Affected accounts · {count}"
+	},
+	"confirm": {
+		"yes": "Proceed",
+		"no": "Cancel",
+		"other": "This button is not yours.",
+		"expired": "This button has expired."
+	},
+	"paging": {
+		"previous": "Previous",
+		"next": "Next",
+		"page": "Page {page} of {pages}"
 	}
 }

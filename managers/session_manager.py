@@ -29,6 +29,10 @@ network = None
 locks = WeakValueDictionary()
 bot_client = None
 invalid = (errors.SessionRevokedError, errors.SessionExpiredError, errors.AuthKeyUnregisteredError)
+# البند 188: سبب واضح لكل حالة لا تفيد معها إعادة المحاولة.
+closed = dict.fromkeys(invalid, 'expired')
+closed.update(((errors.AuthKeyDuplicatedError, 'duplicated'), (errors.UserDeactivatedBanError, 'banned'), (errors.UserDeactivatedError, 'deactivated')))
+retiring = set()
 temporary = (OSError, EOFError, errors.TimedOutError, errors.ServerError, errors.FloodWaitError, errors.FloodPremiumWaitError)
 
 async def disconnect(client):
@@ -163,6 +167,8 @@ async def activate(client, user_id):
 	keep_online.start_recheck(user_id)
 	if settings['keep_online']:
 		keep_online.start(user_id)
+	from handlers.user import transfer_catchup
+	transfer_catchup.start(client, user_id)
 	return True
 
 async def backoff(user_id, count, wait):
@@ -202,6 +208,36 @@ async def read_session(user_id):
 			await asyncio.sleep(delays[min(failures, len(delays)-1)])
 			failures += 1
 
+async def conclude(user_id, key):
+	"""إشعار واحد بالسبب. الجلسة الملغاة وحدها تُحذف، وغيرها يبقى متوقفًا حتى يشغّله صاحبه."""
+	stopped[user_id] = key
+	if key in ('expired', 'duplicated'):
+		await db.execute("DELETE FROM sessions WHERE user_id = ? AND logout_pending = 0", (user_id,))
+	else:
+		await models.update_settings(user_id, is_active=0)
+	await send_notification(user_id, i18n.text(user_id, 'start.' + key), urgent=True)
+	if key != 'expired':
+		await critical('owner.session_fault', user_id)
+
+
+def retire(user_id, exc):
+	# الخطأ ظهر داخل معالج حدث، والإيقاف يلغي المعالجات، فيكمل في مهمة مستقلة.
+	task = asyncio.create_task(finish_worker(user_id, closed[type(exc)]))
+	retiring.add(task)
+	task.add_done_callback(retiring.discard)
+	return task
+
+
+async def finish_worker(user_id, key):
+	worker = workers.get(user_id)
+	if not worker:
+		return
+	worker.cancel()
+	await asyncio.gather(worker, return_exceptions=True)
+	if worker.cancelled():
+		await conclude(user_id, key)
+
+
 async def watch(user_id):
 	count = 0
 	while True:
@@ -223,12 +259,10 @@ async def watch(user_id):
 				count = 0
 				offline.pop(user_id, None)
 			await asyncio.shield(disconnected)
-		except invalid:
+		except tuple(closed) as exc:
 			# البند 135: انتهاء التفويض لا إعادة تشغيل له، ويبقى العامل ظاهراً كمتوقف بسبب.
-			stopped[user_id] = 'expired'
-			await db.execute("DELETE FROM sessions WHERE user_id = ? AND logout_pending = 0", (user_id,))
-			await send_notification(user_id, i18n.text(user_id, 'start.expired'), urgent=True)
-			return
+			logging.warning('Session closed: %s', type(exc).__name__)
+			return await conclude(user_id, closed[type(exc)])
 		except temporary as e:
 			logging.warning('Reconnect: %s', type(e).__name__)
 			# البنود 125 و146: يُسجَّل الانقطاع للحالة، والانتظار يحترم المدة المطلوبة.

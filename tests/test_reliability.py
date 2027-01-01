@@ -133,8 +133,9 @@ class Reliability(Case):
 		self.assertIn('**/*.bunny', Path('.dockerignore').read_text())
 
 	async def test_complexity_limits(self):
-		key = ('handlers/user/kick_all.py','handle_kickall')
-		# R17: السقف صار القيمة المقاسة بعد تخفيض التعقيد (13)، وهي أدنى من التاريخي (19) ومن 23.
+		key = ('handlers/user/start_cmd.py','process_start_command')
+		# R17: السقف هو القيمة المقاسة بعد آخر تخفيض، وما زال handle_kickall تحت الحد العام بعد البند 195.
+		self.assertFalse(check_quality.within_limit(('handlers/user/kick_all.py','handle_kickall'), '(11 > 10)'))
 		for n in (10, 12, 13, 14, 100):
 			self.assertEqual(check_quality.within_limit(key, f'({n} > 10)'), n <= 13)
 

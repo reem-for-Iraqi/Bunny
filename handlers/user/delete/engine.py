@@ -1,9 +1,10 @@
 import asyncio
 import logging
 from contextlib import aclosing
-from telethon.errors import ChatAdminRequiredError, FloodWaitError, MessageDeleteForbiddenError
+from telethon.errors import ChatAdminRequiredError, MessageDeleteForbiddenError
 import config
 from database import exclusions
+from managers import limits
 from utils.ui import send_notification
 from .checks import has_delete_permission
 
@@ -34,7 +35,7 @@ async def batches(messages, count):
 
 async def send_batch(client, chat, chat_id, batch, entry, progress, own):
 	excluded = 0
-	for attempt in range(2):
+	while True:
 		if not await has_delete_permission(client, chat, chat_id, own):
 			progress.reason = 'delete.permission'
 			return False
@@ -60,17 +61,15 @@ async def send_batch(client, chat, chat_id, batch, entry, progress, own):
 			progress.discard(selected)
 			progress.reason = 'delete.refused'
 			return False
-		except FloodWaitError as exc:
+		except limits.WAITS as exc:
+			# البند 182: الطلب المرفوض بالانتظار لم يُنفّذ، فتُعاد الدفعة نفسها بعد المدة.
 			progress.discard(selected)
-			if attempt:
-				progress.reason = 'delete.limit'
-				return False
-			await asyncio.sleep(exc.seconds + 1)
+			await limits.pause(exc)
 		except Exception as exc:
 			logging.warning("Deletion not confirmed: %s", type(exc).__name__)
 			return True
 
-async def execute_delete_units(client, chat, chat_id, user_id, progress, messages, count, own):
+async def execute_delete_units(client, chat, chat_id, user_id, progress, messages, count, own, again=None):
 	progress.attach(client, chat)
 	try:
 		async with exclusions.shared(chat_id) as entry, aclosing(batches(messages, count)) as stream:
@@ -81,6 +80,9 @@ async def execute_delete_units(client, chat, chat_id, user_id, progress, message
 				first = False
 				if not await send_batch(client, chat, chat_id, batch, entry, progress, own):
 					break
+				progress.passed(batch)
+	except limits.Stopped as stop:
+		progress.halt(stop)
 	except Exception as exc:
 		logging.warning("Deletion stopped: %s", type(exc).__name__)
 		progress.reason = 'delete.incomplete'
@@ -91,7 +93,8 @@ async def execute_delete_units(client, chat, chat_id, user_id, progress, message
 		finally:
 			progress.detach(client)
 	progress.sent = True
-	notice = asyncio.create_task(send_notification(user_id, progress.summary(user_id=user_id)))
+	extra = {'rows': again(progress)} if again and progress.stop else {}
+	notice = asyncio.create_task(send_notification(user_id, progress.summary(user_id=user_id), **extra))
 	try:
 		await asyncio.shield(notice)
 	except asyncio.CancelledError:

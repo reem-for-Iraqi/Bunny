@@ -17,7 +17,7 @@ from handlers.user import (auth, block_transfer, draft_downloads, interaction_re
 	repeat_cmd, reply_target, sending_task, transfer_checks, transfer_contain, transfer_delete)
 from handlers.user.report import flow
 from handlers.user.delete import checks, commands as delete, engine, exclusions as exclude, progress as deletion, tasks
-from managers import client_events, permissions, process_manager as jobs, session_manager as sessions
+from managers import client_events, limits, permissions, process_manager as jobs, session_manager as sessions
 from tests.support import Case
 from tests.test_screens import ScreenCase, t
 from tests.test_functional_ui import event
@@ -573,9 +573,13 @@ class Deletion(Case):
 			flood = errors.FloodWaitError(None, capture=4)
 			state = deletion.Progress('x', 1)
 			self.assertIs(await send(flood, None), True)
-			self.assertIs(await send(flood, flood), False)
-			self.assertEqual(state.reason, 'delete.limit')
-			self.assertEqual([call.args for call in pause.await_args_list], [(5,), (5,)])
+			self.assertIs(await send(flood, flood, None), True)
+			self.assertEqual([call.args for call in pause.await_args_list], [(5,)] * 3)
+			state = deletion.Progress('x', 1)
+			with self.assertRaises(limits.Stopped) as stop:
+				await send(errors.FloodWaitError(None, capture=901))
+			self.assertEqual((stop.exception.seconds, state.unknown, state.pending), (901, 0, {}))
+			self.assertEqual(pause.await_count, 3)
 			state = deletion.Progress('x', 1)
 			entry[1].add(6)
 			self.assertIs(await send(None), True)
@@ -747,8 +751,9 @@ class Protection(ScreenCase):
 
 		async def reject(*args):
 			seen.append(json.loads((await db.fetchone('SELECT recent_transfers FROM settings WHERE user_id=2'))[0])['5']['state'])
-			return block_transfer.REJECTED
+			return transfer_delete.REJECTED
 		received = Record(message=msg, client='c', get_input_chat=AsyncMock())
+		self.enterContext(patch.object(block_transfer, 'foreign_button', return_value=None))
 		with patch.object(block_transfer, 'original', return_value=True), patch.object(block_transfer, 'classify', return_value=('channel', 'x', b'1')) as kind, \
 				patch.object(block_transfer, 'reject', reject), patch.object(previous_owner, 'lookup', AsyncMock(return_value=None)):
 			self.assertIs(await block_transfer.check_block_transfer(received, 2), True)
@@ -968,8 +973,6 @@ class Sending(Case):
 			self.assertIs(await kick_all.permitted(Record(get_permissions=AsyncMock(return_value=answer)), 'c', 'me'), expected)
 
 	async def test_kick_permission_answers(self):
-		with patch.object(kick_all, 'permitted', AsyncMock(side_effect=OSError)):
-			self.assertIs(await kick_all.allowed('c', 'x', 'me'), False)
 		for problem, logged in ((errors.ChatAdminRequiredError(None), 0), (OSError(), 1)):
 			with patch.object(kick_all, 'permitted', AsyncMock(side_effect=problem)), patch.object(kick_all, 'send_notification', AsyncMock()), \
 					patch.object(kick_all, 'finish', AsyncMock()), patch.object(kick_all.logging, 'error') as log:

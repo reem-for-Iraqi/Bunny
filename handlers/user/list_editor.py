@@ -10,11 +10,12 @@ import config
 from handlers.user.sending_task import MAX_ITEM_CHARS, ENTITY_TYPES, count_chars, regroup, utf16_len
 import uuid
 import re
-from handlers.user import draft_downloads
+from handlers.user import draft_downloads, upload_limits
 from handlers.user.media_attributes import describe
 from functools import wraps
 
 editing = set()
+TEXT_WAIT = 15
 
 def protect(func):
 	@wraps(func)
@@ -112,10 +113,11 @@ def check_size(actual, message):
 async def download(event, data):
 	message = event.message
 	ext = getattr(message.file, 'ext', '') or ''
-	if message.document and (ext.lower() == '.txt' or getattr(message.file, 'mime_type', '') == 'text/plain'):
+	if upload_limits.is_text(message):
 		content = await event.client.download_media(message, file=bytes)
 		check_size(len(content or b''), message)
-		return lines(content.decode('utf-8', errors='ignore'))
+		# البند 193: السطر الأطول من الحد لا يُحفظ، والشاشة تعرض العدد المحفوظ وحده.
+		return [item for item in lines(content.decode('utf-8', errors='ignore')) if count_chars(item['content']) <= MAX_ITEM_CHARS]
 
 	folder = Path('data', 'media', str(event.sender_id))
 	folder.mkdir(parents=True, exist_ok=True)
@@ -218,6 +220,7 @@ async def buffer_album_part(event, client, data, grouped):
 	mid = getattr(event.message, 'id', None)
 	if mid in entry['ids'] or len(entry['parts']) >= MAX_ALBUM_PARTS:
 		return
+	upload_limits.reserve(event.sender_id, event.message, entry['task'])
 	if mid is not None:
 		entry['ids'].add(mid)
 	entry['parts'].append(event)
@@ -264,17 +267,55 @@ async def flush_pending(user_id):
 			await asyncio.gather(task, return_exceptions=True)
 
 
+async def refused(event, client, data, grouped):
+	# البند 176: الرفض يظهر في شاشة الإضافة نفسها، ويبقى ظاهرًا لبقية أجزاء الألبوم نفسه.
+	if data.get('refused_group') != grouped or grouped is None:
+		data.pop('refusal', None)
+	reason = await upload_limits.refusal(event.sender_id, event.message)
+	if not reason:
+		return False
+	data.update(refusal=reason, refused_group=grouped)
+	await event.delete()
+	if get_data(event.sender_id) is data:
+		await show_count(event, client, data, 'kept', draft_downloads.count(data, 0))
+	return True
+
+
+async def settled_empty(task, data, text):
+	"""صحيح إذا انتهى التنزيل دون إضافة شيء."""
+	await asyncio.sleep(0)
+	if text:
+		# البند 193: الملف النصي صغير، فيُنتظر ليظهر العدد المحفوظ فعلًا.
+		await asyncio.wait({task}, timeout=TEXT_WAIT)
+		if task.done():
+			data['correction'] = data.get('adjustment', 0)
+	return task.done() and not task.cancelled() and not task.result()
+
+
+async def add_media(event, client, data, album):
+	task = draft_downloads.enqueue(event, data, download_album if album else download)
+	if task is None:
+		await show_count(event, client, data, 'failed', draft_downloads.count(data, 0))
+		return None
+	if not album:
+		upload_limits.reserve(event.sender_id, event.message, task)
+	return task
+
+
 async def add_content(event, client, data, text):
 	uid = event.sender_id
 	media = event.message.media
 	grouped = getattr(event.message, 'grouped_id', None)
-	if grouped is not None and not getattr(event, 'parts', None):
-		return await buffer_album_part(event, client, data, grouped)
 	album = bool(getattr(event, 'parts', None))
-	if album or (media and not isinstance(media, types.MessageMediaWebPage)):
-		task = draft_downloads.enqueue(event, data, download_album if album else download)
+	attached = bool(media) and not isinstance(media, types.MessageMediaWebPage)
+	if attached and not album and await refused(event, client, data, grouped):
+		return
+	if grouped is not None and not album:
+		return await buffer_album_part(event, client, data, grouped)
+	if album or attached:
+		task = await add_media(event, client, data, album)
 		if task is None:
-			return await show_count(event, client, data, 'failed', draft_downloads.count(data, 0))
+			return
 		added, key = 1, 'media_added'
 	else:
 		task = None
@@ -291,10 +332,8 @@ async def add_content(event, client, data, text):
 	set_state(uid, 'list_ask_content', data)
 	await event.delete()
 	# Yield to ready downloads without waiting on network I/O.
-	if task:
-		await asyncio.sleep(0)
-		if task.done() and not task.cancelled() and not task.result():
-			key = 'failed'
+	if task and await settled_empty(task, data, not album and upload_limits.is_text(event.message)):
+		key = 'failed'
 	if get_data(uid) is data:
 		await show_count(event, client, data, key, draft_downloads.count(data, added))
 
@@ -302,6 +341,8 @@ async def add_content(event, client, data, text):
 async def show_count(event, client, data, key, count):
 	uid = event.sender_id
 	msg = i18n.text(uid, 'lists.' + key).replace('{count}', str(count))
+	if data.get('refusal'):
+		msg = i18n.text(uid, 'lists.' + data['refusal']) + '\n' + msg
 	buttons = []
 	if count > 0:
 		data['save_button'] = b'list_save_' + uuid.uuid4().hex.encode()

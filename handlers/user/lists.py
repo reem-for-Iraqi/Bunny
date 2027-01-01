@@ -8,6 +8,7 @@ from collections import Counter
 
 from managers import process_manager, permissions
 from managers import list_notices
+from handlers.user import paging
 from handlers.user.mute_incoming import clear_queues
 from handlers.user.sending_task import stored_items
 from handlers.user.list_editor import create_list_start, create_list_process, save_list, list_back
@@ -21,6 +22,7 @@ def list_label(row):
 
 async def lists_dashboard(event, client):
 	user_id = event.sender_id
+	paging.reset(user_id)
 	set_state(user_id, None)
 	
 	settings = await models.get_settings(user_id)
@@ -66,21 +68,21 @@ async def view_ready_lists(event, client):
 	set_state(user_id, None)
 	rows = await models.get_lists(user_id, include_ready=True)
 	owner = user_id == config.OWNER_ID
-	buttons = list_buttons(user_id, rows, 'list_manage' if owner else 'list_select')
-	if owner:
-		buttons.insert(0, [Button.inline(i18n.text(user_id, 'lists.create_ready'), b'lists_create_ready')])
-	buttons.append(get_back_button(i18n.text(user_id, 'settings.back'), b'user_lists'))
-	await send_or_edit(event, client, i18n.text(user_id, 'lists.choose_ready'), buttons)
+	before = [[Button.inline(i18n.text(user_id, 'lists.create_ready'), b'lists_create_ready')]] if owner else []
+	text, buttons = paging.layout(user_id, 'ready', i18n.text(user_id, 'lists.choose_ready'),
+		list_buttons(user_id, rows, 'list_manage' if owner else 'list_select'), before,
+		[get_back_button(i18n.text(user_id, 'settings.back'), b'user_lists')])
+	await send_or_edit(event, client, text, buttons)
 
 
 async def view_custom_lists(event, client):
 	user_id = event.sender_id
 	set_state(user_id, None)
 	rows = await models.get_lists(user_id, include_ready=False)
-	buttons = [[Button.inline(i18n.text(user_id, 'lists.create'), b'lists_custom_create')]]
-	buttons.extend(list_buttons(user_id, rows, 'list_manage'))
-	buttons.append(get_back_button(i18n.text(user_id, 'settings.back'), b'user_lists'))
-	await send_or_edit(event, client, i18n.text(user_id, 'lists.custom_lists'), buttons)
+	text, buttons = paging.layout(user_id, 'custom', i18n.text(user_id, 'lists.custom_lists'), list_buttons(user_id, rows, 'list_manage'),
+		[[Button.inline(i18n.text(user_id, 'lists.create'), b'lists_custom_create')]],
+		[get_back_button(i18n.text(user_id, 'settings.back'), b'user_lists')])
+	await send_or_edit(event, client, text, buttons)
 
 
 async def manage_list(event, client):

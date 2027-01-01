@@ -135,6 +135,17 @@ async def restore_report():
 		raise ValueError('Restore reconciliation blocked')
 
 
+async def sweep_media():
+	"""البند 178: تنظيف صامت قبل بدء البوت. فشله لا يمنع التشغيل."""
+	from database import media, restore
+	try:
+		removed = await db.complete(lambda: media.sweep(db.get_connection, lambda: restore.read_marker() is not None))
+		if removed:
+			logging.info('Unused draft files removed: %s', removed)
+	except Exception as exc:
+		logging.warning('Draft cleanup skipped: %s', type(exc).__name__)
+
+
 async def initialize(setup):
 	incident = Incident()
 	delay = 5

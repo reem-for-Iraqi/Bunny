@@ -213,7 +213,7 @@ class Report(Case):
 		bot = AsyncMock()
 		self.client.side_effect = [types.ReportResultReported()] * 6
 		data = {'peer': channel(), 'ids': [55, 56], 'path': [b'spam'], 'final': b'spam', 'comment': 'تعليق'}
-		with patch.object(config, 'REPORT_MAX_COUNT', 3), patch.object(config, 'REPORT_MAX_DELAY', 1):
+		with patch.object(config, 'REPORT_MAX_COUNT', 3), patch.object(task.asyncio, 'sleep', AsyncMock()):
 			await task.run_report_task(bot, 2, data, 99)
 		calls = [call.args[0] for call in self.client.await_args_list]
 		self.assertEqual(len(calls), 6)

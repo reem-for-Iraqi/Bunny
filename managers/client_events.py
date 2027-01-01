@@ -57,12 +57,10 @@ async def handle_session_event(event, db_user_id):
 			return
 		if await models.allowed(db_user_id) and not duplicate(event, db_user_id):
 			await _handle_message(event, db_user_id)
-	except AuthKeyDuplicatedError:
+	except AuthKeyDuplicatedError as exc:
 		logging.error(f"AuthKeyDuplicatedError in handler for user {db_user_id}, stopping session...")
 		from managers import session_manager
-		worker = session_manager.workers.get(db_user_id)
-		if worker:
-			worker.cancel()
+		session_manager.retire(db_user_id, exc)
 	except Exception as e:
 		logging.error(f"Unhandled error in handler for user {db_user_id}: {type(e).__name__}")
 
@@ -256,13 +254,19 @@ async def run_command(event, db_user_id, cmds, text, clean_text):
 			except Exception as e:
 				logging.warning("Command message delete failed: %s", type(e).__name__)
 			await handle_kickall(event, db_user_id)
+		from handlers.user import confirmation
+		await confirmation.supersede(db_user_id, chat_id)
 		await process_manager.start(db_user_id, chat_id, 'kick', kick())
 		return
 
-	from handlers.user.mute_cmd import process_mute_command
-	if clean_text in (mute_kw, unmute_kw) and event.message.reply_to_msg_id:
+	from handlers.user.mute_cmd import process_mute_command, discard_command
+	if clean_text in (mute_kw, unmute_kw):
 		feature = 'mute' if clean_text == mute_kw else 'unmute'
-		if await permissions.require(db_user_id, feature):
+		if not permissions.allowed(db_user_id, feature):
+			# البند 185: الأمر يُحذف في كل الحالات، ومنها الميزة الممنوعة.
+			await discard_command(event)
+			await permissions.require(db_user_id, feature)
+		else:
 			await dispatch(db_user_id, feature, process_mute_command, event, db_user_id, clean_text, mute_kw, unmute_kw)
 		return
 	

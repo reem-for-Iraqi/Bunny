@@ -7,20 +7,13 @@ import subprocess
 
 # Aggregate coverage locked at the value measured on 1 January 2027 (item 94).
 # The scope is fixed in .github/workflows/ci.yml; the lock is exact counts, never rounded.
-COVERAGE = {'lines': 8251, 'statements': 8277, 'branches': 2803, 'branch_total': 2870}
+COVERAGE = {'lines': 9190, 'statements': 9215, 'branches': 3032, 'branch_total': 3096}
 
 # Existing functions outside the approved refactor. Do not increase their scores.
 LEGACY = {
-    # Locked at the measured value on 30 December 2026 (item 132). Lower a score when it improves.
-    ('handlers/owner/members.py', 'member_manage'): 12,
-    ('handlers/user/block_transfer.py', 'check_block_transfer'): 11,
-    ('handlers/user/delete/tasks.py', 'run_delete'): 16,
-    ('handlers/user/kick_all.py', 'handle_kickall'): 13,
-    ('handlers/user/mute_incoming.py', 'deliver'): 11,
-    ('handlers/user/mute_incoming.py', 'handle_muted'): 11,
-    ('handlers/user/sending_task.py', 'start_sending_task'): 15,
-    ('handlers/user/sending_task.py', 'task_loop'): 12,
-    ('handlers/user/start_cmd.py', 'process_start_command'): 14,
+    # Locked at the measured value on 1 January 2027 (item 132). Lower a score when it improves.
+    ('handlers/owner/members.py', 'member_manage'): 11,
+    ('handlers/user/start_cmd.py', 'process_start_command'): 13,
     ('handlers/user/transfer_delete.py', 'identify'): 11,
 }
 

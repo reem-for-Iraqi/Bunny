@@ -6,6 +6,7 @@ from telethon import events, Button, types
 from utils import localization as i18n
 from utils.ui import send_or_edit, set_state, get_state, get_data, get_back_button, styled_button
 from database import models
+from handlers.user import paging
 import config
 
 async def members_dashboard(event, client):
@@ -29,11 +30,10 @@ async def members_dashboard(event, client):
 		else:
 			buttons.append([Button.inline(f"{i} - {name}", data)])
 		
-	buttons.append([Button.inline(i18n.text(user_id, 'owner.add_member_btn'), b'member_add')])
-	buttons.append(get_back_button(i18n.text(user_id, 'settings.back'), b'main_menu'))
-	
+	after = [[Button.inline(i18n.text(user_id, 'owner.add_member_btn'), b'member_add')], get_back_button(i18n.text(user_id, 'settings.back'), b'main_menu')]
 	set_state(user_id, 'members_dashboard', dict(resettable=resettable))
-	await send_or_edit(event, client, i18n.text(user_id, 'start.manage_members_btn'), buttons)
+	text, buttons = paging.layout(user_id, 'members', i18n.text(user_id, 'start.manage_members_btn'), buttons, after=after)
+	await send_or_edit(event, client, text, buttons)
 
 async def add_member_start(event, client):
 	user_id = event.sender_id
@@ -169,9 +169,9 @@ async def member_permissions(event, client, target):
 		if feature in permissions.restricted:
 			label += ' \u00b7 ' + i18n.text(uid, 'owner.perms_central')
 		rows.append(Button.inline(label, f'member_perm_{target}_{feature}'.encode()))
-	buttons = [rows[i:i+2] for i in range(0, len(rows), 2)]
-	buttons.append(get_back_button(i18n.text(uid, 'settings.back'), f'member_show_{target}'.encode()))
-	await send_or_edit(event, client, i18n.text(uid, 'owner.perms_title', target=target), buttons, parse_mode=None)
+	text, buttons = paging.layout(uid, f'perms-{target}', i18n.text(uid, 'owner.perms_title', target=target), rows,
+		after=[get_back_button(i18n.text(uid, 'settings.back'), f'member_show_{target}'.encode())], width=2)
+	await send_or_edit(event, client, text, buttons, parse_mode=None)
 
 
 async def perm_action(event, client, target, tokens):

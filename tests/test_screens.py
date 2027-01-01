@@ -187,7 +187,7 @@ class Settings(ScreenCase):
 	async def test_interval_limits_and_navigation(self):
 		await settings.ask_interval(event(), self.bot)
 		self.assertEqual((self.text(), self.rows()), (t(2, 'settings.interval_prompt'), [[b'user_settings']]))
-		for value, stored in (('99', None), ('100', 100), ('9223372036854775807', 2 ** 63 - 1), ('9223372036854775808', None), ('٢٠٠', 200)):
+		for value, stored in (('49', None), ('50', 50), ('1800000', 1800000), ('1800001', None), ('9223372036854775808', None), ('-5', None), ('سريع', None), ('٢٠٠', 200)):
 			ui.set_state(2, 'settings_interval')
 			await models.update_settings(2, interval_ms=300)
 			typed = event(text=f' {value} ')
@@ -195,7 +195,8 @@ class Settings(ScreenCase):
 			typed.delete.assert_awaited_once_with()
 			self.assertEqual((await models.get_settings(2))['interval_ms'], stored or 300, value)
 			if stored is None:
-				self.assertEqual((self.text(), self.rows()), (t(2, 'errors.invalid_input'), [[b'user_settings']]))
+				key = 'errors.invalid_input' if value == 'سريع' else 'settings.interval_range'
+				self.assertEqual((self.text(), self.rows()), (t(2, key), [[b'user_settings']]))
 				self.assertEqual(ui.get_state(2), 'settings_interval')
 			else:
 				self.assertIsNone(ui.get_state(2))
@@ -947,9 +948,12 @@ class Reports(ScreenCase):
 	async def test_task_counts_waits_and_updates(self):
 		data = dict(ids=[4], peer='p', path=[b'a', b'b'], comment='why')
 		self.client.return_value = types.ReportResultReported()
-		with patch.multiple(config, REPORT_MAX_COUNT=5, REPORT_UPDATE_EVERY=2, REPORT_MAX_DELAY=3), patch.object(task.random, 'randint', return_value=2) as delay:
+		with patch.multiple(config, REPORT_MAX_COUNT=5, REPORT_UPDATE_EVERY=2), patch.object(task.random, 'randrange', wraps=task.random.randrange) as delay, \
+				patch.object(task.asyncio, 'sleep', AsyncMock()) as pause:
 			await task.run_report_task(self.bot, 2, data, 77)
-			self.assertEqual({call.args for call in delay.call_args_list}, {(1, 3)})
+			self.assertEqual({call.args for call in delay.call_args_list}, {(100, 3001, 100)})
+			waits = [call.args[0] for call in pause.await_args_list]
+			self.assertTrue(all(.1 <= wait <= 3 and round(wait * 1000) % 100 == 0 for wait in waits), waits)
 			self.assertEqual(delay.call_count, 4)
 			shown = [(call.args[1], call.args[2]) for call in self.bot.edit_message.await_args_list]
 			self.assertEqual(shown, [(77, t(2, 'report.progress', msgs=1, done=done, total=5, bar='▓' * (done * 2) + '░' * (10 - done * 2))) for done in (2, 4, 5)]

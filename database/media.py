@@ -1,5 +1,6 @@
 import json
 import logging
+import time
 from pathlib import Path
 
 def resolve(value):
@@ -45,6 +46,30 @@ def drop_lists(conn, user_id, list_id=None):
 		for content, in conn.execute("SELECT content FROM lists"):
 			files.difference_update(paths(content))
 	return files, notify
+
+ORPHAN_AGE = 24 * 3600
+
+def sweep(connect, pending_restore):
+	"""البند 178: حذف ملفات لا تشير إليها أي قائمة. أي قراءة غير مكتملة تمنع الحذف كله."""
+	from contextlib import closing
+	if pending_restore():
+		return 0
+	root = Path('data/media').resolve()
+	if not root.is_dir():
+		return 0
+	with closing(connect()) as conn:
+		used = {path for content, in conn.execute("SELECT content FROM lists") for path in paths(content)}
+	limit = time.time() - ORPHAN_AGE
+	removed = 0
+	for folder in root.iterdir():
+		if not folder.name.isdigit() or folder.is_symlink() or not folder.is_dir():
+			continue
+		for path in folder.iterdir():
+			if path.is_symlink() or not path.is_file() or path in used or path.stat().st_mtime > limit:
+				continue
+			path.unlink()
+			removed += 1
+	return removed
 
 def cleanup(files, user_id):
 	from managers import media_cache

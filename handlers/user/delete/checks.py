@@ -1,9 +1,16 @@
 from telethon import types
+from managers import limits, retry
 
 async def read(func, *args, **kwargs):
 	# R16: قراءات الحذف تمرّ بالسياسة المشتركة نفسها، بميزانيتها أربع محاولات واحترام FloodWait.
-	from managers import retry
-	return await retry.read(lambda: func(*args, **kwargs), delays=retry.WAITS, transient=retry.WAIT_ERRORS, wait=retry.pause)
+	return await retry.read(lambda: func(*args, **kwargs), delays=retry.WAITS, transient=retry.WAIT_ERRORS, wait=bounded)
+
+def bounded(delay, exc):
+	# البند 182: القراءة أيضًا لا تنتظر بصمت فوق الحد.
+	seconds = getattr(exc, 'seconds', 0) or 0
+	if seconds > limits.WAIT_LIMIT:
+		raise limits.Stopped('wait', seconds) from exc
+	return retry.pause(delay, exc)
 
 async def get_chat_info(client, chat_id):
 	chat = await read(client.get_entity, chat_id)
@@ -17,6 +24,8 @@ async def has_delete_permission(client, chat, chat_id, own=False):
 	try:
 		permissions = await read(client.get_permissions, chat_id, 'me')
 		return bool(permissions.is_creator or permissions.delete_messages)
+	except limits.Stopped:
+		raise
 	except Exception:
 		return False
 

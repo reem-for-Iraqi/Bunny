@@ -3,7 +3,7 @@ import asyncio
 import json
 from datetime import datetime, timedelta, timezone
 from types import SimpleNamespace as Record
-from unittest.mock import AsyncMock, patch
+from unittest.mock import AsyncMock, Mock, patch
 
 from telethon import Button, errors, functions, types
 
@@ -26,7 +26,7 @@ class Now(datetime):
 		return START
 
 
-class Guard(Case):
+class Setup(Case):
 	async def asyncSetUp(self):
 		await super().asyncSetUp()
 		await models.update_settings(2, block_transfer=1)
@@ -50,6 +50,8 @@ class Guard(Case):
 	def deleted(self):
 		return self.client.seen(channels.DeleteChannelRequest)
 
+
+class Guard(Setup):
 	async def test_delete_limit_needs_two_small_reads(self):
 		for total, expected, reads in ((6, transfer_delete.DELETED, 2), ([1, 6], transfer_delete.DELETED, 2), (7, transfer_delete.CONTAINED, 1),
 				([6, 7], transfer_delete.CONTAINED, 2), ([OSError(), 6, 6], transfer_delete.DELETED, 3), ([OSError(), OSError()], transfer_delete.CONTAINED, 2),
@@ -121,7 +123,8 @@ class Guard(Case):
 
 	async def test_only_the_exact_named_chat_is_chosen(self):
 		async def chosen(kind='channel', name='تجربة'):
-			return await transfer_delete.target(self.client, self.client.msg, kind, name)
+			found = await transfer_delete.locate(self.client, self.client.msg, 2, kind, name)
+			return found and found[0]
 		chat = self.client.chat
 		self.assertIs(await chosen(), chat)
 		for field, value in (('title', 'تجربة ثانية'), ('min', True), ('left', True), ('creator', False)):
@@ -138,12 +141,37 @@ class Guard(Case):
 		self.client.chats = []
 		self.assertIsNone(await chosen())
 
-	async def test_basic_group_with_the_same_name_makes_the_target_unclear(self):
+	async def test_same_name_is_settled_by_ownership_and_proof(self):
+		# البند 194: محادثة بالاسم نفسه لا توقف الحماية إلا إذا ثبت النقل لأكثر من واحدة.
 		self.make(group=True)
 		same = types.Chat(4, 'تجربة', types.ChatPhotoEmpty(), 3, START, 1)
-		for chats, expected in (([self.client.chat], self.client.chat), ([self.client.chat, same], None), ([same, self.client.chat], None), ([same], None)):
-			self.client.chats = chats
-			self.assertIs(await transfer_delete.target(self.client, self.client.msg, 'group', 'تجربة'), expected)
+		chat = self.client.chat
+
+		def channel(uid, **values):
+			return types.Channel(uid, 'تجربة', types.ChatPhotoEmpty(), START, megagroup=True, **{'creator': True, **values})
+		read = self.client.iter_admin_log
+		proven = {chat.id}
+
+		async def log(target, **options):
+			if target.id == 13:
+				raise errors.ChatAdminRequiredError(None)
+			if target.id in proven:
+				async for entry in read(target, **options):
+					yield entry
+		self.client.iter_admin_log = log
+		for others, expected in (([], chat), ([same], chat), ([channel(11, creator=False)], chat), ([channel(12)], chat), ([channel(13)], None)):
+			for chats in ([chat, *others], [*others, chat]):
+				self.client.chats = chats
+				found = await transfer_delete.locate(self.client, self.client.msg, 2, 'group', 'تجربة')
+				self.assertIs(found and found[0], expected, others)
+		self.client.chats = [same]
+		self.assertIsNone(await transfer_delete.locate(self.client, self.client.msg, 2, 'group', 'تجربة'))
+		self.client.chats = [chat, channel(12)]
+		proven.add(12)
+		self.assertIsNone(await transfer_delete.locate(self.client, self.client.msg, 2, 'group', 'تجربة'))
+		self.client.chats = [channel(13)]
+		with self.assertRaises(errors.ChatAdminRequiredError):
+			await transfer_delete.locate(self.client, self.client.msg, 2, 'group', 'تجربة')
 
 	async def test_mention_selects_the_chat_directly(self):
 		msg = self.client.msg
@@ -153,12 +181,12 @@ class Guard(Case):
 		chat = self.client.chat
 		with patch.object(self.client, 'iter_dialogs') as dialogs, patch.object(self.client, 'get_entity', AsyncMock(return_value=chat)) as get:
 			with mention('@Name'):
-				self.assertIsNone(await transfer_delete.target(self.client, msg, 'channel', 'تجربة'))
+				self.assertEqual(await transfer_delete.candidates(self.client, msg, 'channel', 'تجربة'), [])
 				chat.username = 'NAME'
-				self.assertIs(await transfer_delete.target(self.client, msg, 'channel', 'تجربة'), chat)
+				self.assertEqual(await transfer_delete.candidates(self.client, msg, 'channel', 'تجربة'), [chat])
 				get.assert_awaited_with('@name')
 			with mention('@a', '@b'):
-				self.assertIsNone(await transfer_delete.target(self.client, msg, 'channel', 'تجربة'))
+				self.assertEqual(await transfer_delete.candidates(self.client, msg, 'channel', 'تجربة'), [])
 			self.assertEqual(get.await_count, 2)
 			dialogs.assert_not_called()
 
@@ -230,7 +258,7 @@ class Guard(Case):
 
 		async def confirm(**change):
 			seen = Record(**(same | change))
-			with patch.object(self.client, 'get_messages', AsyncMock(return_value=seen)), patch.object(transfer_delete, 'classify', return_value=self.match), \
+			with patch.object(self.client, 'get_messages', AsyncMock(return_value=seen)), patch.object(transfer_delete, 'reading', return_value=self.match), \
 					patch.object(transfer_delete, 'verified_count', AsyncMock(return_value=(3, 1))):
 				return await transfer_delete.confirm_transfer(self.client, 'p', msg, 2, self.match, self.client.chat, 'c', 3, 1, None)
 		for change in (dict(id=0), dict(chat_id=1), dict(sender_id=1), dict(out=True), dict(fwd_from=object()), dict(date=START - timedelta(seconds=1))):
@@ -239,7 +267,7 @@ class Guard(Case):
 		self.assertEqual(await confirm(), transfer_delete.DELETED)
 		self.client.get_messages = AsyncMock(return_value=None)
 		self.assertIsNone(await transfer_delete.confirm_transfer(self.client, 'p', msg, 2, self.match, self.client.chat, 'c', 3, 1, None))
-		with patch.object(transfer_delete, 'classify', return_value=None):
+		with patch.object(transfer_delete, 'reading', return_value=None):
 			self.client.get_messages.return_value = msg
 			self.assertIsNone(await transfer_delete.confirm_transfer(self.client, 'p', msg, 2, self.match, self.client.chat, 'c', 3, 1, None))
 		self.assertEqual(len(self.deleted()), 1)
@@ -307,7 +335,7 @@ class Guard(Case):
 
 	async def test_final_state_and_messages_follow_the_result(self):
 		key = str(self.client.msg.id)
-		for settled, state, told in ((block_transfer.REJECTED, 'done', 1), (block_transfer.CONTAINED, 'done', 0), (transfer_delete.DELETED, 'done', 1), (None, 'running', 0)):
+		for settled, state, told in ((transfer_delete.REJECTED, 'done', 1), (block_transfer.CONTAINED, 'done', 0), (transfer_delete.DELETED, 'done', 1), (None, 'running', 0)):
 			await db.execute("UPDATE settings SET recent_transfers=NULL WHERE user_id=2")
 			with patch.object(block_transfer, 'reject', AsyncMock(return_value=settled)), patch.object(previous_owner, 'lookup', AsyncMock(return_value=('chat', 'proof'))), \
 					patch.object(previous_owner, 'notify', AsyncMock()) as notify, patch.object(session_manager, 'bot_client', 'bot'):
@@ -327,11 +355,98 @@ class Guard(Case):
 		self.assertEqual(self.notice.await_count, 3)
 		with patch.object(block_transfer, 'resolve_transfer', AsyncMock(side_effect=OSError)):
 			self.assertIsNone(await block_transfer.verify(self.client, 'p', msg, 2, self.match))
-		with patch.object(block_transfer, 'classify', return_value=None):
+		with patch.object(block_transfer, 'reading', return_value=None):
 			self.assertIsNone(await block_transfer.verify(self.client, 'p', msg, 2, self.match))
-		with patch.object(block_transfer, 'classify', return_value=(self.match[0], self.match[1], None)):
-			self.assertEqual(await block_transfer.verify(self.client, 'p', msg, 2, self.match), block_transfer.REJECTED)
+		with patch.object(block_transfer, 'reading', return_value=(self.match[0], self.match[1], None)):
+			self.assertEqual(await block_transfer.verify(self.client, 'p', msg, 2, self.match), transfer_delete.REJECTED)
 		self.assertFalse(self.deleted())
+
+	# البند 186: لغة غير محفوظة
+
+	def foreign(self, title='\u26a0\ufe0f Вам передан канал: تجربة', rows=1, size=46):
+		msg = notice(title, 'Отклонить', size)
+		msg.date = START
+		if not rows:
+			msg.reply_markup = None
+		self.client.msg = msg
+		return msg
+
+	async def test_unknown_language_is_pressed_only_after_proof(self):
+		self.foreign()
+		self.enterContext(patch.object(block_transfer, 'warn', Mock()))
+		pressed = functions.messages.GetBotCallbackAnswerRequest
+		answer = self.client.answer
+
+		def reject(request):
+			if isinstance(request, pressed):
+				self.foreign(rows=0)
+				self.client.owner = types.ChannelParticipant(2, START)
+			return answer(request)
+		self.client.answer = reject
+		with patch.object(session_manager, 'bot_client', 'bot'), patch.object(previous_owner, 'notify', AsyncMock()) as notify:
+			self.assertIs(await self.receive(), True)
+		self.assertEqual([call.data for call in self.client.seen(pressed)], [b'x' * 46])
+		self.assertEqual(next(iter((await self.recorded()).values()))['state'], 'done')
+		self.assertEqual(notify.await_args.args[3], 'تجربة')
+		self.assertFalse(self.deleted())
+		block_transfer.warn.assert_not_called()
+		self.notice.assert_not_awaited()
+
+	async def test_unknown_language_without_every_condition_is_not_pressed(self):
+		pressed = functions.messages.GetBotCallbackAnswerRequest
+		warned = self.enterContext(patch.object(block_transfer, 'warn', Mock()))
+
+		async def outcome():
+			warned.reset_mock()
+			await db.execute("UPDATE settings SET recent_transfers=NULL WHERE user_id=2")
+			self.assertIs(await self.receive(), True)
+			self.assertFalse(self.client.seen(pressed))
+			return warned.call_count, len(await self.recorded())
+		for shape in (dict(title='Вам передан канал: تجربة'), dict(size=45), dict(rows=0), dict(title='\u26a0 Channel Transferred to You: تجربة', size=45)):
+			self.foreign(**shape)
+			self.assertEqual(await outcome(), (0, 0), shape)
+		msg = self.foreign()
+		with patch.object(msg, 'get_entities_text', lambda: []):
+			self.assertEqual(await outcome(), (0, 0))
+		self.foreign(title='\u26a0\ufe0f Вам передан канал: другой')
+		self.assertEqual(await outcome(), (1, 1))
+		self.assertEqual(next(iter((await self.recorded()).values()))['state'], 'done')
+		self.foreign()
+		for field, value in (('log', None), ('former', None), ('chats', [])):
+			with patch.object(self.client, field, value):
+				self.assertEqual(await outcome(), (1, 1), field)
+		self.foreign().date = START - timedelta(seconds=181)
+		self.assertEqual(await outcome(), (1, 1))
+		self.foreign()
+		with patch.object(block_transfer, 'discover', AsyncMock(side_effect=OSError)), self.assertLogs(level='WARNING'):
+			self.assertEqual(await outcome(), (1, 1))
+		await models.update_settings(2, block_transfer=0)
+		self.assertEqual(await outcome(), (0, 0))
+
+	async def test_unknown_language_uses_the_same_fallback(self):
+		for group, kind in ((False, 'channel'), (True, 'group')):
+			for total, expected in ((6, transfer_delete.DELETED), (7, transfer_delete.CONTAINED)):
+				self.make(group, total)
+				msg = self.foreign()
+				match, found = await block_transfer.translate(self.client, msg, 2, b'x' * 46)
+				self.assertEqual(tuple(match), (kind, 'تجربة', b'x' * 46))
+				self.assertEqual(await block_transfer.verify(self.client, 'p', msg, 2, match, found), expected)
+
+	async def test_missing_button_is_not_proof_in_an_unknown_language(self):
+		match, found = await block_transfer.translate(self.client, self.foreign(), 2, b'x' * 46)
+		msg = self.foreign(rows=0)
+		self.assertIsNone(await block_transfer.verify(self.client, 'p', msg, 2, match, found))
+		for owner, expected in ((types.ChannelParticipant(2, START), transfer_delete.REJECTED), (errors.ChannelPrivateError(None), transfer_delete.REJECTED), (errors.UserNotParticipantError(None), transfer_delete.REJECTED)):
+			self.client.owner = owner
+			if isinstance(owner, Exception):
+				self.client.fail[channels.GetParticipantRequest] = owner
+			self.assertEqual(await block_transfer.verify(self.client, 'p', msg, 2, match, found), expected)
+		self.client.fail[channels.GetParticipantRequest] = OSError()
+		with self.assertLogs(level='WARNING'):
+			self.assertIsNone(await block_transfer.verify(self.client, 'p', msg, 2, match, found))
+		changed = notice('\u26a0\ufe0f Вам передан канал: تجربة', 'Отклонить')
+		changed.reply_markup.rows[0].buttons[0].type.data = b'y' * 46
+		self.assertIsNone(transfer_checks.reading(changed, match))
 
 	# هوية المالك السابق
 

@@ -14,6 +14,9 @@ class Progress:
 		self.excluded = 0
 		self.reason = ''
 		self.sent = False
+		self.stop = None
+		self.units = 0
+		self.lowest = None
 		self.unit_of = {}
 		self.unit_members = {}
 
@@ -63,6 +66,15 @@ class Progress:
 				self.pending[block] = mask | bit
 		self.unknown = len(self.unit_members)
 
+	def passed(self, batch):
+		# البند 182: أين وصل التنفيذ، فتكمل الإعادة الباقي وحده.
+		self.units += len(batch)
+		self.lowest = min(batch[-1][1])
+
+	def halt(self, stop):
+		self.reason = 'delete.limit'
+		self.stop = stop
+
 	async def settle(self, seconds=None):
 		seconds = config.DELETE_CONFIRM_WAIT if seconds is None else seconds
 		if seconds <= 0:
@@ -101,4 +113,6 @@ class Progress:
 			text += ' ' + i18n.text(user_id, 'delete.confirmed', count=self.deleted)
 		if unknown:
 			text += ' ' + i18n.text(user_id, 'delete.unknown', count=unknown)
+		if self.stop and not stopped:
+			text += ' ' + self.stop.text(user_id) + '.'
 		return text
