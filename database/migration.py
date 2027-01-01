@@ -7,7 +7,7 @@ from pathlib import Path
 from typing import Any
 
 import config
-from database import snapshots, vault
+from database import legacy, snapshots, vault
 from database.schema import definitions, tables
 
 
@@ -66,8 +66,11 @@ def backup(conn: sqlite3.Connection) -> None:
 			raise ValueError("Backup verification failed")
 		with trial:
 			trial.execute("BEGIN")
+			old = marked_text(trial)
 			upgrade(trial)
 			ensure_mutes(trial)
+			if old:
+				legacy.convert_lists(trial)
 
 def ensure_permissions(conn: sqlite3.Connection) -> None:
 	# Optional table so backups created before permissions remain readable.
@@ -145,8 +148,13 @@ def clear_active_lists(conn: sqlite3.Connection) -> None:
 	if cleared:
 		logging.info('Active list references cleared: %s', cleared)
 
+def marked_text(conn: sqlite3.Connection) -> bool:
+	"""قاعدة الكود القديم وحدها بلا عمود اللغة، ونصوص قوائمها تحمل علامات التنسيق."""
+	return bool(columns(conn, 'lists')) and 'language' not in columns(conn, 'settings')
+
 def migrate_tables(conn: sqlite3.Connection) -> None:
 	update = needs_update(conn)
+	old = marked_text(conn)
 	existing = conn.execute("SELECT 1 FROM sqlite_master WHERE type='table'").fetchone()
 	# R10: كل فهرس مطلوب يُفحص وحده، فوجود الفهرين الفريدين لا يعني وجود lists_owner.
 	present = {row[0] for row in conn.execute("SELECT name FROM sqlite_master WHERE type='index'").fetchall()}
@@ -165,6 +173,8 @@ def migrate_tables(conn: sqlite3.Connection) -> None:
 	if update or not unique:
 		ensure_mutes(conn)
 		clear_active_lists(conn)
+		if old:
+			legacy.convert_lists(conn)
 	elif missing:
 		# R10: ترقية فهرس فقط لا تُعيد التنظيف المدمّر.
 		ensure_indexes(conn)
