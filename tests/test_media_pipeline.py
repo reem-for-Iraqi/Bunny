@@ -55,6 +55,9 @@ class Client:
 	async def get_entity(self, uid):
 		return Row(first_name='Dana')
 
+	async def get_input_entity(self, uid):
+		return f'peer {uid}'
+
 
 class Workspace(Case):
 	async def asyncSetUp(self):
@@ -332,8 +335,14 @@ class Sending(Workspace):
 		await self.send(client, ten, mention_id=9, suffix='!')
 		files, options = client.calls[-1]
 		self.assertEqual([path.name for path in files], [f'p{n}' for n in range(10)])
-		self.assertEqual(options['caption'], ['Dana', *[None] * 8, '!'])
-		self.assertIsNotNone(options['parse_mode'])
+		self.assertEqual(options['caption'], ['Dana', *[''] * 8, '!'])
+		[[mark], *others] = options['formatting_entities']
+		self.assertEqual((mark.offset, mark.length, mark.user_id), (0, 4, 'peer 9'))
+		self.assertEqual(others, [[]] * 9)
+		self.assertNotIn('parse_mode', options)
+		client.get_input_entity = AsyncMock(side_effect=ValueError)
+		await self.send(client, ten, mention_id=9)
+		self.assertEqual(client.calls[-1][1]['formatting_entities'], [[]] * 10)
 
 	async def test_text_mention_marks_only_the_name(self):
 		client = AsyncMock()

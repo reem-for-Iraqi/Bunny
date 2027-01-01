@@ -299,6 +299,7 @@ class Controls(Case):
 
 	async def test_monitor_alert_drops_read_button_when_original_is_gone(self):
 		# البند 60: الإشعار يبقى بعد حذف الأصل، وزر القراءة يُسقط إذا انحذفت الرسالة.
+		await models.add_monitored_user(2, 5, 'x')
 		from handlers.user import monitor_notices
 		client = AsyncMock()
 		client.get_messages.return_value = None
@@ -320,6 +321,7 @@ class Controls(Case):
 
 	async def test_monitor_alert_survives_an_unreadable_chat(self):
 		# R15: تعذّر قراءة المحادثة أو المرسل لا يُسقط الإشعار؛ يُسقط زر القراءة بلا طلب إضافي.
+		await models.add_monitored_user(2, 5, 'x')
 		from handlers.user import monitor_notices
 		client = AsyncMock()
 		event = Record(chat_id=-1001, sender_id=5, client=client,
@@ -339,6 +341,7 @@ class Controls(Case):
 
 	async def test_monitor_alert_drops_read_button_for_an_empty_original(self):
 		# R15: الأصل الفارغ أو غير القابل للتحقق لا يُعرض له زر قراءة، والإشعار يبقى.
+		await models.add_monitored_user(2, 5, 'x')
 		from handlers.user import monitor_notices
 		client = AsyncMock()
 		client.get_messages.return_value = Record()

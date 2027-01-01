@@ -15,7 +15,7 @@ from telethon import Button, errors, functions, types
 import config
 from database import db, media, models, restore
 from handlers.common import pages
-from handlers.user import auth, block_transfer, monitor, monitor_notices, paging, transfer_checks
+from handlers.user import auth, block_transfer, monitor_notices, paging, transfer_checks
 from handlers.user import transfer_catchup as catchup
 from managers import button_features, client_events, notices, permissions, session_link, startup, watchdog
 from managers import process_manager as jobs
@@ -231,9 +231,31 @@ class LatestNotice(Case):
 		self.enterContext(patch.object(monitor_notices, 'NOTICE_GAP', 5))
 		self.clock = 0
 		self.enterContext(patch.object(monitor_notices, 'time', Row(monotonic=lambda: self.clock)))
+		self.client = Row()
+		self.enterContext(patch.object(sessions, 'clients', {2: self.client, 3: self.client}))
+		await models.add_user(3, 'other')
+		for uid, target in ((2, 8), (2, 9), (3, 9)):
+			await models.add_monitored_user(uid, target, 'name')
+
+	async def arrive(self, *events, uid=2):
+		for event in events:
+			await monitor_notices.check_and_notify_monitored_message(event, uid)
+
+	def waits(self):
+		"""Every pause in the alert code lasts until the returned event is set."""
+		gate, asked = asyncio.Event(), []
+
+		async def pause(seconds):
+			asked.append(seconds)
+			await gate.wait()
+		self.enterContext(patch.object(monitor_notices, 'asyncio', Row(sleep=pause, create_task=asyncio.create_task, CancelledError=asyncio.CancelledError)))
+		return gate, asked
+
+	async def settle(self):
+		await asyncio.gather(*monitor_notices.notify_tasks)
 
 	def event(self, text, sender=9, chat=-5):
-		return Row(chat_id=chat, sender_id=sender, message=Row(message=text, id=1), get_sender=AsyncMock(return_value=Row(first_name='**سام**')),
+		return Row(client=self.client, is_group=True, out=False, chat_id=chat, sender_id=sender, message=Row(message=text, id=1, fwd_from=None), get_sender=AsyncMock(return_value=Row(first_name='**سام**')),
 			get_chat=AsyncMock(return_value=Row(title='_Team_')))
 
 	async def test_new_notice_replaces_the_older_one(self):
@@ -252,21 +274,78 @@ class LatestNotice(Case):
 	async def test_fast_messages_send_only_the_last(self):
 		await monitor_notices.deliver_notification(2, self.event('first'))
 		self.clock = 2
-		gate = asyncio.Event()
-		waits = []
-
-		async def pause(seconds):
-			waits.append(seconds)
-			await gate.wait()
-		with patch.object(monitor.asyncio, 'sleep', pause):
-			tasks = [asyncio.create_task(monitor_notices.deliver_notification(2, self.event(str(number)))) for number in range(3)]
-			while len(waits) < 3:
-				await asyncio.wait(tasks, timeout=.001)
-			gate.set()
-			await asyncio.gather(*tasks)
-		self.assertEqual([wait for wait in waits if wait != notices.SAVE_DELAY], [3, 3, 3])
+		gate, asked = self.waits()
+		await self.arrive(*(self.event(str(number)) for number in range(40)))
+		await asyncio.sleep(0)
+		self.assertEqual((len(monitor_notices.notify_tasks), asked), (1, [3]))
+		gate.set()
+		self.clock = 5
+		await self.settle()
 		self.assertEqual(self.bot.send_message.await_count, 2)
-		self.assertIn('2', self.bot.send_message.await_args.args[1])
+		self.assertIn('39', self.bot.send_message.await_args.args[1])
+		self.assertTrue(self.bot.send_message.await_args.kwargs['silent'])
+		self.assertFalse(monitor_notices.serving)
+
+	async def test_message_during_sending_is_not_lost(self):
+		sent = self.bot.send_message.side_effect
+
+		async def send(*args, **options):
+			if self.bot.send_message.await_count == 1:
+				await self.arrive(self.event('newer'))
+			return sent()
+		self.bot.send_message.side_effect = send
+		self.clock = 100
+		with patch.object(monitor_notices, 'NOTICE_GAP', 0):
+			await self.arrive(self.event('first'))
+			await self.settle()
+		self.assertEqual(self.bot.send_message.await_count, 2)
+		self.assertIn('newer', self.bot.send_message.await_args.args[1])
+
+	async def test_one_member_never_uses_the_share_of_another(self):
+		self.waits()
+		for sender in (8, 9):
+			monitor_notices.last_sent[2, -5, sender] = 0
+		with patch.object(monitor_notices, 'NOTIFY_LIMIT', 1):
+			await self.arrive(self.event('a', sender=8))
+			with self.assertLogs(level='WARNING'):
+				await self.arrive(self.event('b', sender=9))
+			await self.arrive(self.event('c', sender=9), uid=3)
+			self.assertEqual(set(monitor_notices.serving), {(2, -5, 8), (3, -5, 9)})
+		for task in list(monitor_notices.notify_tasks):
+			task.cancel()
+		await asyncio.gather(*monitor_notices.notify_tasks, return_exceptions=True)
+		await asyncio.sleep(0)
+		self.assertFalse(monitor_notices.serving)
+
+	async def test_waiting_alert_follows_the_account_and_the_watch(self):
+		async def stop():
+			jobs.blocked.add(2)
+
+		async def pause():
+			await models.update_monitor_status(2, 9, True)
+
+		async def remove():
+			await models.remove_monitored_user(2, 9)
+
+		async def disconnect():
+			sessions.clients.clear()
+		for change, expected in ((stop, 0), (disconnect, 1), (pause, 0), (remove, 0)):
+			self.bot.send_message.reset_mock()
+			jobs.blocked.discard(2)
+			sessions.clients[2] = self.client
+			monitor_notices.last_sent[2, -5, 9] = self.clock = self.clock + 100
+			gate, _ = self.waits()
+			await models.update_monitor_status(2, 9, False)
+			await self.arrive(self.event('x'))
+			await asyncio.sleep(0)
+			await change()
+			gate.set()
+			await self.settle()
+			self.assertEqual(self.bot.send_message.await_count, expected, change.__name__)
+
+	async def test_unreadable_watch_still_reports(self):
+		with patch.object(models, 'get_monitored_user', AsyncMock(side_effect=OSError)), self.assertLogs(level='WARNING'):
+			self.assertIs(await monitor_notices.wanted(2, 9), True)
 
 	async def test_sound_returns_only_after_ten_quiet_minutes(self):
 		loud = []

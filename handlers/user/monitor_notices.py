@@ -20,6 +20,7 @@ async def delete_notification(event: Event, client: Client) -> None:
 
 MEDIA_KINDS = ('photo', 'video', 'sticker', 'voice', 'audio', 'gif', 'document')
 notify_tasks: set[Any] = set()
+serving: dict[tuple[int, int, int], asyncio.Task[Any]] = {}
 NOTIFY_LIMIT = 32
 EXCERPT_LIMIT = 350
 
@@ -95,14 +96,42 @@ async def hold(key: tuple[int, int, int], event: Event) -> bool:
 	return latest.get(key) is event
 
 
+async def wanted(db_user_id: int, sender_id: int) -> bool:
+	"""البند 214: قد يُوقف الحساب أو المراقبة أثناء الانتظار. انقطاع الجلسة وحده لا يمنع الإشعار."""
+	from managers import process_manager
+	if db_user_id in process_manager.blocked:
+		return False
+	try:
+		monitored = await models.get_monitored_user(db_user_id, sender_id)
+	except Exception as exc:
+		logging.warning('Monitor recheck failed: %s', type(exc).__name__)
+		return True
+	return bool(monitored and not monitored['is_paused'])
+
+
 async def deliver_notification(db_user_id: int, event: Event) -> None:
 	# البند 88: الإشعار في مهمة مستقلة قابلة للإلغاء، فلا يُلغي سحبُ صلاحية المراقبة حذفَ الرسالة المكتومة.
+	key = db_user_id, event.chat_id, event.sender_id
+	try:
+		while True:
+			silent = continuing(key)
+			if await hold(key, event):
+				if await wanted(db_user_id, event.sender_id):
+					await send_notice(db_user_id, event, silent)
+				if latest.get(key) is event:
+					return
+			# البند 213: مهمة واحدة لكل شخص في كل مجموعة، تكمل بأحدث رسالة وصلت أثناء العمل.
+			event = latest.get(key)
+			if event is None:
+				return
+	finally:
+		serving.pop(key, None)
+
+
+async def send_notice(db_user_id: int, event: Event, silent: bool) -> None:
 	from managers import session_manager
 	key = db_user_id, event.chat_id, event.sender_id
-	silent = continuing(key)
 	try:
-		if not await hold(key, event):
-			return
 		try:
 			sender = await event.get_sender()
 		except Exception as exc:
@@ -155,7 +184,13 @@ async def check_and_notify_monitored_message(event: Event, db_user_id: int) -> N
 		return
 	if session_manager.clients.get(db_user_id) is not event.client:
 		return
-	if len(notify_tasks) >= NOTIFY_LIMIT:
+	key = db_user_id, event.chat_id, event.sender_id
+	if key in serving:
+		note(latest, key, event)
+		note(heard, key, time.monotonic())
+		return
+	# الحد لكل عضو على عدد من يكتبون معًا، فلا يضيّع عضو إشعارات غيره.
+	if sum(owner == db_user_id for owner, _, _ in serving) >= NOTIFY_LIMIT:
 		logging.warning("Monitor notify skipped: too many tasks")
 		return
 	task = asyncio.create_task(deliver_notification(db_user_id, event))
@@ -164,3 +199,6 @@ async def check_and_notify_monitored_message(event: Event, db_user_id: int) -> N
 	process_manager.task_owners[task] = db_user_id
 	notify_tasks.add(task)
 	task.add_done_callback(notify_tasks.discard)
+	serving[key] = task
+	# مهمة أُلغيت قبل أن تبدأ لا تصل إلى تنظيفها.
+	task.add_done_callback(lambda done: serving.pop(key) if serving.get(key) is done else None)

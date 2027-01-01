@@ -99,6 +99,15 @@ REJECTED = (
 )
 
 
+async def mention_mark(client: Client, parse_mode: Callable[..., Any]) -> list[Any]:
+	"""رابط الاسم كما يطلبه تيليجرام عند إرسال التنسيق جاهزًا. إذا تعذّر يبقى الاسم نصًا."""
+	(mark,) = parse_mode('')[1]
+	try:
+		return [types.InputMessageEntityMentionName(mark.offset, mark.length, await client.get_input_entity(mark.user_id))]
+	except (ValueError, TypeError):
+		return []
+
+
 async def send_album(client: Client, chat_id: int, item: dict[str, Any], mention_text: str, prefix: str, suffix: str, reply_to: int | None, parse_mode: Callable[..., Any] | None, valid: Callable[..., Any] | None) -> Any:
 	parts = list_items.album_parts(item)
 	if not parts:
@@ -117,7 +126,11 @@ async def send_album(client: Client, chat_id: int, item: dict[str, Any], mention
 	# البند 89 مع R11: الألبوم يُرسل وحدة واحدة بترتيبه، ولا يُقتطع صامتاً فوق حدّ تيليجرام.
 	if len(files) > 10:
 		raise ValueError('Album exceeds the ten-part limit')
-	return await client.send_file(chat_id, files, caption=captions, reply_to=reply_to, parse_mode=parse_mode)
+	if parse_mode:
+		# البند 212: رابط المنشن لوصف الجزء الأول وحده، وبقية الأوصاف نص عادي.
+		marks: list[list[Any]] = [await mention_mark(client, parse_mode), *([] for _ in files[1:])]
+		return await client.send_file(chat_id, files, caption=[text or '' for text in captions], reply_to=reply_to, formatting_entities=marks)
+	return await client.send_file(chat_id, files, caption=captions, reply_to=reply_to, parse_mode=None)
 
 
 async def send_media(client: Client, chat_id: int, item: dict[str, Any], options: dict[str, Any], valid: Any) -> Any:

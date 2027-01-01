@@ -935,7 +935,7 @@ class Watching(ScreenCase):
 
 	async def test_finished_notice_frees_its_place(self):
 		await models.add_monitored_user(2, 9, 'Name')
-		received = Record(message=Record(fwd_from=None), is_group=True, sender_id=9, out=False, client='c')
+		received = Record(chat_id=1, message=Record(fwd_from=None), is_group=True, sender_id=9, out=False, client='c')
 		with patch.object(sessions, 'clients', {2: 'c'}), patch.object(sessions, 'bot_client', self.bot), patch.object(monitor_notices, 'deliver_notification', AsyncMock()) as deliver:
 			await monitor_notices.check_and_notify_monitored_message(received, 2)
 			self.assertEqual(len(monitor_notices.notify_tasks), 1)
