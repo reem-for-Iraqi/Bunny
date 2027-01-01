@@ -4,9 +4,11 @@ import tempfile
 from pathlib import Path
 from unittest import IsolatedAsyncioTestCase
 from unittest.mock import patch
-from database import db, models, restore, vault, exclusions
-from managers import notices, process_manager
+
 import config
+from database import db, exclusions, models, restore, vault
+from managers import notices, process_manager
+
 
 def clear_marker():
 	for path in (restore.marker_path(), restore.legacy_path()):

@@ -1,6 +1,7 @@
-from utils import localization as i18n
 import asyncio
 import logging
+
+from utils import localization as i18n
 from utils.ui import send_notification
 
 pending = set()

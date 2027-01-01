@@ -1,8 +1,9 @@
 """توجيه أوامر الجلسة إلى ميزاتها."""
 import asyncio
-from managers.keywords import conflicts, normalize, accepts, ambiguous
+
 from database import models
-from managers import process_manager, permissions
+from managers import permissions, process_manager
+from managers.keywords import accepts, ambiguous, conflicts, normalize
 from utils.ui import discard
 
 
@@ -11,7 +12,7 @@ async def outgoing(event, db_user_id):
 	stop_kw = cmds.get('stop_keyword', 'stop')
 	text = event.message.message or ""
 	clean_text = text.strip().lower()
-	
+
 	from handlers.user.stop_cmd import process_stop_command
 	if await process_stop_command(event, db_user_id, clean_text, stop_kw):
 		return
@@ -37,7 +38,7 @@ async def run_command(event, db_user_id, cmds, text, clean_text):
 	mute_kw = cmds.get('mute_keyword', 'mute').lower() if cmds else 'mute'
 	unmute_kw = cmds.get('unmute_keyword', 'unmute').lower() if cmds else 'unmute'
 	kickall_kw = cmds.get('kickall_keyword', 'kickall').lower() if cmds else 'kickall'
-	
+
 	from handlers.user.kick_all import handle_kickall
 	if clean_text == kickall_kw:
 		async def kick():
@@ -58,7 +59,7 @@ async def run_command(event, db_user_id, cmds, text, clean_text):
 		else:
 			await process_manager.dispatch(db_user_id, feature, process_mute_command, event, db_user_id, clean_text, mute_kw, unmute_kw)
 		return
-	
+
 	for key in ('mention_keyword', 'repeat_keyword', 'start_keyword'):
 		if accepts(cmds, key, clean_text):
 			work = prepare_send(event, db_user_id, key, cmds, clean_text, text)

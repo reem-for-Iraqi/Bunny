@@ -1,15 +1,15 @@
-import logging
-from functools import partial
-from collections import OrderedDict
-import time
 import asyncio
+import logging
+import time
+from collections import OrderedDict
+from functools import partial
+
 from telethon import events, types
 from telethon.errors.rpcerrorlist import AuthKeyDuplicatedError
-from database import models
-from managers import process_manager, permissions
+
 import config
-from managers import command_router
-from managers import event_info
+from database import models
+from managers import command_router, event_info, permissions, process_manager
 
 handlers = process_manager.handlers
 in_flight = process_manager.in_flight
@@ -180,7 +180,7 @@ async def route_message(event, db_user_id: int, hooks: dict):
 		return
 	if 'mute' in hooks and await dispatch(db_user_id, 'mute', mute_hook(db_user_id, hooks), event, db_user_id):
 		return
-	from handlers.user.interaction_reply import process_interaction_reply, InteractionState
+	from handlers.user.interaction_reply import InteractionState, process_interaction_reply
 	if isinstance(process_manager.process_for(db_user_id, chat_id), InteractionState):
 		await process_interaction_reply(event, db_user_id)
 
@@ -208,8 +208,9 @@ async def deleted_handler(event, db_user_id: int):
 
 async def migration_handler(update, db_user_id: int):
 	try:
-		from handlers.user.mute import migrate_muted_chat, upgraded_chat_id
 		from telethon import utils
+
+		from handlers.user.mute import migrate_muted_chat, upgraded_chat_id
 		message = getattr(update, 'message', None)
 		action = getattr(message, 'action', None)
 		# R05: لا ترحيل إلا من إجراء الترقية الرسمي على المجموعة القديمة نفسها.

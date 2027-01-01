@@ -1,7 +1,7 @@
 """خريطة شاشات الصفحات. أي شاشة جديدة متغيرة العدد تُضاف هنا."""
 from telethon import events
-from handlers.owner import advanced, members
-from handlers.owner import advanced_view, restore_screen
+
+from handlers.owner import advanced, advanced_view, members, restore_screen
 from handlers.user import lists, monitor, mute, paging
 
 

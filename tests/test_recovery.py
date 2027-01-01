@@ -6,11 +6,14 @@ from contextlib import chdir, closing
 from pathlib import Path
 from types import SimpleNamespace as Record
 from unittest.mock import AsyncMock, patch
+
 from cryptography.exceptions import InvalidTag
-from database import db, models, archive, restore, snapshots
+
+import config
+from database import archive, db, models, restore, snapshots
 from managers import backups, recovery
 from tests.support import Case, clear_marker
-import config
+
 
 class Archives(Case):
 	"""Real encrypted archives and journals. Shared with test_data_safety."""

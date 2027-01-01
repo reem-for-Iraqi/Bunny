@@ -6,7 +6,8 @@ from telethon import TelegramClient, events, functions, types
 from database import db, models
 from handlers.common import guide as menu
 from tests.support import Case
-from utils import guide, localization as i18n, ui
+from utils import guide, ui
+from utils import localization as i18n
 
 
 def event(uid, action):

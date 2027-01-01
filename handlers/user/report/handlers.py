@@ -1,6 +1,8 @@
 from telethon import events
-from utils.ui import get_state
+
 from handlers.user.report import REPORT_COMMENT, REPORT_LINKS, flow
+from utils.ui import get_state
+
 
 def register_report_handlers(bot):
 	bot.add_event_handler(lambda e: flow.start_report_flow(e, bot), events.CallbackQuery(data=b'report_start'))

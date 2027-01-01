@@ -7,12 +7,13 @@ from unittest.mock import AsyncMock, Mock, patch
 
 from telethon import errors
 
-from handlers.user import list_editor as editor, sending_task as sender, upload_limits
-from handlers.user import list_cycle
-from handlers.user import list_albums, list_media
+from handlers.user import list_albums, list_cycle, list_media, upload_limits
+from handlers.user import list_editor as editor
+from handlers.user import sending_task as sender
 from managers import limits
 from tests.support import Case
-from utils import localization as i18n, ui
+from utils import localization as i18n
+from utils import ui
 
 MB = 1024 * 1024
 FREE = upload_limits.free

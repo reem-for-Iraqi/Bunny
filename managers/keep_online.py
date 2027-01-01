@@ -1,17 +1,18 @@
 import asyncio
 import logging
-import typing
+
 from telethon import errors
 from telethon.tl.functions.account import UpdateStatusRequest
+
 import config
 
 MARGIN = 4
 # البند 87: الفحص الدوري لسجلات الكتم مرة كل 24 ساعة.
 MUTE_RECHECK_SECONDS = 24 * 60 * 60
 
-_tasks: typing.Dict[int, asyncio.Task] = {}
-_recheck_tasks: typing.Dict[int, asyncio.Task] = {}
-_last_recheck: typing.Dict[int, float] = {}
+_tasks: dict[int, asyncio.Task] = {}
+_recheck_tasks: dict[int, asyncio.Task] = {}
+_last_recheck: dict[int, float] = {}
 
 async def maybe_recheck_mutes(user_id: int, client, now=None):
 	# البند 87: فحص يومي لمحادثات الكتم وحدها، لا يمس بقية المحادثات.
@@ -91,7 +92,7 @@ async def resume_members():
 async def resume_member(uid: int):
 	# R04: رفع المنع الفردي يعيد التشغيل لعضو واحد، وبشروط الأهلية نفسها.
 	from database import db
-	from managers import session_manager, process_manager, permissions
+	from managers import permissions, process_manager, session_manager
 	if uid == config.OWNER_ID or uid not in session_manager.clients or uid in process_manager.blocked:
 		return
 	row = await db.fetchone('SELECT 1 FROM settings JOIN users USING(user_id) WHERE user_id=? AND keep_online=1 AND is_active=1 AND is_approved=1 AND is_paused=0', (uid,))

@@ -1,8 +1,11 @@
 """نص تذكير الملكية وأزراره وإرساله."""
 import logging
+from functools import partial
+
 from telethon import Button, errors, types
-from utils import localization as i18n
+
 from managers import ownership_store
+from utils import localization as i18n
 
 # حد الرسالة الواحدة. البقية تبقى محفوظة وتظهر بعد تأكيد ما قبلها.
 SHOWN = 10
@@ -54,8 +57,12 @@ def item_ids(uid, token, item, links):
 	return lines
 
 
+def wording(uid, key, **values):
+	return i18n.text(uid, 'block_transfer.' + key, **values)
+
+
 def single(uid, token, item, links):
-	say = lambda key, **values: i18n.text(uid, 'block_transfer.' + key, **values)
+	say = partial(wording, uid)
 	lines = ['\u26a0\ufe0f ' + say('alert'), say('moved', name=title(item))]
 	if item['acted']:
 		lines.append(say('protected'))
@@ -66,7 +73,7 @@ def single(uid, token, item, links):
 
 
 def several(uid, shown, hidden, links):
-	say = lambda key, **values: i18n.text(uid, 'block_transfer.' + key, **values)
+	say = partial(wording, uid)
 	blocks = ['\u26a0\ufe0f ' + say('alert'), say('moved_many')]
 	for number, (token, item) in enumerate(shown, 1):
 		lines = [f'{number}. «{title(item)}»']
@@ -78,7 +85,7 @@ def several(uid, shown, hidden, links):
 		blocks.append('\n'.join(lines + item_ids(uid, token, item, links)))
 	if hidden:
 		blocks.append(say('more', count=hidden))
-	return '\n\n'.join(blocks + [say('check_many'), say('repeat')])
+	return '\n\n'.join([*blocks, say('check_many'), say('repeat')])
 
 
 def render(uid, *, links=True, profile=True):

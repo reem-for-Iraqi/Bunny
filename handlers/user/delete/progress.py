@@ -1,7 +1,10 @@
 import asyncio
-import config
+
 from telethon import events, types
+
+import config
 from utils import localization as i18n
+
 
 class Progress:
 	def __init__(self, name, chat_id):
@@ -80,7 +83,7 @@ class Progress:
 		if seconds <= 0:
 			return
 		end = asyncio.get_running_loop().time() + seconds
-		while self.unknown and asyncio.get_running_loop().time() < end:
+		while self.unknown and asyncio.get_running_loop().time() < end:  # noqa: ASYNC110 - المهلة قصيرة والفحص كل عُشر ثانية
 			await asyncio.sleep(0.1)
 
 	def attach(self, client, chat):

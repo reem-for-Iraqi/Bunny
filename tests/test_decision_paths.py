@@ -3,18 +3,22 @@
 from datetime import timedelta
 from types import SimpleNamespace as Row
 from unittest.mock import AsyncMock, patch
-from telethon import Button, types, events, errors
+
+from telethon import Button, errors, events, types
 
 from database import db, models
-from handlers.user import previous_owner, transfer_checks as checks, transfer_delete as decision, auth
-from handlers.user.report import flow, task, REPORT_LINKS, REPORT_REASON
-from handlers.user.report import targets
-from managers import linking, session_manager as sessions
-from tests.test_events import notice
-from tests.test_transfer_delete import Client
-from tests.test_report_group import message
+from handlers.user import auth, previous_owner
+from handlers.user import transfer_checks as checks
+from handlers.user import transfer_delete as decision
+from handlers.user.report import REPORT_LINKS, REPORT_REASON, flow, targets, task
+from managers import linking
+from managers import session_manager as sessions
 from tests.support import Case
-from utils import ui, localization as lang
+from tests.test_events import notice
+from tests.test_report_group import message
+from tests.test_transfer_delete import Client
+from utils import localization as lang
+from utils import ui
 
 
 class Ownership(Case):

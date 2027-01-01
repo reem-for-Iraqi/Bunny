@@ -4,6 +4,7 @@ from pathlib import Path
 from string import Formatter
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, patch
+
 from database import db, models
 from handlers.common import start
 from handlers.user import settings
@@ -11,6 +12,7 @@ from handlers.user.delete.progress import Progress
 from managers import list_notices
 from tests.support import Case
 from utils import localization as i18n
+
 
 class Language(Case):
 	async def asyncSetUp(self):

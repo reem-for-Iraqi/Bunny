@@ -3,15 +3,18 @@ import os
 from pathlib import Path
 from types import SimpleNamespace as Record
 from unittest.mock import AsyncMock, patch
+
 from telethon import TelegramClient, errors, events, types
 from telethon.sessions import StringSession
+
 from database import models
-from managers import process_manager, session_manager
-from managers import session_link
-from handlers.user import list_editor, sending_task, mute, mute_cmd, mute_incoming
+from handlers.user import list_editor, mute, mute_cmd, mute_incoming, sending_task
 from handlers.user.report import REPORT_LINKS, flow
+from managers import process_manager, session_link, session_manager
 from tests.support import Case
-from utils import localization as i18n, ui
+from utils import localization as i18n
+from utils import ui
+
 
 class Services(Case):
 	async def asyncSetUp(self):

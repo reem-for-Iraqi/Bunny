@@ -1,5 +1,6 @@
 """البند 177: صفحات مشتركة لكل شاشة أزرار متغيرة العدد."""
 from telethon import Button
+
 from utils import localization as i18n
 
 PAGE_SIZE = 20

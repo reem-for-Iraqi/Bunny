@@ -1,9 +1,9 @@
 """تجهيز التخزين والمفتاح عند أول تثبيت والتحقق من القاعدة القديمة."""
 import os
-from contextlib import closing
-from pathlib import Path
 import sys
 import tempfile
+from contextlib import closing
+from pathlib import Path
 
 
 def check_fresh_install():
@@ -22,8 +22,9 @@ SETUP_PENDING = Path('database/.setup-pending')
 
 def prepare_storage(fresh):
     import asyncio
-    from prepare import prepare
+
     from database import vault
+    from prepare import prepare
     create = needs_key(fresh)
     db = Path('database/account_manager.db')
     if create:
@@ -49,6 +50,7 @@ def prepare_storage(fresh):
 
 def copy_legacy(db):
     import sqlite3
+
     from database.migration import columns, fingerprint
     from database.schema import tables
     # Keep the read snapshot pinned through backup and comparison, including WAL.
@@ -74,7 +76,8 @@ def copy_legacy(db):
 def verify_legacy(db):
     """البندان 2 و3: تحقّق تلقائي من قاعدة قديمة قبل إنشاء المفتاح الجديد. لا يعدّل شيئاً."""
     import sqlite3
-    from database.schema import tables, definitions
+
+    from database.schema import definitions, tables
     try:
         conn = sqlite3.connect(f'file:{db}?mode=ro', uri=True)
     except sqlite3.Error:

@@ -1,4 +1,3 @@
-from utils import localization as i18n
 import asyncio
 import json
 import logging
@@ -7,9 +6,13 @@ import sqlite3
 import time
 from http.client import HTTPSConnection
 from pathlib import Path
+
 from cryptography.exceptions import InvalidTag
+
 import config
 from database import db
+from utils import localization as i18n
+
 
 def temporary(exc):
 	if isinstance(exc, sqlite3.OperationalError):

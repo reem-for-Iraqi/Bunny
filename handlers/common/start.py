@@ -1,13 +1,15 @@
-from telethon import events, Button
-from utils import localization as i18n, ui
-from utils.ui import send_or_edit, set_state, contact_button, styled_button
+from telethon import Button, events
+
+import config
 from database import models
 from handlers.user import active_list, paging
 from handlers.user.auth import pending
 from handlers.user.lists import list_label
-from managers import process_manager
-from managers import session_manager, linking, notices
-import config
+from managers import linking, notices, process_manager, session_manager
+from utils import localization as i18n
+from utils import ui
+from utils.ui import contact_button, send_or_edit, set_state, styled_button
+
 
 def inline(user_id, key, data, **style):
 	text = i18n.text(user_id, key)
@@ -82,13 +84,14 @@ async def toggle_script_handler(event, client):
 	user_id = event.sender_id
 	settings = await models.get_settings(user_id)
 	session_str = await models.get_session(user_id)
-	
-	if not settings or not session_str or await pending(user_id): return
-	
+
+	if not settings or not session_str or await pending(user_id):
+		return
+
 	is_active = not bool(settings['is_active'] if 'is_active' in settings.keys() else 1)
 	await event.answer()
 	await models.update_settings(user_id, is_active=1 if is_active else 0)
-	
+
 	if is_active:
 		await session_manager.start_session(user_id)
 	else:
@@ -97,7 +100,7 @@ async def toggle_script_handler(event, client):
 		await session_manager.stop_session(user_id)
 		if message_id:
 			ui.last_messages.setdefault(user_id, message_id)
-		
+
 	await start_handler(event, client)
 
 async def refresh_handler(event, client):

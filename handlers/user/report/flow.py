@@ -1,14 +1,15 @@
-from utils import localization as i18n
+import logging
 import re
 import secrets
-import logging
-from telethon import Button, types, errors, events, utils
+
+from telethon import Button, errors, events, types, utils
 from telethon.tl.functions.messages import ReportRequest
-from managers import session_manager, process_manager
-from handlers.user.report import REPORT_COMMENT, REPORT_LINKS, REPORT_REASON
-from utils.ui import discard, send_or_edit, set_state, get_state, get_data, get_back_button
+
 import config
-from handlers.user.report import targets
+from handlers.user.report import REPORT_COMMENT, REPORT_LINKS, REPORT_REASON, targets
+from managers import process_manager, session_manager
+from utils import localization as i18n
+from utils.ui import discard, get_back_button, get_data, get_state, send_or_edit, set_state
 
 REPORT_PROCESS_KEY = -998
 CALLBACK = re.compile(r'report_(opt|skip)_([0-9a-f]{12})(?:_([0-9]{1,4}))?')
@@ -187,7 +188,7 @@ async def choose(event, client):
 	if not user_client:
 		return await screen(event, client, i18n.text(user_id, 'report.no_session'))
 	option = data['options'][index]
-	data.update(path=data.get('path', []) + [option])
+	data.update(path=[*data.get('path', []), option])
 	if data.get('confirmed'):
 		return await launch(event, client, data)
 	answer = await submit_report(event, client, user_client, data, option)

@@ -1,13 +1,14 @@
-from contextlib import chdir, closing, redirect_stdout
 import io
-import sqlite3
 import os
-from pathlib import Path
+import sqlite3
 import tempfile
 import unittest
+from contextlib import chdir, closing, redirect_stdout
+from pathlib import Path
 from unittest.mock import patch
-from utils import setup_env as wizard
+
 from utils import install_storage
+from utils import setup_env as wizard
 
 
 class SetupTests(unittest.TestCase):
@@ -115,6 +116,7 @@ class SetupTests(unittest.TestCase):
 
     def legacy(self, extra=()):
         import sqlite3
+
         from database.schema import tables
         Path('database').mkdir(exist_ok=True)
         db = Path('database/account_manager.db')
@@ -197,9 +199,8 @@ class SetupTests(unittest.TestCase):
             self.assertFalse(wizard.contact_username(value))
 
     def test_resume_after_key_creation_with_backup_password(self):
-        from database import vault
         import config
-        from database import db
+        from database import db, vault
         os.environ['BACKUP_PASSWORD'] = os.urandom(16).hex()
         old = os.umask(0o077)
         self.addCleanup(os.umask, old)

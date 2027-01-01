@@ -2,15 +2,17 @@
 import asyncio
 import json
 import time
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from types import SimpleNamespace as Row
 from unittest.mock import AsyncMock, Mock, patch
 
 import config
 from database import models
-from managers import command_check, notices, recovery, session_manager as sessions
+from managers import command_check, notices, recovery
+from managers import session_manager as sessions
 from tests.support import Case
-from utils import localization as i18n, ui
+from utils import localization as i18n
+from utils import ui
 
 
 class Bot:
@@ -22,7 +24,7 @@ class Bot:
 
 	async def send_message(self, uid, text, **options):
 		self.last += 1
-		message = Row(id=self.last, message=text, date=datetime.now(timezone.utc))
+		message = Row(id=self.last, message=text, date=datetime.now(UTC))
 		self.shown[message.id] = text
 		return message
 
@@ -124,7 +126,7 @@ class OldNotices(Setup):
 		return client
 
 	def row(self, mid, at, text, out=False):
-		return Row(id=mid, date=datetime.fromtimestamp(at, timezone.utc), message=text, out=out)
+		return Row(id=mid, date=datetime.fromtimestamp(at, UTC), message=text, out=out)
 
 	async def test_session_deletes_only_an_exact_match(self):
 		at = int(time.time()) - notices.BOT_LIMIT - 10

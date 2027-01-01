@@ -14,13 +14,15 @@ from types import SimpleNamespace as Row
 from unittest.mock import AsyncMock, Mock, patch
 
 from telethon import errors
+
 import bootstrap
 import config
 import main
 import prepare
 from database import models, vault
-from managers import health, recovery, process_manager as jobs, session_manager as sessions, startup
-from managers import session_link
+from managers import health, recovery, session_link, startup
+from managers import process_manager as jobs
+from managers import session_manager as sessions
 from tests.support import Case
 from utils import logger, ui
 

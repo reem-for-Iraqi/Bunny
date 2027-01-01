@@ -1,14 +1,15 @@
-from utils import localization as i18n
-from managers.alerts import critical
 import asyncio
 import logging
 import sqlite3
 from weakref import WeakValueDictionary
+
 from telethon import functions
-from database import models, db, vault
-from managers import process_manager, keep_online, linking, ownership
-from utils.ui import send_notification, set_state, last_messages
-from managers import session_link
+
+from database import db, models, vault
+from managers import keep_online, linking, ownership, process_manager, session_link
+from managers.alerts import critical
+from utils import localization as i18n
+from utils.ui import last_messages, send_notification, set_state
 
 clients = {}
 workers = {}
@@ -64,11 +65,10 @@ def cleanup(user_id, task):
 		logging.error("Session stopped: %s", reason)
 
 async def clear_tasks(user_id):
+	from handlers.user import list_albums, reply_target
+	from handlers.user.delete.commands import forget, range_starts
 	from handlers.user.mute_incoming import clear_queues
-	from handlers.user.delete.commands import range_starts, forget
 	from managers.client_events import cancel_handlers, forget_account
-	from handlers.user import reply_target
-	from handlers.user import list_albums
 	forget_account(user_id)
 	list_albums.drop_account(user_id)
 	# R16: حالة مرجع الرد تتبع الحساب، فتُفرغ معه.

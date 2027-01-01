@@ -1,5 +1,6 @@
 """JSON-safe Telegram document metadata for new list entries."""
 from base64 import b64decode, b64encode
+
 from telethon import types as t
 
 ATTRIBUTES = {

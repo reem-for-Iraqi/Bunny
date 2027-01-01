@@ -1,27 +1,29 @@
-from utils.setup_env import numeric_id
-from telethon import events, Button, types
-from utils import localization as i18n
-from utils.ui import send_or_edit, set_state, get_state, get_back_button
-from database import models
-from handlers.user import paging
 import asyncio
 import logging
-from handlers.user import monitor_notices
+
+from telethon import Button, events, types
+
+from database import models
+from handlers.user import monitor_notices, paging
+from utils import localization as i18n
+from utils.setup_env import numeric_id
+from utils.ui import get_back_button, get_state, send_or_edit, set_state
+
 
 async def monitor_dashboard(event, client):
 	user_id = event.sender_id
 	set_state(user_id, None)
-	
+
 	monitored_users = await models.get_monitored_users(user_id)
-	
+
 	buttons = []
 	for user in monitored_users:
 		target_name = user['target_name']
 		target_id = user['target_id']
 		is_paused = user['is_paused']
 		status = i18n.text(user_id, 'monitor.paused' if is_paused else 'monitor.active')
-		buttons.append([Button.inline(f"{status} · {target_name}", f"monitor_manage_{target_id}".encode('utf-8'))])
-		
+		buttons.append([Button.inline(f"{status} · {target_name}", f"monitor_manage_{target_id}".encode())])
+
 	after = [[Button.inline(i18n.text(user_id, 'monitor.add_btn'), b'monitor_add')], get_back_button(i18n.text(user_id, 'settings.back'), b'user_settings')]
 	text, buttons = paging.layout(user_id, 'monitor', i18n.text(user_id, 'monitor.title'), buttons, after=after)
 	await send_or_edit(event, client, text, buttons)
@@ -33,40 +35,40 @@ async def manage_user_dashboard(event, client, override_target_id=None):
 	else:
 		data = event.data.decode('utf-8')
 		target_id = int(data.split('_')[2])
-	
+
 	monitored_user = await models.get_monitored_user(user_id, target_id)
 	if not monitored_user:
 		await monitor_dashboard(event, client)
 		return
-		
+
 	is_paused = monitored_user['is_paused']
 	toggle_btn_text = i18n.text(user_id, 'monitor.resume_btn') if is_paused else i18n.text(user_id, 'monitor.pause_btn')
-	
+
 	buttons = [
-		[Button.inline(toggle_btn_text, f"monitor_toggle_{target_id}".encode('utf-8'))],
-		[Button.inline(i18n.text(user_id, 'monitor.delete_btn'), f"monitor_delete_{target_id}".encode('utf-8'))],
+		[Button.inline(toggle_btn_text, f"monitor_toggle_{target_id}".encode())],
+		[Button.inline(i18n.text(user_id, 'monitor.delete_btn'), f"monitor_delete_{target_id}".encode())],
 		get_back_button(i18n.text(user_id, 'settings.back'), b'monitor_dashboard')
 	]
-	
+
 	await send_or_edit(event, client, monitored_user['target_name'], buttons, parse_mode=None)
 
 async def toggle_monitor_status(event, client):
 	user_id = event.sender_id
 	data = event.data.decode('utf-8')
 	target_id = int(data.split('_')[2])
-	
+
 	monitored_user = await models.get_monitored_user(user_id, target_id)
 	if monitored_user:
 		new_status = not monitored_user['is_paused']
 		await models.update_monitor_status(user_id, target_id, new_status)
-		
+
 	await manage_user_dashboard(event, client, override_target_id=target_id)
 
 async def delete_monitored_user(event, client):
 	user_id = event.sender_id
 	data = event.data.decode('utf-8')
 	target_id = int(data.split('_')[2])
-	
+
 	await models.remove_monitored_user(user_id, target_id)
 	await monitor_dashboard(event, client)
 
@@ -83,23 +85,23 @@ async def add_monitor_process(event, client):
 	user_id = event.sender_id
 	if get_state(user_id) != "monitor_add":
 		return
-	
+
 	text = event.message.text.strip().replace("@", "")
 	await event.delete()
-	
+
 	try:
 		if text.isdigit() or (text.startswith("-") and text[1:].isdigit()):
 			target_id = numeric_id(text, signed=True)
 		else:
 			target_id = text
-		
+
 		entity = await client.get_entity(target_id)
 		if not isinstance(entity, types.User) or entity.deleted or entity.bot:
 			raise ValueError("Expected a person")
-		
+
 		target_actual_id = entity.id
 		target_name = getattr(entity, "first_name", getattr(entity, "title", str(target_actual_id)))
-		
+
 		await models.add_monitored_user(user_id, target_actual_id, target_name)
 	except Exception:
 		# البند 52: فشل البحث أو الحفظ وحده يُظهر «لم يتم العثور».
@@ -132,7 +134,7 @@ async def names(bot):
 
 async def check_names():
 	# R15: فشل صف واحد قراءةً أو كتابةً لا يوقف بقية الصفوف ولا يُسقط المهمة كلها.
-	from managers import session_manager, permissions
+	from managers import permissions, session_manager
 	try:
 		rows = await models.all_monitored_users()
 	except Exception as exc:

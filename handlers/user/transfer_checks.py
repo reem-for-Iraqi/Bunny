@@ -1,8 +1,10 @@
 import asyncio
 import re
 import unicodedata
-import config
+
 from telethon import types
+
+import config
 from utils import localization as i18n
 from utils.ui import send_notification
 

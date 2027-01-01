@@ -4,8 +4,7 @@ from types import SimpleNamespace as Record
 from unittest.mock import AsyncMock, patch
 
 from database import models
-from handlers.user import interaction_reply
-from handlers.user import item_sender
+from handlers.user import interaction_reply, item_sender
 from managers import client_events, process_manager
 from tests.support import Case
 

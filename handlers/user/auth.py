@@ -1,12 +1,13 @@
 import asyncio
 import logging
 import re
-from telethon import events, errors
-from utils import localization as i18n
+
+from telethon import errors, events
+
 from database import db, models
-from managers import session_manager, linking
-from managers import session_link
-from utils.ui import discard, send_or_edit, set_state, get_state, get_back_button, send_notification
+from managers import linking, session_link, session_manager
+from utils import localization as i18n
+from utils.ui import discard, get_back_button, get_state, send_notification, send_or_edit, set_state
 
 states = ('auth_phone', 'auth_code', 'auth_password')
 ERASE_DELAYS = (1, 2, 4)

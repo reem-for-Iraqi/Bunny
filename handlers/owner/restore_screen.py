@@ -1,12 +1,14 @@
 """اختيار نسخة احتياطية ومعاينتها واستعادتها."""
 import asyncio
 import logging
+
 from telethon import Button
+
+import config
+from handlers.owner import advanced_view
 from handlers.user import paging
 from managers import backups, recovery
 from utils import ui
-import config
-from handlers.owner import advanced_view
 
 closing = set()
 
@@ -30,7 +32,8 @@ async def restore_panel(event, bot, action):
 			entries = backups.state().get('entries',[])
 		except (OSError,ValueError,AttributeError):
 			entries = []
-		rows = [[Button.inline(advanced_view.stamp(item), f"advanced_pick_{item['id']}".encode())] for item in sorted(reversed(entries), key=lambda e: bool(e.get('partial')))]
+		newest = entries[::-1]
+		rows = [[Button.inline(advanced_view.stamp(item), f"advanced_pick_{item['id']}".encode())] for item in sorted(newest, key=lambda e: bool(e.get('partial')))]
 		text, rows = paging.layout(uid, 'backups', advanced_view.label('choose'), rows, after=[advanced_view.button('upload', bg_primary=True)])
 		return await advanced_view.show(event, bot, text, rows, back='menu' if recovery.rescue else 'data')
 	if action.startswith('pick_'):

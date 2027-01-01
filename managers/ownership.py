@@ -2,14 +2,13 @@
 import asyncio
 import logging
 import secrets
+
 from telethon import events, types
+
 import config
 from database import db, models
-from managers import permissions, process_manager
+from managers import ownership_check, ownership_notice, ownership_store, permissions, process_manager
 from utils import localization as i18n
-from managers import ownership_check
-from managers import ownership_notice
-from managers import ownership_store
 
 PERIOD = 30
 CONFIRM_SECONDS = 2

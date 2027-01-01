@@ -1,36 +1,39 @@
-from utils.setup_env import numeric_id
 import logging
 import secrets
 import time
-from telethon import events, Button, types
-from utils import localization as i18n
-from utils.ui import send_or_edit, set_state, get_state, get_data, get_back_button, styled_button
-from database import models
-from handlers.user import paging
+
+from telethon import Button, events, types
+
 import config
+from database import models
 from handlers.owner import member_accounts
+from handlers.user import paging
+from utils import localization as i18n
+from utils.setup_env import numeric_id
+from utils.ui import get_back_button, get_data, get_state, send_or_edit, set_state, styled_button
+
 
 async def members_dashboard(event, client):
 	user_id = event.sender_id
 	if user_id != config.OWNER_ID:
 		return
-		
+
 	set_state(user_id, None)
 	users = [u for u in await models.get_all_users() if str(u['user_id']) != str(config.OWNER_ID)]
-	
+
 	buttons = []
 	resettable = set()
 	from managers import permissions
 	for i, u in enumerate(users, 1):
 		name = u['username'] if u['username'] else str(u['user_id'])
-		data = f"member_show_{u['user_id']}".encode('utf-8')
+		data = f"member_show_{u['user_id']}".encode()
 		# البند 24 وR03: العضو الممنوع فردياً يظهر بلون، والزر الملوّن وحده هو الذي يصفّر القيود.
 		if any(key[0] == u['user_id'] for key in permissions.member_restricted):
 			resettable.add(u['user_id'])
-			buttons.append([styled_button(f"{i} - {name}", f"member_reset_{u['user_id']}".encode('utf-8'), bg_danger=True)])
+			buttons.append([styled_button(f"{i} - {name}", f"member_reset_{u['user_id']}".encode(), bg_danger=True)])
 		else:
 			buttons.append([Button.inline(f"{i} - {name}", data)])
-		
+
 	after = [[Button.inline(i18n.text(user_id, 'owner.add_member_btn'), b'member_add')], get_back_button(i18n.text(user_id, 'settings.back'), b'main_menu')]
 	set_state(user_id, 'members_dashboard', dict(resettable=resettable))
 	text, buttons = paging.layout(user_id, 'members', i18n.text(user_id, 'start.manage_members_btn'), buttons, after=after)
@@ -40,7 +43,7 @@ async def add_member_start(event, client):
 	user_id = event.sender_id
 	if user_id != config.OWNER_ID:
 		return
-		
+
 	set_state(user_id, 'member_add')
 	await send_or_edit(
 		event, client,

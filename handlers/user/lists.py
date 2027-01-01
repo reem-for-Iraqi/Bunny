@@ -1,17 +1,18 @@
-from telethon import events, Button
-from utils import localization as i18n
-from utils.ui import send_or_edit, set_state, get_state, get_back_button
-from database import models
-import config
 import logging
 from collections import Counter
 
-from managers import process_manager, permissions
-from managers import list_notices
+from telethon import Button, events
+
+import config
+from database import models
 from handlers.user import active_list, paging
-from handlers.user.mute_incoming import clear_queues
+from handlers.user.list_editor import create_list_process, create_list_start, list_back, save_list
 from handlers.user.list_items import stored_items
-from handlers.user.list_editor import create_list_start, create_list_process, save_list, list_back
+from handlers.user.mute_incoming import clear_queues
+from managers import list_notices, permissions, process_manager
+from utils import localization as i18n
+from utils.ui import get_back_button, get_state, send_or_edit, set_state
+
 
 def can_edit(row, user_id):
 	return bool(row and row['user_id'] == user_id and (not row['is_ready'] or user_id == config.OWNER_ID))
@@ -24,7 +25,7 @@ async def lists_dashboard(event, client):
 	user_id = event.sender_id
 	paging.reset(user_id)
 	set_state(user_id, None)
-	
+
 	settings = await models.get_settings(user_id)
 	row = await active_list.chosen(user_id, settings)
 	title_text = i18n.text(user_id, 'lists.title')
@@ -34,7 +35,7 @@ async def lists_dashboard(event, client):
 		# البند 9: القائمة النشطة غير موجودة — يُفرَّغ الحقل وحده ويبقى الاختيار للعضو.
 		await models.update_settings(user_id, active_list_id=None)
 		logging.info('Active list cleared on screen: %s', settings['active_list_id'])
-	
+
 	buttons = [
 		[Button.inline(i18n.text(user_id, 'lists.choose_ready'), b'lists_ready')],
 		[Button.inline(i18n.text(user_id, 'lists.custom_lists'), b'lists_custom')],
@@ -83,17 +84,18 @@ async def view_custom_lists(event, client):
 async def manage_list(event, client):
 	user_id = event.sender_id
 	list_id = int(event.data.decode('utf-8').split('_')[2])
-	
+
 	list_data = await models.get_list(list_id, user_id)
-	if not can_edit(list_data, user_id): return
+	if not can_edit(list_data, user_id):
+		return
 	set_state(user_id, None)
 	is_ready = list_data['is_ready'] if list_data else False
 	back_action = b'lists_ready' if is_ready else b'lists_custom'
-	
+
 	buttons = [
-		[Button.inline(i18n.text(user_id, 'lists.set_active'), f"list_select_{list_id}".encode('utf-8'))],
-		[Button.inline(i18n.text(user_id, 'lists.add_items'), f"list_append_{list_id}".encode('utf-8'))],
-		[Button.inline(i18n.text(user_id, 'lists.delete'), f"list_delete_{list_id}".encode('utf-8'))],
+		[Button.inline(i18n.text(user_id, 'lists.set_active'), f"list_select_{list_id}".encode())],
+		[Button.inline(i18n.text(user_id, 'lists.add_items'), f"list_append_{list_id}".encode())],
+		[Button.inline(i18n.text(user_id, 'lists.delete'), f"list_delete_{list_id}".encode())],
 		get_back_button(i18n.text(user_id, 'settings.back'), back_action)
 	]
 	title = i18n.text(user_id, 'lists.title') + '\n' + list_label(list_data)
@@ -102,18 +104,20 @@ async def manage_list(event, client):
 async def append_to_list_start(event, client):
 	user_id = event.sender_id
 	list_id = int(event.data.decode('utf-8').split('_')[2])
-	
+
 	list_data = await models.get_list(list_id, user_id)
-	if not can_edit(list_data, user_id): return
-	if not list_data: return
-	
+	if not can_edit(list_data, user_id):
+		return
+	if not list_data:
+		return
+
 	try:
 		items = stored_items(list_data['content']) if list_data['content'] else []
 	except ValueError:
 		return
-		
+
 	is_ready = list_data['is_ready']
-	
+
 	data = {
 		'name': list_data['name'],
 		'items': items,
@@ -122,10 +126,10 @@ async def append_to_list_start(event, client):
 		'list_id': list_id
 	}
 	set_state(user_id, 'list_ask_content', data)
-	
+
 	back_action = list_back(data)
 	msg = f"{i18n.text(user_id, 'lists.ask_content')}\n\n{i18n.text(user_id, 'lists.count', count=len(items))}"
-	
+
 	await send_or_edit(
 		event, client,
 		msg,

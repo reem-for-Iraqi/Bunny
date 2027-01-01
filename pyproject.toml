@@ -1,0 +1,34 @@
+# معايير الكود. تطبقها الفحوص الآلية مع tests/check_quality.py، ولا يُبنى المشروع كحزمة.
+[tool.ruff]
+target-version = "py311"
+line-length = 200
+
+[tool.ruff.lint]
+select = ["ANN", "ASYNC", "B", "C4", "C901", "DTZ", "E4", "E7", "E9", "F", "I", "PERF", "PIE", "RUF005", "RUF013", "RUF059", "RUF100", "UP", "W29", "W605"]
+ignore = [
+	"ANN401", # تيليثون لا يصف أنواعه، فأحداثه وكائناته Any.
+	"ASYNC109", # المهلة معامل مقصود في الدوال التي تنتظر.
+	"ASYNC240", # فحص وجود ملف محلي واحد لا يستحق خيطًا.
+	"C408", # dict() مستخدم في المشروع كله.
+]
+
+[tool.ruff.lint.mccabe]
+max-complexity = 10
+
+[tool.ruff.lint.isort]
+known-first-party = ["bootstrap", "config", "database", "handlers", "main", "managers", "prepare", "utils"]
+
+[tool.ruff.lint.per-file-ignores]
+"tests/*" = ["ANN", "ASYNC", "B", "DTZ", "E7", "PERF", "PIE", "RUF"]
+
+[tool.mypy]
+python_version = "3.11"
+packages = ["database", "handlers", "managers", "utils"]
+modules = ["bootstrap", "config", "main", "prepare"]
+explicit_package_bases = true
+ignore_missing_imports = true
+check_untyped_defs = true
+disallow_untyped_defs = true
+disallow_incomplete_defs = true
+warn_redundant_casts = true
+warn_unused_ignores = true

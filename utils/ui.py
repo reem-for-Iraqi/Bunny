@@ -1,32 +1,33 @@
 import logging
-import typing
 import time
 from collections import OrderedDict
-from telethon import TelegramClient, events, errors
+
+from telethon import TelegramClient, errors, events
 
 recent = OrderedDict()
 touched = {}
 
-last_messages: typing.Dict[int, int] = {}
+last_messages: dict[int, int] = {}
 # R15: مالك كل معرّف شاشة، بمفتاح (الحساب، المعرّف)، فلا يتسرّب مالك قديم إلى معرّف جديد.
-last_owners: typing.Dict[tuple, object] = {}
+last_owners: dict[tuple, object] = {}
 
 
 def remember_owner(user_id, message_id, client):
 	last_owners[(user_id, message_id)] = client
 	if len(last_owners) > 4096:
 		last_owners.pop(next(iter(last_owners)))
-user_states: typing.Dict[int, str] = {}
-user_data: typing.Dict[int, dict] = {}
+user_states: dict[int, str] = {}
+user_data: dict[int, dict] = {}
 
-def set_state(user_id: int, state: str, data: dict = None):
+def set_state(user_id: int, state: str, data: dict | None = None):
 	old = user_data.get(user_id)
 	if old and old is not data:
 		for task in old.get('downloads', ()):
 			task.cancel()
 	if old and old is not data and old.get('drafts'):
-		from database.media import cleanup
 		from pathlib import Path
+
+		from database.media import cleanup
 		cleanup({Path(path).resolve() for path in old['drafts']}, user_id)
 	if state is None:
 		user_states.pop(user_id, None)
@@ -45,11 +46,11 @@ def get_state(user_id: int) -> str:
 def get_data(user_id: int) -> dict:
 	return user_data.get(user_id, {})
 
-async def send_or_edit(event: typing.Union[events.NewMessage.Event, events.CallbackQuery.Event], client: TelegramClient, text: str, buttons: list = None, force_new: bool = False, **kwargs):
+async def send_or_edit(event: events.NewMessage.Event | events.CallbackQuery.Event, client: TelegramClient, text: str, buttons: list | None = None, force_new: bool = False, **kwargs):
 	user_id = getattr(event, 'sender_id', None)
 	if not user_id:
 		user_id = event.chat_id
-		
+
 	# R15: معرّف الشاشة يخص العميل الذي أنشأها؛ لا يُحرَّر ولا يُحذف بمعرّف عميل آخر.
 	owner = last_owners.get((user_id, last_messages.get(user_id)))
 	if not force_new and user_id in last_messages:
@@ -62,7 +63,7 @@ async def send_or_edit(event: typing.Union[events.NewMessage.Event, events.Callb
 			return
 		except Exception:
 			pass
-			
+
 	kwargs.setdefault("silent", True)
 	msg = await client.send_message(user_id, text, buttons=buttons, **kwargs)
 	if user_id in last_messages:
@@ -105,8 +106,9 @@ def styled_button(text: str, data: bytes, **style):
 
 
 def contact_button(user_id, key):
-	import config
 	from telethon import Button
+
+	import config
 	from utils import localization as i18n
 	from utils.setup_env import contact_username
 	name = contact_username(config.ADMIN_USERNAME_TO_CONNECT)
@@ -115,8 +117,9 @@ def contact_button(user_id, key):
 	return [[Button.url(i18n.text(user_id, key), f'tg://resolve?domain={name}')]]
 
 async def send_notification(user_id: int, text: str, *, urgent=False, topic=None, contact=False, rows=None, group=None, chat_id=None):
-	from managers import session_manager
 	from telethon import Button
+
+	from managers import session_manager
 	from utils import localization as i18n
 	try:
 		if session_manager.bot_client:

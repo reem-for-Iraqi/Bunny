@@ -1,5 +1,7 @@
 from telethon import types
+
 from managers import limits, retry
+
 
 async def read(func, *args, **kwargs):
 	# R16: قراءات الحذف تمرّ بالسياسة المشتركة نفسها، بميزانيتها أربع محاولات واحترام FloodWait.

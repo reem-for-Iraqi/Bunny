@@ -1,15 +1,16 @@
 import logging
-import time
 import secrets
-from telethon import events, Button
-from database import archive
-from handlers.user import paging
-from managers import backups, recovery, health, process_manager, permissions
-from utils import ui, localization as i18n
+import time
+
+from telethon import Button, events
+
 import config
-from handlers.owner import advanced_view
-from handlers.owner import backup_job
-from handlers.owner import restore_screen
+from database import archive
+from handlers.owner import advanced_view, backup_job, restore_screen
+from handlers.user import paging
+from managers import backups, health, permissions, process_manager, recovery
+from utils import localization as i18n
+from utils import ui
 
 confirmation = {}
 
@@ -43,7 +44,7 @@ async def data(event, bot):
 		text = advanced_view.label('channel', channel=name or advanced_view.label('unavailable'), last=last)
 		bind = advanced_view.button('change', 'bind')
 	rows = [bind, advanced_view.button('save', bg_success=True), advanced_view.button('restore')]
-	await ui.send_or_edit(event, bot, text, rows + [advanced_view.button('back', 'menu')], parse_mode=None)
+	await ui.send_or_edit(event, bot, text, [*rows, advanced_view.button('back', 'menu')], parse_mode=None)
 
 
 async def receive(event, bot):

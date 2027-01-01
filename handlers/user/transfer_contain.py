@@ -1,7 +1,9 @@
 """البنود 117–123 و125: احتواء وقائي بديل عن الحذف، يبقي المحادثة ومحتواها وأعضاءها."""
 import asyncio
 import logging
+
 from telethon import errors, functions, types, utils
+
 from managers import ownership
 
 REQUEST_TIMEOUT = 15
@@ -44,7 +46,7 @@ async def demote(client, chat, owner, former, progress):
 	people = await administrators(client, channel, owner)
 	for person in sorted(people, key=lambda item: item.id != former):
 		try:
-			await patient(lambda: client(demotion(channel, person)))
+			await patient(lambda person=person: client(demotion(channel, person)))
 			progress.append('demote')
 		except Exception as exc:
 			logging.warning('Transfer containment demotion failed: %s', type(exc).__name__)
@@ -62,7 +64,7 @@ async def cancel_scheduled(client, chat, owner, former, progress):
 	for start in range(0, len(ids), SCHEDULED_BATCH):
 		query = functions.messages.DeleteScheduledMessagesRequest(peer, ids[start:start + SCHEDULED_BATCH])
 		try:
-			await patient(lambda: client(query))
+			await patient(lambda query=query: client(query))
 			progress.append('scheduled')
 		except Exception as exc:
 			logging.warning('Transfer containment scheduled cleanup failed: %s', type(exc).__name__)

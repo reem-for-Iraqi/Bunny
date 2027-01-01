@@ -7,18 +7,17 @@ from unittest.mock import AsyncMock, Mock, patch
 
 from database import db, migration, models, restore, snapshots, vault
 from handlers.owner import member_accounts
-from handlers.user import auth, interaction_reply, list_editor, monitor, mute_incoming, start_cmd
-from handlers.user import list_cycle
-from handlers.user import monitor_notices
-from handlers.user import list_albums
-from handlers.user.delete import commands as delete, progress as deletion
+from handlers.user import auth, interaction_reply, list_albums, list_cycle, list_editor, monitor, monitor_notices, mute_incoming, start_cmd
+from handlers.user.delete import commands as delete
+from handlers.user.delete import progress as deletion
 from handlers.user.delete import scan
-from managers import client_events, linking, permissions, process_manager as jobs, profile, recovery, session_manager as sessions
-from managers import session_link
+from managers import client_events, linking, permissions, profile, recovery, session_link
+from managers import process_manager as jobs
+from managers import session_manager as sessions
 from tests import test_setup_env
 from tests.support import Case
-from utils import localization as i18n, setup_env, ui
-from utils import install_storage
+from utils import install_storage, setup_env, ui
+from utils import localization as i18n
 
 
 class Edges(Case):

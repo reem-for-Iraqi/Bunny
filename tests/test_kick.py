@@ -6,7 +6,8 @@ from unittest.mock import AsyncMock, Mock, patch
 from telethon import errors, functions, types
 
 from handlers.user import confirmation, kick_all, kick_sweep, redo
-from managers import limits, process_manager as jobs, session_manager
+from managers import limits, session_manager
+from managers import process_manager as jobs
 from tests.support import Case
 from utils import localization as i18n
 

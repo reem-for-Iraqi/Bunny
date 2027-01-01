@@ -6,6 +6,7 @@ import sys
 import threading
 import traceback
 from pathlib import Path
+
 import config
 
 TICK = 5

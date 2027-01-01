@@ -1,7 +1,8 @@
-from utils.setup_env import numeric_id
 from handlers.user import active_list
 from handlers.user.sending_task import start_sending_task
+from utils.setup_env import numeric_id
 from utils.ui import discard
+
 
 async def process_mention_command(event, db_user_id, clean_text, text, mention_kw, settings):
 	if clean_text == mention_kw or clean_text.startswith(f"{mention_kw} "):

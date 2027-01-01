@@ -1,6 +1,7 @@
 """Resolve a reply only within the original chat and for a known sender."""
 from telethon import types
 
+
 async def lookup(call):
 	# البند 150: سياسة الانتظار والإعادة مشتركة في managers.retry بدل نسخة خاصة هنا.
 	from managers import retry

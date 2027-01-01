@@ -1,16 +1,15 @@
-from telethon import Button, types
-from utils import localization as i18n
-from utils.ui import send_or_edit, set_state, get_state, get_data, get_back_button
-from database import db, models
 import asyncio
-import config
-from handlers.user.list_items import MAX_ITEM_CHARS, count_chars
 import uuid
-from handlers.user import draft_downloads, upload_limits
 from functools import wraps
-from handlers.user import list_albums
-from handlers.user import list_media
-from handlers.user import list_text
+
+from telethon import Button, types
+
+import config
+from database import db, models
+from handlers.user import draft_downloads, list_albums, list_media, list_text, upload_limits
+from handlers.user.list_items import MAX_ITEM_CHARS, count_chars
+from utils import localization as i18n
+from utils.ui import get_back_button, get_data, get_state, send_or_edit, set_state
 
 editing = set()
 TEXT_WAIT = 15
@@ -28,10 +27,11 @@ def protect(func):
 async def create_list_start(event, client):
 	user_id = event.sender_id
 	is_ready = event.data == b'lists_create_ready'
-	if is_ready and user_id != config.OWNER_ID: return
-	
+	if is_ready and user_id != config.OWNER_ID:
+		return
+
 	set_state(user_id, 'list_ask_name', {'is_ready': is_ready})
-	
+
 	back_action = b'lists_ready' if is_ready else b'lists_custom'
 	await send_or_edit(
 		event, client,
@@ -49,10 +49,10 @@ def list_back(data):
 async def create_list_process(event, client):
 	user_id = event.sender_id
 	state = get_state(user_id)
-	
+
 	if not state or not state.startswith('list_ask_'):
 		return
-		
+
 	text = event.message.text or getattr(event.message, "message", "") or ""
 	data = get_data(user_id)
 	back_action = list_back(data)
@@ -69,7 +69,7 @@ async def create_list_process(event, client):
 			get_back_button(i18n.text(user_id, 'lists.cancel'), back_action)
 		]
 		await send_or_edit(event, client, i18n.text(user_id, 'lists.ask_content'), buttons)
-		
+
 	else:
 		await add_content(event, client, data, text)
 
@@ -195,12 +195,13 @@ async def commit_list(write, data):
 async def save_list(event, client):
 	user_id = event.sender_id
 	data = get_data(user_id)
-	
-	from handlers.user.lists import view_ready_lists, view_custom_lists
+
+	from handlers.user.lists import view_custom_lists, view_ready_lists
 	if get_state(user_id) != 'list_ask_content' or event.data != data.get('save_button'):
 		await event.answer(i18n.text(user_id, 'lists.expired'))
 		return
-	if data.get('is_ready') and user_id != config.OWNER_ID: return
+	if data.get('is_ready') and user_id != config.OWNER_ID:
+		return
 	await list_albums.flush_pending(user_id)
 	await draft_downloads.finish(data)
 	if get_data(user_id) is not data:
@@ -210,17 +211,18 @@ async def save_list(event, client):
 	is_ready = False
 	if data and 'name' in data and data['items']:
 		is_ready = data.get('is_ready', False)
-		
+
 		if data.get('is_append') and 'list_id' in data:
 			from handlers.user.lists import can_edit
-			if not can_edit(await models.get_list(data['list_id'], user_id), user_id): return
+			if not can_edit(await models.get_list(data['list_id'], user_id), user_id):
+				return
 			write = models.update_list(data['list_id'], user_id, data['name'], data['items'])
 		else:
 			write = models.add_list(user_id, data['name'], data['items'], is_ready=is_ready)
-		
+
 		await db.finish(asyncio.create_task(commit_list(write, data)))
 	set_state(user_id, None)
-	
+
 	if is_ready:
 		await view_ready_lists(event, client)
 	else:

@@ -1,9 +1,11 @@
 """البند 187: قراءة واحدة بعد رجوع الاتصال لما فات من إشعارات النقل."""
 import asyncio
 import logging
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from types import SimpleNamespace
+
 from telethon import utils
+
 from database import db
 from handlers.user import block_transfer
 from handlers.user.transfer_checks import SERVICE, classify, foreign_button
@@ -47,7 +49,7 @@ async def review(client, uid, msg):
 	if recent(msg):
 		event = SimpleNamespace(client=client, message=msg, get_input_chat=lambda: client.get_input_entity(SERVICE))
 		await block_transfer.check_block_transfer(event, uid)
-	elif 0 <= (datetime.now(timezone.utc) - msg.date).total_seconds() <= OLDEST:
+	elif 0 <= (datetime.now(UTC) - msg.date).total_seconds() <= OLDEST:
 		await remind(client, uid, msg, match)
 
 

@@ -1,8 +1,8 @@
-from contextlib import chdir
 import os
-from pathlib import Path
 import tempfile
 import unittest
+from contextlib import chdir
+from pathlib import Path
 from unittest.mock import patch
 
 import bootstrap
@@ -29,6 +29,7 @@ class Launcher(unittest.TestCase):
 
     def test_prepare_without_network(self):
         import asyncio
+
         import config
         from prepare import prepare
         with tempfile.TemporaryDirectory() as folder, chdir(folder):

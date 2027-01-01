@@ -8,10 +8,10 @@ from types import SimpleNamespace as Row
 from unittest.mock import AsyncMock, Mock, patch
 
 from telethon import events, types
+
 import config
 from database import archive, db, models, snapshots
-from handlers.owner import advanced
-from handlers.owner import advanced_view, backup_job, restore_screen
+from handlers.owner import advanced, advanced_view, backup_job, restore_screen
 from managers import backups, recovery, session_manager
 from tests import test_field_review as panels
 from tests.support import Case

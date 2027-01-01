@@ -1,8 +1,11 @@
 import os
 
+from utils.setup_env import numeric_id
+
+
 def load_env():
 	try:
-		with open(".env", "r", encoding="utf-8") as f:
+		with open(".env", encoding="utf-8") as f:
 			for line in f:
 				line = line.strip()
 				if line and not line.startswith("#"):
@@ -17,7 +20,6 @@ load_env()
 API_ID = int(os.getenv("API_ID", 0))
 API_HASH = os.getenv("API_HASH", "")
 BOT_TOKEN = os.getenv("BOT_TOKEN", "")
-from utils.setup_env import numeric_id
 OWNER_ID = numeric_id(os.environ["OWNER_ID"]) if os.getenv("OWNER_ID") else 0
 ADMIN_USERNAME_TO_CONNECT = os.getenv("ADMIN_USERNAME_TO_CONNECT", "your_admin_username")
 DB_PATH = "database/account_manager.db"

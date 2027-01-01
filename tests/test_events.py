@@ -1,23 +1,25 @@
-from datetime import datetime, timezone
 import asyncio
+from datetime import UTC, datetime
 from types import SimpleNamespace as Record
 from unittest.mock import AsyncMock, Mock, patch
-from telethon import types, Button, errors
-from database import models, db
+
+from telethon import Button, errors, types
+
+import config
+from database import db, models
 from handlers.user import block_transfer as transfers
 from handlers.user.report import REPORT_COMMENT, flow
-from managers import session_manager as sessions, client_events, process_manager
-from managers import session_link
-from managers import event_info
+from managers import client_events, event_info, process_manager, session_link
+from managers import session_manager as sessions
+from tests.support import Case
 from utils import localization as i18n
 from utils import ui
-from tests.support import Case
-import config
+
 
 def notice(title='\u26a0\ufe0f تم نقل قناة: تجربة إليك.', label='رفض نقل القناة', size=46):
 	button = Button.inline(label, b'x' * size)
 	url = types.MessageEntityTextUrl(0, 1, 'https://t.me/TelegramTipsAR/45')
-	return Record(date=datetime.now(timezone.utc), chat_id=777000, sender_id=777000, out=False, fwd_from=None, message=title + '\nنقل',
+	return Record(date=datetime.now(UTC), chat_id=777000, sender_id=777000, out=False, fwd_from=None, message=title + '\nنقل',
 		get_entities_text=lambda: [(url, 'نقل')], id=10, reply_markup=types.ReplyInlineMarkup([types.KeyboardButtonRow([button])]))
 
 class Events(Case):

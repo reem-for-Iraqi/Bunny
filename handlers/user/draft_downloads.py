@@ -1,6 +1,7 @@
 """Bounded download queue. Only the editor commits completed slots to SQLite."""
 import asyncio
 import logging
+
 from utils import ui
 
 PER_DRAFT = 64

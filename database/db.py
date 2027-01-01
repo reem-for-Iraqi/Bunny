@@ -1,11 +1,12 @@
 import asyncio
 import sqlite3
-from concurrent.futures import ThreadPoolExecutor
 from collections import OrderedDict
+from concurrent.futures import ThreadPoolExecutor
 from contextlib import closing
+
 import config
-from database.migration import initialize
 from database import snapshots
+from database.migration import initialize
 
 db_lock = asyncio.Lock()
 pool = None

@@ -2,6 +2,7 @@ import re
 from collections import Counter
 from functools import lru_cache
 
+
 def normalize(value):
 	return (value or '').strip().lower()
 

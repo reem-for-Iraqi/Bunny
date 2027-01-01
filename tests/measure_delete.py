@@ -7,9 +7,11 @@ from statistics import median
 from time import perf_counter
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, patch
+
+import config
 from database import db, exclusions, vault
 from handlers.user.delete import tasks
-import config
+
 
 class History:
 	def __init__(self, toggle):

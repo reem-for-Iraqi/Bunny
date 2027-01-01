@@ -2,8 +2,10 @@ import argparse
 import asyncio
 import os
 from pathlib import Path
+
 import config
 from database import db, vault
+
 
 async def prepare(create):
 	os.umask(0o077)

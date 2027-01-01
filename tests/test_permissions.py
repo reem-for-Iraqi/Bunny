@@ -1,20 +1,22 @@
 import asyncio
 from types import SimpleNamespace as Record
 from unittest.mock import AsyncMock, Mock, patch
+
 from telethon import events
-from database import db, models
+
 import config
-from handlers.owner import advanced
-from handlers.owner import advanced_view
-from handlers.user import lists, mute_incoming
-from handlers.user import item_sender
+from database import db, models
+from handlers.owner import advanced, advanced_view
+from handlers.user import item_sender, lists, mute_incoming
 from handlers.user.delete import commands
 from handlers.user.interaction_reply import InteractionState
-from managers import access, client_events, keep_online, permissions as policy, process_manager as pm, session_manager
-from managers import command_router
+from managers import access, client_events, command_router, keep_online, session_manager
+from managers import permissions as policy
+from managers import process_manager as pm
 from tests.support import Case
 from tests.test_commands_v16 import event
-from utils import ui, localization as i18n
+from utils import localization as i18n
+from utils import ui
 
 
 class Permissions(Case):
@@ -254,7 +256,8 @@ class Permissions(Case):
 
 	async def test_dispatch_uses_individual_policy(self):
 		# R04: الحجب الفردي يمنع التنفيذ عند الإرسال ولو بقي الخطّاف في الجدول المشترك.
-		from managers import process_manager, permissions as policy
+		from managers import permissions as policy
+		from managers import process_manager
 		self.enterContext(patch.object(policy, 'member_restricted', {(2, 'mute')}))
 		handler = AsyncMock(return_value=True)
 		with patch.object(policy, 'require', AsyncMock()) as require:
@@ -266,8 +269,9 @@ class Permissions(Case):
 
 	async def test_member_mute_reply_denial_keeps_deletion(self):
 		# R04: سحب mute_reply فردياً يترك الحذف المصرّح ويعطّل الرد وحده.
-		from managers import client_events, permissions as policy
 		from handlers.user import mute_incoming
+		from managers import client_events
+		from managers import permissions as policy
 		self.enterContext(patch.object(policy, 'member_restricted', {(2, 'mute_reply')}))
 		hooks = {'mute': mute_incoming.process_mute_incoming}
 		self.assertIs(client_events.mute_hook(config.OWNER_ID, hooks), mute_incoming.process_mute_incoming)
@@ -278,8 +282,9 @@ class Permissions(Case):
 
 	async def test_individual_denial_enforces_only_that_member(self):
 		# R04: سحب صلاحية فردياً يفرض على العضو نفسه وحده ويترك غيره.
-		from managers import permissions as policy, keep_online
 		from handlers.user import mute_incoming
+		from managers import keep_online
+		from managers import permissions as policy
 		self.enterContext(patch.object(policy, 'member_restricted', set()))
 		self.enterContext(patch.object(policy, 'store_write', lambda *a: None))
 		self.enterContext(patch.object(mute_incoming, 'queues', {(2, 1, 9): object(), (3, 1, 9): object()}))
@@ -541,8 +546,9 @@ class Permissions(Case):
 	async def test_saved_policy_survives_old_backup(self):
 		import sqlite3
 		from contextlib import closing
-		from database import restore
+
 		import config
+		from database import restore
 		with closing(sqlite3.connect(config.DB_PATH)) as current, closing(sqlite3.connect(':memory:')) as old:
 			current.backup(old)
 			old.execute('DROP TABLE restricted_features')
@@ -579,6 +585,7 @@ class Permissions(Case):
 	async def test_member_store_first_creation(self):
 		import sqlite3
 		from contextlib import closing
+
 		from managers import permissions as policy
 		path = policy.store_path()
 		self.assertTrue(path.exists())

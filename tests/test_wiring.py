@@ -13,15 +13,14 @@ import config
 import main
 from database import db, models, restore
 from handlers.common import guide, start
-from handlers.owner import advanced, commands, members
-from handlers.owner import backup_job
-from handlers.user import (auth, block_transfer, draft_downloads, lists, monitor, monitor_notices, mute, settings)
+from handlers.owner import advanced, backup_job, commands, members
+from handlers.user import auth, block_transfer, draft_downloads, lists, monitor, monitor_notices, mute, settings
 from handlers.user.report import REPORT_COMMENT, REPORT_LINKS, flow
-from managers import (backups, client_events, health, linking, list_notices, ownership, permissions, profile,
-	recovery, session_manager as sessions)
-from managers import event_info
+from managers import backups, client_events, event_info, health, linking, list_notices, ownership, permissions, profile, recovery
+from managers import session_manager as sessions
 from tests.support import Case
-from utils import localization as i18n, logger, ui
+from utils import localization as i18n
+from utils import logger, ui
 
 
 class Bot:

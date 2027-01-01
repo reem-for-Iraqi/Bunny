@@ -1,11 +1,14 @@
-from datetime import datetime, timezone, timedelta
+from datetime import UTC, datetime, timedelta
 from types import SimpleNamespace as Record
 from unittest.mock import AsyncMock, patch
-from telethon import types, functions
+
+from telethon import functions, types
+
 from database import models
 from handlers.user import block_transfer
-from tests.test_events import notice
 from tests.support import Case
+from tests.test_events import notice
+
 
 class Client:
 	def __init__(self, msg, group=False):
@@ -56,12 +59,12 @@ class Fallback(Case):
 	async def prepare(self, group=False):
 		await models.update_settings(2, block_transfer=1)
 		msg = notice('\u26a0\ufe0f تم نقل مجموعة: تجربة إليك.', 'رفض نقل المجموعة') if group else notice()
-		msg.date = datetime.now(timezone.utc)
+		msg.date = datetime.now(UTC)
 		self.client = Client(msg, group)
 		self.event = Record(client=self.client, message=msg, get_input_chat=AsyncMock(return_value=types.InputPeerSelf()))
 
 	def age(self, seconds):
-		when = datetime.now(timezone.utc) - timedelta(seconds=seconds)
+		when = datetime.now(UTC) - timedelta(seconds=seconds)
 		self.client.msg.date = when
 		self.client.log.date = when
 		self.client.former.date = when

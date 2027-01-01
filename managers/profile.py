@@ -1,6 +1,8 @@
 import asyncio
 import logging
+
 from telethon import functions
+
 
 async def sync(bot):
 	try:

@@ -1,7 +1,9 @@
 import asyncio
 import logging
-from datetime import datetime, timezone
+from datetime import UTC, datetime
+
 from telethon import errors, functions, types, utils
+
 from database import db
 from handlers.user.transfer_checks import SERVICE, Foreign, heading, normalize, reading
 from handlers.user.transfer_contain import REQUEST_TIMEOUT, protect
@@ -25,7 +27,7 @@ def matches(chat, kind, name, handles):
 	return not handles or bool(username and username.casefold() in handles)
 
 def recent(msg):
-	return 0 <= (datetime.now(timezone.utc) - msg.date).total_seconds() <= 180
+	return 0 <= (datetime.now(UTC) - msg.date).total_seconds() <= 180
 
 def owned(chat):
 	return isinstance(chat, types.Channel) and bool(chat.creator) and not chat.min and not chat.left

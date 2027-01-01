@@ -1,15 +1,14 @@
 import asyncio
 import logging
 from types import SimpleNamespace
-from database import models
-from managers import process_manager, permissions
-from managers import event_info
+
 import config
-from handlers.user.list_cycle import ListCycle
+from database import models
+from handlers.user import mute_confirm, mute_order
 from handlers.user.item_sender import send_from
+from handlers.user.list_cycle import ListCycle
 from handlers.user.list_items import stored_items
-from handlers.user import mute_confirm
-from handlers.user import mute_order
+from managers import event_info, permissions, process_manager
 
 # البند 128: هذا الملف يملك كل حالة الكتم (الطوابير والمعلّق والفحص وبدايات النطاق والتأكيد)،
 # ويُنظّفها عند الإيقاف وسحب الصلاحية وإزالة العضو؛ ولا يمسّ مهام الحساب لأنها ملك process_manager.
@@ -102,7 +101,7 @@ async def reply(event, key, settings, target_id):
 	entry[1] += 1
 	try:
 		async with entry[0]:
-			await deliver(event, key + (target_id,), settings)
+			await deliver(event, (*key, target_id), settings)
 	finally:
 		entry[1] -= 1
 		if not entry[1]:

@@ -1,13 +1,13 @@
 """إرسال عنصر واحد من القائمة."""
-from managers import limits
-from database import media
 import logging
+
 from telethon import errors, types
 from telethon.tl.types import MessageEntityMentionName
-from managers import media_cache
+
+from database import media
+from handlers.user import list_cycle, list_items
 from handlers.user.media_attributes import upload_options
-from handlers.user import list_cycle
-from handlers.user import list_items
+from managers import limits, media_cache
 
 
 async def send_from(items, client, chat_id, prefix="", suffix="", reply_to=None, mention_id=None, valid=None) -> bool:
@@ -83,15 +83,16 @@ async def send_item(client, chat_id, item, prefix="", suffix="", reply_to=None, 
 
 
 STALE = (errors.FileReferenceExpiredError, errors.FileReferenceInvalidError, errors.FileReferenceEmptyError)
-REJECTED = STALE + (
+REJECTED = (
+	*STALE,
 	errors.MediaInvalidError, errors.MediaEmptyError, errors.DocumentInvalidError,
 	errors.PhotoInvalidError, errors.PhotoInvalidDimensionsError, errors.ImageProcessFailedError,
 	errors.PhotoContentTypeInvalidError, errors.PhotoExtInvalidError, errors.PhotoSaveFileInvalidError,
 	errors.VideoContentTypeInvalidError, errors.StickerFileInvalidError, errors.StickerInvalidError,
 	errors.StickerVideoBigError, errors.StickerVideoNowebmError, errors.StickerGifDimensionsError,
 	errors.StickerPngDimensionsError, errors.StickerPngNopngError, errors.StickerTgsNotgsError,
-	errors.MediaCaptionTooLongError, errors.SendMessageMediaInvalidError,
-	errors.StickerMimeInvalidError, errors.StickerDocumentInvalidError, errors.StickersetInvalidError,
+	errors.MediaCaptionTooLongError, errors.SendMessageMediaInvalidError, errors.StickerMimeInvalidError,
+	errors.StickerDocumentInvalidError, errors.StickersetInvalidError,
 )
 
 

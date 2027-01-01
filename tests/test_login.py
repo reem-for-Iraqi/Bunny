@@ -1,14 +1,16 @@
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, MagicMock, create_autospec, patch
+
 from telethon import TelegramClient, errors, events
+
+import config
 from database import db, models, vault
 from handlers.common import start
 from handlers.user import auth
-from managers import linking, session_manager
-from managers import session_link
+from managers import linking, session_link, session_manager
 from tests.support import Case
-from utils import localization as i18n, ui
-import config
+from utils import localization as i18n
+from utils import ui
 
 phone = '+9647700000000'
 code = '5 6 3 3 3'
@@ -96,8 +98,8 @@ class Login(Case):
 	async def test_wait_ready_needs_activation(self):
 		# R14: العامل المجدول وحده ليس دليلاً على اتصال جاهز؛ الإشارة تُكملها التفعيل.
 		import asyncio
-		from managers import session_manager
-		from managers import session_link
+
+		from managers import session_link, session_manager
 		self.enterContext(patch.multiple(session_link, ready={}))
 		self.enterContext(patch.multiple(session_manager, clients={}))
 		self.enterContext(patch.object(session_link, 'wait_ready', REAL_WAIT_READY))

@@ -1,27 +1,29 @@
-from telethon import events, Button
-from utils import localization as i18n
-from utils.ui import send_or_edit, set_state, get_state, get_back_button
+from telethon import Button, events
+
 from database import models
 from handlers.user import paging
-from handlers.user.sending_task import MIN_INTERVAL, MAX_INTERVAL
+from handlers.user.sending_task import MAX_INTERVAL, MIN_INTERVAL
 from managers import keep_online, permissions
+from utils import localization as i18n
+from utils.ui import get_back_button, get_state, send_or_edit, set_state
+
 
 async def settings_dashboard(event, client):
 	user_id = event.sender_id
 	settings = await models.get_settings(user_id)
 	set_state(user_id, None)
 	paging.reset(user_id)
-	
+
 	random_text = i18n.text(user_id, 'settings.random_on') if settings['random_send'] else i18n.text(user_id, 'settings.random_off')
 	status_text = i18n.text(user_id, 'settings.status_continuous') if settings['reply_status'] == 'continuous' else i18n.text(user_id, 'settings.status_interaction')
 	repeat = permissions.allowed(user_id, 'repeat_list') and settings.get('repeat_list', 0)
 	repeat_text = i18n.text(user_id, 'settings.enabled' if repeat else 'settings.disabled')
 	mute_reply_val = settings['mute_reply'] if 'mute_reply' in settings.keys() else 0
 	mute_reply_text = i18n.text(user_id, 'settings.mute_reply_on') if mute_reply_val else i18n.text(user_id, 'settings.mute_reply_off')
-	
+
 	from handlers.user.block_transfer import get_block_transfer_status
 	block_transfer_status = get_block_transfer_status(settings, user_id)
-	
+
 	buttons = [
 		[Button.inline(i18n.text(user_id, 'settings.language'), b'language_menu')],
 		[Button.inline(f"{i18n.text(user_id, 'settings.interval').rstrip(':')}: {settings['interval_ms']}ms", b'settings_interval')],
@@ -30,19 +32,19 @@ async def settings_dashboard(event, client):
 		[Button.inline(f"{i18n.text(user_id, 'settings.reply_status')}: {status_text}", b'settings_status')],
 		[Button.inline(f"{i18n.text(user_id, 'settings.mute_reply')}: {mute_reply_text}", b'settings_mute_reply')],
 	]
-	
+
 	if await models.get_session(user_id):
 		buttons.append([Button.inline(i18n.text(user_id, 'monitor.title'), b'monitor_dashboard')])
-		
+
 	buttons.append([Button.inline(f"{i18n.text(user_id, 'block_transfer.title')}: {block_transfer_status}", b'settings_block_transfer')])
 	buttons.append([Button.inline(i18n.text(user_id, 'settings.warnings'), b'settings_warnings')])
-	
+
 	keep_online_val = settings['keep_online'] if 'keep_online' in settings.keys() else 0
 	keep_online_text = i18n.text(user_id, 'settings.keep_online_on') if keep_online_val else i18n.text(user_id, 'settings.keep_online_off')
 	buttons.append([Button.inline(f"{i18n.text(user_id, 'settings.keep_online')}: {keep_online_text}", b'settings_keep_online')])
-	
+
 	buttons.append(get_back_button(i18n.text(user_id, 'settings.back'), b'main_menu'))
-	
+
 	text = f"{i18n.text(user_id, 'settings.title')}\n" + i18n.text(user_id, 'settings.risk')
 	await send_or_edit(event, client, text, buttons)
 
@@ -64,7 +66,7 @@ async def settings_toggle(event, client):
 	user_id = event.sender_id
 	data = event.data
 	settings = await models.get_settings(user_id)
-	
+
 	if data == b'settings_repeat_list':
 		return await toggle_list_repeat(event, client, settings)
 	if data == b'settings_random':
@@ -110,10 +112,10 @@ async def set_interval(event, client):
 	user_id = event.sender_id
 	if get_state(user_id) != 'settings_interval':
 		return
-		
+
 	text = event.message.text.strip()
 	await event.delete()
-	
+
 	if text.isdecimal() and len(text) <= 19 and MIN_INTERVAL <= int(text) <= MAX_INTERVAL:
 		await models.update_settings(user_id, interval_ms=int(text))
 		await settings_dashboard(event, client)

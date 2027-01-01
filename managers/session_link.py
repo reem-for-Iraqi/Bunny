@@ -3,11 +3,13 @@ import asyncio
 import logging
 import random
 import sqlite3
+
 from telethon import TelegramClient, errors, functions
 from telethon.sessions import StringSession
+
+import config
 from database import models
 from managers import process_manager
-import config
 
 # R14: إشارة تجهيز لكل عامل تُكملها التفعيل الناجح، فلا يُعدّ العامل المجدول اتصالاً جاهزاً.
 ready = {}
@@ -50,7 +52,7 @@ async def wait_ready(user_id, timeout=None):
 		return True
 	try:
 		await asyncio.wait_for(event.wait(), READY_TIMEOUT if timeout is None else timeout)
-	except (asyncio.TimeoutError, TimeoutError):
+	except TimeoutError:
 		return False
 	return True
 

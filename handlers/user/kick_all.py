@@ -1,14 +1,17 @@
 import asyncio
 import logging
 from types import SimpleNamespace
-from telethon.tl.types import Channel, ChannelParticipantsAdmins, ChannelParticipantsBots, Chat, ChannelParticipantCreator, ChatParticipant, ChatParticipantCreator
-from telethon.errors import ChatAdminRequiredError
+
 from telethon import Button
+from telethon.errors import ChatAdminRequiredError
+from telethon.tl.types import Channel, ChannelParticipantCreator, ChannelParticipantsAdmins, ChannelParticipantsBots, Chat, ChatParticipant, ChatParticipantCreator
+
 from handlers.user import confirmation, redo
 from handlers.user.kick_sweep import Bar, Sweep
 from managers import limits, notices, process_manager, session_manager
 from utils import localization as i18n
 from utils.ui import discard, send_notification
+
 
 async def finish(user_id, status, text):
 	if status:

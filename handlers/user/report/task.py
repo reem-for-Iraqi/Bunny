@@ -1,12 +1,14 @@
 import asyncio
 import logging
 import random
+
 from telethon import Button, errors, types
 from telethon.tl.functions.messages import ReportRequest
+
+import config
 from managers import session_manager
 from utils import localization as i18n
 from utils.ui import get_back_button
-import config
 
 
 def bar(done, total, width=10):

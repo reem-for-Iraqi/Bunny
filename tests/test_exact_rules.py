@@ -14,13 +14,32 @@ import config
 import main
 from database import db, models
 from handlers.user import kick_all, mute_incoming, reply_target
-from managers import (access, alerts, backups, client_events, health, keep_online, keywords, linking, list_notices, media_cache, ownership, permissions,
-	process_manager as jobs, recovery, session_manager as sessions)
-from managers import ownership_check, ownership_notice, ownership_store
-from managers import command_router, event_info
+from managers import (
+	access,
+	alerts,
+	backups,
+	client_events,
+	command_router,
+	event_info,
+	health,
+	keep_online,
+	keywords,
+	linking,
+	list_notices,
+	media_cache,
+	ownership,
+	ownership_check,
+	ownership_notice,
+	ownership_store,
+	permissions,
+	recovery,
+)
+from managers import process_manager as jobs
+from managers import session_manager as sessions
 from tests.support import Case
 from tests.test_transfer_guard import START
-from utils import localization as i18n, ui
+from utils import localization as i18n
+from utils import ui
 
 
 class Access(Case):
@@ -675,7 +694,7 @@ class Upkeep(Case):
 			self.assertEqual(health.previous, (100.0, 7.0001234))
 		with patch.object(health, 'time', Record(time=lambda: 1000.0)), patch.object(health, 'faults', {2: (940.0, 'x')}):
 			self.assertEqual(health.last_fault(2), 'x · 1m')
-		with patch.object(sessions, 'stopped', {uid: 'why' for uid in range(10, 17)}), patch.object(health, 'faults', {}):
+		with patch.object(sessions, 'stopped', dict.fromkeys(range(10, 17), 'why')), patch.object(health, 'faults', {}):
 			disconnected, stopped = health.session_status(1)
 			self.assertEqual((disconnected, stopped.count(',')), ('-', 4))
 			self.assertTrue(stopped.startswith('12 · why'))

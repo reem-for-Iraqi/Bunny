@@ -2,7 +2,9 @@
 import asyncio
 import logging
 from collections import deque
+
 from telethon import errors, functions, types, utils
+
 from handlers.user.transfer_contain import demotion
 from managers import limits, retry
 from utils import localization as i18n
@@ -43,7 +45,7 @@ class Sweep:
 		channel = utils.get_input_channel(self.chat) if admins else None
 		for person in admins:
 			try:
-				await limits.patient(lambda: self.client(demotion(channel, person)))
+				await limits.patient(lambda person=person: self.client(demotion(channel, person)))
 			except limits.Stopped:
 				raise
 			except Exception as exc:

@@ -15,16 +15,18 @@ from telethon import Button, errors, functions, types
 import config
 from database import db, media, models, restore
 from handlers.common import pages
-from handlers.user import auth, block_transfer, monitor, paging, transfer_catchup as catchup, transfer_checks
-from handlers.user import monitor_notices
-from managers import client_events, permissions, notices, process_manager as jobs, session_manager as sessions, startup, watchdog
-from managers import session_link
+from handlers.user import auth, block_transfer, monitor, monitor_notices, paging, transfer_checks
+from handlers.user import transfer_catchup as catchup
+from managers import client_events, notices, permissions, session_link, startup, watchdog
+from managers import process_manager as jobs
+from managers import session_manager as sessions
 from tests import probe_transfer
 from tests.support import Case
 from tests.test_account_lifecycle import Accounts, Client
 from tests.test_events import notice
 from tests.test_transfer_guard import START, Setup
-from utils import localization as i18n, ui
+from utils import localization as i18n
+from utils import ui
 
 
 class CatchUp(Setup):
@@ -274,7 +276,7 @@ class LatestNotice(Case):
 		self.bot.send_message.assert_not_awaited()
 
 	async def test_memory_is_bounded(self):
-		monitor_notices.latest.update({number: None for number in range(4096)})
+		monitor_notices.latest.update(dict.fromkeys(range(4096)))
 		monitor_notices.last_sent.update({(0, number): 0 for number in range(4096)})
 		await monitor_notices.deliver_notification(2, self.event('x'))
 		self.assertEqual((len(monitor_notices.latest), len(monitor_notices.last_sent)), (4096, 4096))

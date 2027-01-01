@@ -5,14 +5,17 @@ import tempfile
 import time
 from pathlib import Path
 from types import SimpleNamespace as Record
+from unittest.mock import AsyncMock, patch
+
 import psutil
 from telethon import events, types
+
 import config
-from database import vault, db, exclusions
-from unittest.mock import AsyncMock, patch
+from database import db, exclusions, vault
 from handlers.user.delete import tasks as deletion
 from handlers.user.delete.tasks import handle_delete_messages
 from managers import process_manager as pm
+
 
 class History:
 	def __init__(self, n, confirm=True):

@@ -1,9 +1,9 @@
 """Guard new complexity and report duplicate functions without rewriting source."""
 import ast
-import re
 import json
-from pathlib import Path
+import re
 import subprocess
+from pathlib import Path
 
 # Aggregate coverage locked at the value measured on 1 January 2027 (item 94).
 # The scope is fixed in .github/workflows/ci.yml; the lock is exact counts, never rounded.

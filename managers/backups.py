@@ -1,4 +1,3 @@
-from utils.setup_env import numeric_id
 import asyncio
 import json
 import logging
@@ -7,10 +6,13 @@ import re
 import tempfile
 import time
 from pathlib import Path
+
 from telethon import errors, functions, types, utils
+
+import config
 from database import archive, db, snapshots
 from managers.alerts import critical
-import config
+from utils.setup_env import numeric_id
 
 lock = asyncio.Lock()
 period = 21600

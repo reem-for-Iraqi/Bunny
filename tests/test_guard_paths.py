@@ -7,17 +7,19 @@ from types import SimpleNamespace as Row
 from unittest.mock import AsyncMock, Mock, patch
 
 from telethon import types
+
 from database import models, vault
 from handlers.common import guide as editor
-from handlers.owner import commands, advanced
-from handlers.user import lists, list_editor, repeat_cmd, reply_target, stop_cmd, block_transfer
-from handlers.user.delete import tasks, commands as deletion
-from managers import linking, permissions, process_manager as jobs, client_events, access
-from managers import command_router, event_info
+from handlers.owner import advanced, commands
+from handlers.user import block_transfer, list_editor, lists, repeat_cmd, reply_target, stop_cmd
+from handlers.user.delete import commands as deletion
+from handlers.user.delete import tasks
+from managers import access, client_events, command_router, event_info, linking, permissions
+from managers import process_manager as jobs
 from tests import test_functional_ui as screens
 from tests.test_events import notice
-from utils import guide, ui, setup_env, localization as lang
-from utils import install_storage
+from utils import guide, install_storage, setup_env, ui
+from utils import localization as lang
 
 
 class GuardPaths(screens.ScreenCase):

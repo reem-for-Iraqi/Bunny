@@ -1,5 +1,6 @@
 """قراءة روابط البلاغ وتحديد محادثتها."""
 import re
+
 from telethon import types, utils
 
 LINK = re.compile(r'https://t\.me/(c/[0-9]{1,16}|[A-Za-z0-9_]{1,32})/([0-9]{1,10})')

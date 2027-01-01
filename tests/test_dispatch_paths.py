@@ -4,17 +4,18 @@ import asyncio
 from types import SimpleNamespace as Row
 from unittest.mock import AsyncMock, Mock, patch
 
-from telethon import events, types, errors
+from telethon import errors, events, types
+
 import main
 from database import models
 from handlers.common import guide
-from handlers.owner import advanced
-from handlers.owner import member_accounts
-from handlers.user import monitor
-from handlers.user import monitor_notices
-from managers import client_events, access, session_manager as sessions, recovery, keep_online
+from handlers.owner import advanced, member_accounts
+from handlers.user import monitor, monitor_notices
+from managers import access, client_events, keep_online, recovery
+from managers import session_manager as sessions
 from tests import test_functional_ui as screens
-from utils import ui, localization as lang
+from utils import localization as lang
+from utils import ui
 
 
 class Routes(screens.ScreenCase):
@@ -214,7 +215,9 @@ class Routes(screens.ScreenCase):
 		update.assert_awaited_with(3, 43, 'B')
 
 	async def test_logger_counts_dropped_records(self):
-		import logging, queue
+		import logging
+		import queue
+
 		from utils import logger
 		q = queue.Queue(maxsize=2)
 		handler = logger.Background(q)

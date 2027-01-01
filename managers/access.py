@@ -1,12 +1,15 @@
-from utils import localization as i18n
 import asyncio
-import sqlite3
 import logging
+import sqlite3
 from weakref import WeakValueDictionary
-from telethon import events, TelegramClient
+
+from telethon import TelegramClient, events
+
 import config
 from database import models
+from utils import localization as i18n
 from utils.ui import contact_button, send_or_edit, set_state
+
 
 class OrderedBot(TelegramClient):
 	"""Serialize the whole event, including state checks and all matching handlers."""
@@ -87,7 +90,7 @@ def inline_answer(event):
 	return True
 
 async def authorize(event):
-	from managers import recovery, permissions
+	from managers import permissions, recovery
 	if inline_answer(event) and not recovery.maintenance:
 		return
 	if recovery.maintenance or not event.is_private or getattr(event, 'out', False):

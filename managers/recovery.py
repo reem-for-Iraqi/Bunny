@@ -5,9 +5,11 @@ import shutil
 import tempfile
 import time
 from pathlib import Path
-from database import archive, db, restore, exclusions
-from managers import linking, backups, session_manager, list_notices, permissions, command_check
-from utils import ui, localization as i18n
+
+from database import archive, db, exclusions, restore
+from managers import backups, command_check, linking, list_notices, permissions, session_manager
+from utils import localization as i18n
+from utils import ui
 
 pending = {}
 restarting = set()

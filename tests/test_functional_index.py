@@ -37,8 +37,8 @@ class Evidence(unittest.TestCase):
 		self.assertEqual(len(baseline), len(set(baseline)))
 		self.assertTrue(set(baseline) <= set(range(1, 97)))
 		self.assertFalse(set(baseline) & (set(functional.GAPS) - {93, 94}))
-		self.assertFalse(functional.check_baseline({number: 'PASS (offline)' for number in baseline}))
-		statuses = {number: 'PASS (offline)' for number in baseline}
+		self.assertFalse(functional.check_baseline(dict.fromkeys(baseline, 'PASS (offline)')))
+		statuses = dict.fromkeys(baseline, 'PASS (offline)')
 		statuses[baseline[0]] = 'NOT PASSED: example'
 		self.assertTrue(functional.check_baseline(statuses))
 

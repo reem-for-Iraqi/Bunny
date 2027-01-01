@@ -1,7 +1,8 @@
 """البحث عن حساب العضو وحذفه مع بياناته."""
 import logging
-from database import models
+
 import config
+from database import models
 
 
 async def lookup_target(client, target_user):

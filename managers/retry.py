@@ -1,12 +1,13 @@
 """البند 150: سياسة إعادة محاولة واحدة للمسارات — القراءة تُعاد بتأخير متدرج، والإرسال لا يُعاد، والحذف يحتفظ بتصنيف البنود 115 و116."""
 import asyncio
+
 from telethon import errors
 
 TRANSIENT = (OSError, EOFError, errors.TimedOutError, errors.ServerError)
 DELAYS = (0, .1, .3)
 # R16: كل عملية قراءة تحتفظ بميزانيتها المعلَنة، والسياسة نفسها في مكان واحد.
 WAITS = (0, .2, .5, 1)
-WAIT_ERRORS = TRANSIENT + (errors.FloodWaitError, errors.FloodPremiumWaitError)
+WAIT_ERRORS = (*TRANSIENT, errors.FloodWaitError, errors.FloodPremiumWaitError)
 
 
 def pause(delay, exc):

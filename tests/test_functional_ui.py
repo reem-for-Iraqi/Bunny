@@ -7,14 +7,17 @@ from types import SimpleNamespace as Record
 from unittest.mock import AsyncMock, patch
 
 from telethon import types
+
 from database import db, models
 from handlers.common import start
-from handlers.owner import commands, members
-from handlers.owner import member_accounts
-from handlers.user import list_editor as editor, lists, settings
-from managers import list_notices, permissions, session_manager as sessions
+from handlers.owner import commands, member_accounts, members
+from handlers.user import list_editor as editor
+from handlers.user import lists, settings
+from managers import list_notices, permissions
+from managers import session_manager as sessions
 from tests.support import Case
-from utils import localization as i18n, ui
+from utils import localization as i18n
+from utils import ui
 
 
 def event(uid=2, data=b'', text=''):
@@ -447,8 +450,9 @@ class Lists(ScreenCase):
 
 class PolicyAndGuide(ScreenCase):
 	async def test_f19_revoke_between_draft_and_save(self):
-		from managers import access
 		from telethon import events
+
+		from managers import access
 		await models.add_list(2, 'kept', ['first'])
 		await editor.create_list_start(event(), self.bot)
 		await editor.create_list_process(event(text='draft'), self.bot)
@@ -489,9 +493,10 @@ class PolicyAndGuide(ScreenCase):
 		self.assertEqual((await models.get_settings(2))['active_list_id'], own)
 
 	async def test_f83_f84_arabic_preview_cancel_save_reset(self):
+		from telethon import TelegramClient, events
+
 		from handlers.common import guide as menu
 		from tests.test_chat_guide import event as click
-		from telethon import TelegramClient, events
 		from utils import guide
 		self.bot.build_reply_markup = TelegramClient.build_reply_markup
 		ui.last_messages[1] = 81

@@ -4,13 +4,15 @@ from types import SimpleNamespace as Record
 from unittest.mock import AsyncMock, Mock, patch
 
 from telethon import errors, functions
+
 from database import db, models
 from handlers.common import start
 from handlers.owner import member_accounts
-from handlers.user import auth, mute, mute_incoming as incoming, mute_cmd
-from handlers.user import item_sender
-from managers import client_events, linking, process_manager as jobs, session_manager as sessions
-from managers import session_link
+from handlers.user import auth, item_sender, mute, mute_cmd
+from handlers.user import mute_incoming as incoming
+from managers import client_events, linking, session_link
+from managers import process_manager as jobs
+from managers import session_manager as sessions
 from tests.support import Case
 from utils import localization as i18n
 
@@ -200,8 +202,7 @@ class Boundaries(Case):
 
 
 	async def test_f52_cancel_then_confirm(self):
-		from handlers.owner import advanced
-		from handlers.owner import advanced_view
+		from handlers.owner import advanced, advanced_view
 		self.enterContext(patch.object(advanced, 'confirmation', {}))
 		self.enterContext(patch.object(advanced_view, 'show'))
 		self.enterContext(patch.object(advanced, 'panel'))
@@ -252,6 +253,7 @@ class Boundaries(Case):
 class DefensiveChecks(Case):
 	async def test_f58_private_notifications(self):
 		from collections import OrderedDict
+
 		from utils import ui
 		bot = AsyncMock()
 		with patch.object(sessions, 'bot_client', bot), patch.object(ui, 'recent', OrderedDict()):

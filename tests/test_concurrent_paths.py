@@ -2,31 +2,35 @@
 
 import asyncio
 from collections import OrderedDict
+from datetime import UTC
 from pathlib import Path
 from types import SimpleNamespace as Row
 from unittest.mock import AsyncMock, Mock, patch
 
 from telethon import errors, events, types
-from database import models, db
-from handlers.owner import members, advanced
-from handlers.owner import member_accounts
-from handlers.owner import advanced_view, backup_job
+
+from database import db, models
+from handlers.owner import advanced, advanced_view, backup_job, member_accounts, members
+from handlers.user import interaction_reply as replies
 from handlers.user import (
-	mute_incoming as mute,
-	interaction_reply as replies,
-	lists,
+	item_sender,
 	list_editor,
+	list_items,
+	list_media,
+	lists,
+	mute_confirm,
+	mute_order,
 	sending_task,
 )
-from handlers.user import item_sender, list_items
-from handlers.user import mute_confirm, mute_order
-from handlers.user import list_media
+from handlers.user import mute_incoming as mute
 from handlers.user.delete import commands, engine
 from handlers.user.delete.progress import Progress
-from managers import access, client_events, keep_online, permissions, process_manager as jobs, recovery
+from managers import access, client_events, keep_online, permissions, recovery
+from managers import process_manager as jobs
 from managers import session_manager as sessions
 from tests import test_functional_ui as screens
-from utils import ui, localization as lang
+from utils import localization as lang
+from utils import ui
 
 
 class InFlight(screens.ScreenCase):
@@ -127,7 +131,8 @@ class InFlight(screens.ScreenCase):
 			self.assertFalse(mute_confirm.confirm)
 
 	async def test_anonymous_command_requires_consent_before_storage(self):
-		from handlers.user import mute_cmd, mute as panel
+		from handlers.user import mute as panel
+		from handlers.user import mute_cmd
 		client = AsyncMock()
 		event = Row(client=client, chat_id=7, chat=None, is_group=True, delete=AsyncMock(),
 			message=Row(id=52, reply_to_msg_id=51), get_reply_message=AsyncMock(return_value=Row(sender_id=7, sender=None)))
@@ -196,8 +201,8 @@ class InFlight(screens.ScreenCase):
 
 	async def test_expired_and_cleaned_confirmations(self):
 		# R06: التأكيد ينتهي بوقته، ويُمسح عند إلغاء الكتم مع بقاء تأكيد حساب آخر.
-		from handlers.user import mute_incoming as mute
 		from handlers.user import mute_confirm
+		from handlers.user import mute_incoming as mute
 		record = dict(user_id=2, chat_id=7, target_id=7, expires=1.0)
 		with patch.multiple(mute_confirm, confirm={'a': record, 'b': dict(record, user_id=3, expires=float('inf'))}):
 			self.assertIsNone(mute_confirm.take_confirm('a'))
@@ -232,8 +237,8 @@ class InFlight(screens.ScreenCase):
 
 	async def test_same_second_uses_message_order(self):
 		# R06: داخل الثانية نفسها يفصل ترتيب الرسالة في المحادثة، فلا تُحذف رسالة أقدم من الكتم.
-		from datetime import datetime, timezone
-		command = datetime.now(timezone.utc)
+		from datetime import datetime
+		command = datetime.now(UTC)
 		self.event.message = Row(date=command, id=99)
 		with patch.multiple(mute, checking={}, pending={}, queues={}), patch.multiple(mute_order, since={}):
 			mute_order.mark_muted(2, 7, 9, command, 100)
@@ -244,9 +249,10 @@ class InFlight(screens.ScreenCase):
 		self.event.delete.assert_awaited_once()
 
 	async def test_mute_starts_at_execution(self):
-		from datetime import datetime, timedelta, timezone
+		from datetime import datetime, timedelta
+
 		from handlers.user import mute_cmd
-		command = datetime.now(timezone.utc)
+		command = datetime.now(UTC)
 		self.event.message = Row(date=command - timedelta(seconds=30))
 		with patch.multiple(mute, checking={}, pending={}, queues={}), patch.multiple(mute_order, since={}):
 			mute_order.mark_muted(2, 7, 9, command)
@@ -265,9 +271,9 @@ class InFlight(screens.ScreenCase):
 		self.assertTrue(await models.is_user_muted(2, 7, -1001234))
 
 	async def test_channel_identity_muted_independently(self):
-		from datetime import datetime, timezone
+		from datetime import datetime
 		event = Row(client=AsyncMock(), chat_id=7, sender_id=None, sender_chat=Row(id=-1001234),
-			delete=AsyncMock(), id=31, message=Row(date=datetime.now(timezone.utc)))
+			delete=AsyncMock(), id=31, message=Row(date=datetime.now(UTC)))
 		event.client.get_entity.return_value = Row(first_name='قناة')
 		with patch.multiple(mute, checking={}, pending={}, queues={}), patch.multiple(mute_order, since={}):
 			self.assertFalse(await mute.process_mute_incoming(event, 2))
@@ -379,6 +385,7 @@ class InFlight(screens.ScreenCase):
 
 	async def test_entities_survive_mention_and_prefix(self):
 		from telethon import types as tg_types
+
 		from handlers.user import list_text
 		# البند 164: الإزاحة تُبنى بعد المنشن والبادئة، والكيان خارج النص يُسقط الإرسال إلى نص صرف.
 		item = dict(type='text', content='مرحبا بك', entities=[dict(type='bold', offset=0, length=5)])
@@ -636,7 +643,7 @@ class FormFailures(screens.ScreenCase):
 		msg = Row(file=Row(ext='.txt'), document=True)
 		client = AsyncMock()
 		event = Row(client=client, message=msg, sender_id=2)
-		client.download_media.return_value = 'one\n\n two \n'.encode()
+		client.download_media.return_value = b'one\n\n two \n'
 		self.assertEqual([r['content'] for r in await list_media.download(event, {})], ['one', 'two'])
 		msg.file.ext = '.jpg'
 		client.download_media.return_value = None

@@ -1,15 +1,19 @@
 import asyncio
 from types import SimpleNamespace as Record
 from unittest.mock import AsyncMock, patch
+
 from telethon import types
+
 from database import models
-from managers import client_events, keywords, process_manager as manager
-from managers import event_info
-from handlers.user.delete import commands
-from handlers.user import stop_cmd, interaction_reply, settings
 from handlers.owner import commands as owner
+from handlers.user import interaction_reply, settings, stop_cmd
+from handlers.user.delete import commands
+from managers import client_events, event_info, keywords
+from managers import process_manager as manager
 from tests.support import Case
-from utils import localization as i18n, ui
+from utils import localization as i18n
+from utils import ui
+
 
 def event(text, chat_id=6):
 	message = Record(id=20, chat_id=chat_id, message=text, reply_to_msg_id=None)
@@ -140,8 +144,7 @@ class Commands(Case):
 			commands_read.assert_not_awaited()
 
 	async def test_inline_bot_message_dispatches_like_member(self):
-		from managers import client_events
-		from managers import event_info
+		from managers import client_events, event_info
 		with patch.object(event_info, 'bot_id', 99), patch.object(models, 'get_commands', AsyncMock(return_value={})) as commands_read:
 			e = event('start', 7)
 			e.message.via_bot_id = 123

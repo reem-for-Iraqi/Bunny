@@ -1,7 +1,9 @@
 import asyncio
 import sqlite3
-from unittest.mock import AsyncMock, Mock, patch, call
+from unittest.mock import AsyncMock, Mock, call, patch
+
 from cryptography.exceptions import InvalidTag
+
 from managers import startup
 from tests.support import Case
 
@@ -9,8 +11,9 @@ from tests.support import Case
 class Ordering(Case):
 	async def test_pending_restore_is_reconciled_before_database_init(self):
 		# R09/4: فحص الاستعادة المسبق يسبق إنشاء القاعدة أو ترقيتها في كل مسار إقلاع.
+		from database import db as database
+		from database import restore
 		from managers import startup
-		from database import db as database, restore
 		order = []
 		def reconcile():
 			order.append("reconcile")
@@ -44,8 +47,10 @@ class Startup(Case):
 		self.assertEqual(self.notice.await_count, 2)
 
 	async def test_upgrade_report_sent_once(self):
-		import config, json
+		import json
 		from pathlib import Path
+
+		import config
 		path = Path(config.DB_PATH).parent / '.upgrade-report.json'
 		path.write_text(json.dumps({'before': {'sessions': 1, 'lists': 2, 'items': 3, 'media': 4, 'decrypted': 1, 'failed': 0},
 			'after': {'sessions': 1, 'lists': 2, 'items': 3, 'media': 4, 'decrypted': 1, 'failed': 0}}))
@@ -57,8 +62,10 @@ class Startup(Case):
 		self.notice.assert_awaited_once()
 
 	async def test_report_retained_after_failed_delivery(self):
-		import config, json
+		import json
 		from pathlib import Path
+
+		import config
 		path = Path(config.DB_PATH).parent / '.upgrade-report.json'
 		counts = dict(sessions=2, lists=2, items=2, media=2, decrypted=2, failed=0)
 		path.write_text(json.dumps(dict(before=counts, after=dict(counts, media=1))))

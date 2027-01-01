@@ -18,13 +18,13 @@ import bootstrap
 import config
 import prepare
 from database import db, models, vault
-from managers import (access, alerts, backups, health, keep_online, keywords, linking, permissions, process_manager as jobs, retry,
-	session_manager as sessions, startup)
-from managers import session_link
+from managers import access, alerts, backups, health, keep_online, keywords, linking, permissions, retry, session_link, startup
+from managers import process_manager as jobs
+from managers import session_manager as sessions
 from tests import test_setup_env
 from tests.support import Case
-from utils import localization as i18n, logger, setup_env, ui
-from utils import install_storage
+from utils import install_storage, logger, setup_env, ui
+from utils import localization as i18n
 
 
 class Clock:

@@ -2,11 +2,13 @@ import hashlib
 import json
 import logging
 import sqlite3
-from pathlib import Path
 from contextlib import closing
+from pathlib import Path
+
 import config
-from database import vault, snapshots
-from database.schema import tables, definitions
+from database import snapshots, vault
+from database.schema import definitions, tables
+
 
 def columns(conn, table):
 	return [row[1] for row in conn.execute(f"PRAGMA table_info({table})")]

@@ -1,7 +1,7 @@
 """Build both offline guides from the Markdown indexes and pages, without network access."""
+import re
 from html import escape
 from pathlib import Path
-import re
 
 ROOT = Path(__file__).resolve().parent
 GUIDE = ROOT / 'guide'

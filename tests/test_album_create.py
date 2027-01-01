@@ -3,9 +3,7 @@ import asyncio
 from types import SimpleNamespace as Record
 from unittest.mock import AsyncMock, patch
 
-from handlers.user import list_editor
-from handlers.user import item_sender, list_items
-from handlers.user import list_albums, list_media
+from handlers.user import item_sender, list_albums, list_editor, list_items, list_media
 from tests.support import Case
 
 
@@ -125,9 +123,9 @@ class AlbumCreate(Case):
 		self.assertEqual(captions[2], 'three>')
 
 	async def test_drop_unavailable_keeps_order(self):
+		import tempfile
 		from collections import deque
 		from pathlib import Path
-		import tempfile
 		folder = Path(tempfile.mkdtemp())
 		kept = folder / 'kept.jpg'
 		kept.write_bytes(b'x')

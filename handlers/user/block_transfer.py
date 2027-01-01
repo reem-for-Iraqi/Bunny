@@ -1,14 +1,17 @@
-from utils import localization as i18n
-from managers.alerts import critical
-import time
-from handlers.user import previous_owner
-from handlers.user.transfer_delete import discover, recent, rejected, resolve_transfer, CONTAINED
 import json
 import logging
+import time
+
 from telethon import events, functions, utils
-from database import models, db
-from handlers.user.transfer_checks import classify, foreign_button, reading, warn, Foreign, SERVICE
+
+from database import db, models
+from handlers.user import previous_owner
+from handlers.user.transfer_checks import SERVICE, Foreign, classify, foreign_button, reading, warn
+from handlers.user.transfer_delete import CONTAINED, discover, recent, rejected, resolve_transfer
+from managers.alerts import critical
+from utils import localization as i18n
 from utils.ui import send_notification
+
 
 def get_block_transfer_status(settings, user_id=None):
 	return i18n.text(user_id, 'settings.enabled') if settings.get('block_transfer') else i18n.text(user_id, 'settings.disabled')
@@ -151,7 +154,7 @@ async def unreachable(db_user_id, msg):
 
 
 async def reject(client, peer, msg, db_user_id, match, found=None):
-	kind, name, data = match
+	_kind, _name, data = match
 	try:
 		await client(functions.messages.GetBotCallbackAnswerRequest(peer, msg.id, data=data))
 	except Exception:
@@ -164,7 +167,7 @@ async def reject(client, peer, msg, db_user_id, match, found=None):
 
 async def verify(client, peer, msg, db_user_id, match, found=None):
 	"""نتيجة المسار، أو None عند تعذّر التأكيد."""
-	kind, name, data = match
+	kind, name, _data = match
 	try:
 		updated = await client.get_messages(peer, ids=msg.id)
 	except Exception:

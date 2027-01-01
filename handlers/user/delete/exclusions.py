@@ -1,7 +1,9 @@
 from database import models
 from utils import localization as i18n
 from utils.ui import send_notification
+
 from .checks import resolve_message_group
+
 
 async def handle_toggle_exclude(event, db_user_id, reply_id):
 	try:

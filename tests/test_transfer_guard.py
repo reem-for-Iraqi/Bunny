@@ -1,7 +1,7 @@
 """Ownership transfer guard at its exact limits. A wrong answer here deletes a chat or loses evidence."""
 import asyncio
 import json
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 from types import SimpleNamespace as Record
 from unittest.mock import AsyncMock, Mock, patch
 
@@ -10,15 +10,14 @@ from telethon import Button, errors, functions, types
 import config
 from database import db, models
 from handlers.user import block_transfer, previous_owner, transfer_checks, transfer_delete
-from managers import ownership, session_manager
-from managers import ownership_check, ownership_notice, ownership_store
+from managers import ownership, ownership_check, ownership_notice, ownership_store, session_manager
 from tests.support import Case
 from tests.test_events import notice
 from tests.test_ownership import Bot, Telegram, person
 from utils import localization as i18n
 
 channels = functions.channels
-START = datetime(2026, 1, 1, tzinfo=timezone.utc)
+START = datetime(2026, 1, 1, tzinfo=UTC)
 
 
 class Now(datetime):

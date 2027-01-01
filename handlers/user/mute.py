@@ -1,32 +1,35 @@
 import logging
-from telethon import events, Button
-from utils import localization as i18n
-from utils.ui import discard, send_or_edit, get_back_button
+
+from telethon import Button, events
+
 from database import models
 from handlers.user import paging
 from handlers.user.mute_incoming import unmuted
+from utils import localization as i18n
+from utils.ui import discard, get_back_button, send_or_edit
+
 
 async def mute_dashboard(event, client):
 	user_id = event.sender_id
 	muted_list = await models.get_muted_users(user_id)
-	
+
 	buttons = []
 	before = [[Button.inline(i18n.text(user_id, 'mute.unmute_all'), b'mute_clear_all')]] if muted_list else []
-		
+
 	for m in muted_list:
 		chat = m['chat_name']
 		if m['chat_id'] > 0 and chat in ('Private', ''):
 			chat = i18n.text(user_id, 'mute.private')
 		display_text = f"{m['target_user_name']} | {chat}"
-		buttons.append([Button.inline(display_text, f"mute_remove_{m['id']}".encode('utf-8'))])
-		
+		buttons.append([Button.inline(display_text, f"mute_remove_{m['id']}".encode())])
+
 	text = i18n.text(user_id, 'mute.title') if muted_list else i18n.text(user_id, 'mute.no_muted')
 	text, buttons = paging.layout(user_id, 'muted', text, buttons, before, [get_back_button(i18n.text(user_id, 'settings.back'), b'main_menu')])
 	await send_or_edit(event, client, text, buttons)
 
 def upgraded_chat_id(channel_id):
 	# R05: معرّف القناة الموسوم يأتي من تحويل تيليجرام نفسه، لا بدم بادئة نصية.
-	from telethon import utils, types
+	from telethon import types, utils
 	return utils.get_peer_id(types.PeerChannel(channel_id))
 
 
@@ -76,7 +79,7 @@ async def remove_muted(event, client):
 	peer = await models.remove_muted_user_by_id(user_id, mute_id)
 	if peer:
 		await unmuted(user_id, *peer)
-	
+
 	await send_or_edit(event, client, i18n.text(user_id, 'mute.deleted'))
 	import asyncio
 	await asyncio.sleep(1)
@@ -86,15 +89,14 @@ async def clear_all_muted(event, client):
 	user_id = event.sender_id
 	await models.clear_muted_users(user_id)
 	await unmuted(user_id)
-	
+
 	await send_or_edit(event, client, i18n.text(user_id, 'mute.deleted'))
 	import asyncio
 	await asyncio.sleep(1)
 	await mute_dashboard(event, client)
 
 async def group_confirm(event, client, yes):
-	from handlers.user import mute_incoming
-	from handlers.user import mute_confirm
+	from handlers.user import mute_confirm, mute_incoming
 	data = event.data.decode() if isinstance(event.data, bytes) else str(event.data)
 	token = data.rsplit('_', 1)[-1]
 	if mute_confirm.confirm.get(token, {}).get('user_id') != event.sender_id:

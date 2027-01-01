@@ -1,9 +1,12 @@
-from utils import localization as i18n
 import asyncio
 import logging
+
 from telethon import Button, errors, types, utils
-from handlers.user.transfer_delete import search, enabled
+
+from handlers.user.transfer_delete import enabled, search
 from managers.ownership_check import public_name
+from utils import localization as i18n
+
 
 async def lookup(client, msg, owner, match):
 	try:
@@ -44,7 +47,7 @@ async def notify(bot, client, owner, name, result):
 		close = [[Button.inline(i18n.text(owner, 'delete.close_btn'), b'close_notif')]]
 		if button:
 			try:
-				return await bot.send_message(owner, text, buttons=[[button]] + close, parse_mode=None, silent=True)
+				return await bot.send_message(owner, text, buttons=[[button], *close], parse_mode=None, silent=True)
 			except errors.BadRequestError:
 				text += '\n' + i18n.text(owner, 'block_transfer.failed')
 		await bot.send_message(owner, text, buttons=close, parse_mode=None, silent=True)

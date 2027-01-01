@@ -1,11 +1,15 @@
 import asyncio
 from types import SimpleNamespace as Record
 from unittest.mock import AsyncMock, patch
+
 from telethon import types
+
 from database import models
-from handlers.user.delete import tasks, engine
+from handlers.user.delete import engine, tasks
 from managers import process_manager as manager
 from tests.support import Case
+
+
 class History:
 	def __init__(self, size=12, album=()):
 		self.data = {i: Record(id=i, grouped_id=71 if i in album else None,

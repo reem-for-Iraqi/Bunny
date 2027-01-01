@@ -1,16 +1,18 @@
 import asyncio
 from types import SimpleNamespace as Record
 from unittest.mock import AsyncMock, Mock, call, patch
+
 from telethon import errors, types
-from database import db, models, exclusions
+
+from database import db, exclusions, models
 from handlers.user import stop_cmd
-from handlers.user.delete import checks, engine, tasks
-from handlers.user.delete import scan
+from handlers.user.delete import checks, engine, scan, tasks
 from handlers.user.delete import exclusions as toggles
 from handlers.user.delete.progress import Progress
 from managers import process_manager as manager
 from tests.support import Case
 from tests.test_operations import History
+
 
 class Deletion(Case):
 	async def asyncSetUp(self):
@@ -135,7 +137,7 @@ class Deletion(Case):
 		self.assertIn(key, delete_commands.range_starts)
 		failing = Record(chat_id=10, delete=AsyncMock(),
 			message=Record(id=22, message='delstart', reply_to=Record(reply_to_msg_id=21), reply_to_msg_id=21),
-			get_reply_message=AsyncMock(side_effect=asyncio.TimeoutError()))
+			get_reply_message=AsyncMock(side_effect=TimeoutError()))
 		self.assertTrue(await delete_commands.process_delete_command(failing, 1, {}, True))
 		self.assertNotIn(key, delete_commands.range_starts)
 
@@ -143,10 +145,10 @@ class Deletion(Case):
 		# R01: ردّ لم يُحلّ صاحبه (مهلة) لا يتحول إلى حذف نطاق لكل المرسلين.
 		from handlers.user.delete import commands as delete_commands
 		client = self.client
-		client.get_reply_message = AsyncMock(side_effect=asyncio.TimeoutError())
+		client.get_reply_message = AsyncMock(side_effect=TimeoutError())
 		event = Record(chat_id=10, client=client, delete=AsyncMock(),
 			message=Record(id=15, message='delete', reply_to=Record(reply_to_msg_id=12), reply_to_msg_id=12),
-			get_reply_message=AsyncMock(side_effect=asyncio.TimeoutError()))
+			get_reply_message=AsyncMock(side_effect=TimeoutError()))
 		with patch.object(manager, 'start', AsyncMock(return_value=True)) as start:
 			self.assertTrue(await delete_commands.process_delete_command(event, 1, {}, True))
 		start.assert_not_awaited()

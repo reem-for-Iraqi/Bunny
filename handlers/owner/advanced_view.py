@@ -1,8 +1,11 @@
 """أدوات عرض شاشات الإعدادات المتقدمة."""
-from datetime import datetime, timezone
+from datetime import UTC, datetime
+
 from telethon import Button
-from utils import ui, localization as i18n
+
 import config
+from utils import localization as i18n
+from utils import ui
 
 
 def label(key, **values):
@@ -27,4 +30,4 @@ async def show(event, bot, text, rows=None, back='menu'):
 
 
 def stamp(item):
-	return (label('partial') + ' ' if item.get('partial') else '') + datetime.fromtimestamp(item['stamp'],timezone.utc).strftime('%Y-%m-%d %H:%M:%S UTC') + f" · #{item['id']}"
+	return (label('partial') + ' ' if item.get('partial') else '') + datetime.fromtimestamp(item['stamp'],UTC).strftime('%Y-%m-%d %H:%M:%S UTC') + f" · #{item['id']}"

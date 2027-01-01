@@ -9,16 +9,14 @@ from telethon import errors
 import config
 from database import db, models
 from handlers.common import start
-from handlers.owner import members
-from handlers.owner import member_accounts
-from handlers.user import auth, mute_incoming, reply_target
-from handlers.user import list_albums
-from managers import (client_events, health, keep_online, linking, media_cache, ownership, permissions, process_manager,
-	session_manager as sessions)
-from managers import session_link
+from handlers.owner import member_accounts, members
+from handlers.user import auth, list_albums, mute_incoming, reply_target
+from managers import client_events, health, keep_online, linking, media_cache, ownership, permissions, process_manager, session_link
+from managers import session_manager as sessions
 from tests import test_functional_ui as screens
 from tests.support import Case
-from utils import localization as i18n, ui
+from utils import localization as i18n
+from utils import ui
 
 
 class Client:

@@ -1,9 +1,10 @@
-from telethon import events, Button
-from utils import localization as i18n
-from utils.ui import send_or_edit, set_state, get_state, get_back_button
-from database import models
+from telethon import Button, events
+
 import config
+from database import models
 from managers.keywords import conflicts, overlap
+from utils import localization as i18n
+from utils.ui import get_back_button, get_state, send_or_edit, set_state
 
 COMMANDS = {
 	'lists': ('start_keyword', 'stop_keyword'),
@@ -22,7 +23,7 @@ async def commands_dashboard(event, client):
 	user_id = event.sender_id
 	if user_id != config.OWNER_ID:
 		return
-		
+
 	set_state(user_id, None)
 	text = i18n.text(user_id, 'owner.commands_title')
 	buttons = [[Button.inline(i18n.text(user_id, 'owner.cmd_btn_' + name),
@@ -34,7 +35,7 @@ async def commands_ask(event, client):
 	user_id = event.sender_id
 	if user_id != config.OWNER_ID:
 		return
-		
+
 	action = event.data.decode().removeprefix('cmd_ask_')
 	if action not in COMMANDS:
 		return
@@ -45,7 +46,7 @@ async def commands_ask(event, client):
 	current = "\n\n" + i18n.text(user_id, 'owner.current') + ':' + separator
 	current += '\n'.join(cmds.get(field) or '' for field in fields)
 	msg_key = f'owner.ask_cmd_{action}'
-	
+
 	await send_or_edit(
 		event, client,
 		i18n.text(user_id, msg_key) + current,
@@ -57,7 +58,7 @@ async def commands_process(event, client):
 	state = get_state(user_id)
 	if user_id != config.OWNER_ID or not state or not state.startswith('cmds_edit_'):
 		return
-		
+
 	action = state.removeprefix('cmds_edit_')
 	if action not in COMMANDS or getattr(event.message, 'fwd_from', None):
 		return
@@ -75,7 +76,7 @@ async def commands_process(event, client):
 		if overlap({**cmds, **kwargs}):
 			await send_or_edit(event, client, i18n.text(user_id, 'owner.overlap'), buttons=[get_back_button(i18n.text(user_id, 'settings.back'), b'owner_commands')])
 			return
-		
+
 		await commands_dashboard(event, client)
 	else:
 		await send_or_edit(

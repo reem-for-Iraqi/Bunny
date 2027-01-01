@@ -1,5 +1,6 @@
 """قراءة رسائل المحادثة ومعرفة إن كان العدد يغطي سجلها."""
 from contextlib import aclosing, nullcontext
+
 from managers import limits
 
 PREVIEW_LIMIT = 1000

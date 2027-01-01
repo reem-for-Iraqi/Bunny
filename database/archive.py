@@ -1,16 +1,18 @@
-from cryptography.hazmat.primitives.kdf.hkdf import HKDF
-from cryptography.hazmat.primitives import hashes
 import hashlib
 import io
 import os
 import sqlite3
 from contextlib import closing
 from pathlib import Path
-from zipfile import ZipFile, ZIP_DEFLATED
+from zipfile import ZIP_DEFLATED, ZipFile
+
+from cryptography.hazmat.primitives import hashes
 from cryptography.hazmat.primitives.ciphers.aead import AESGCM
+from cryptography.hazmat.primitives.kdf.hkdf import HKDF
 from cryptography.hazmat.primitives.kdf.scrypt import Scrypt
-from database import media, migration, snapshots, vault
+
 import config
+from database import media, migration, snapshots, vault
 
 magic = b'BunnyBackup1'
 chunk = 1024 * 1024

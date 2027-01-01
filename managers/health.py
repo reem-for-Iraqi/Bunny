@@ -1,15 +1,18 @@
 import asyncio
 import logging
-import psutil
 import time
-from pathlib import Path
 from collections import deque
-from database import db
-from managers import session_manager as sessions, process_manager, client_events, backups
-from managers import session_link
-from managers.alerts import critical
-from utils import ui, localization as i18n
+from pathlib import Path
+
+import psutil
+
 import config
+from database import db
+from managers import backups, client_events, process_manager, session_link
+from managers import session_manager as sessions
+from managers.alerts import critical
+from utils import localization as i18n
+from utils import ui
 
 started = time.monotonic()
 previous = started, time.process_time()
@@ -66,7 +69,7 @@ def report(uid):
 	disconnect, stopped = session_status(uid)
 	sample = measure()
 	samples.append(sample)
-	elapsed, cpu, memory, users, tasks, total = sample
+	elapsed, cpu, memory, _users, _tasks, total = sample
 	missing = i18n.text(uid, 'advanced.unavailable')
 	# البند 157: أعلى استهلاك مسجّل عند فتح التقرير، مع عمر أقدم/أحدث قياس.
 	peak_sample = max((s for s in samples if s[2] is not None), key=lambda s: s[2], default=None)

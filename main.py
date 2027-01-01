@@ -7,33 +7,29 @@ if __name__ == '__main__':
 	from utils.setup_env import configure
 	first_install = configure(automatic=True)
 
-from handlers.owner import advanced
-from handlers.owner import backup_job
-from managers import health, recovery, backups
-from managers import event_info
-from utils import logger
-from managers.access import register_access
 import logging
-from managers.access import OrderedBot as TelegramClient
 
 import config
 from database import db
-from utils.logger import setup_logging
-from managers import session_manager, startup, list_notices, profile, linking, ownership, watchdog, notices, command_check
-
-from handlers.common.start import register_start_handler
 from handlers.common import guide, pages
-from handlers.user.auth import register_auth_handlers
-from handlers.user.settings import register_settings_handlers
-from handlers.user.lists import register_lists_handlers
-from handlers.owner.members import register_owner_handlers
+from handlers.common.start import register_start_handler
+from handlers.owner import advanced, backup_job
 from handlers.owner.commands import register_commands_handlers
-from handlers.user.mute import register_mute_handlers
+from handlers.owner.members import register_owner_handlers
+from handlers.user import confirmation, monitor, redo
+from handlers.user.auth import register_auth_handlers
 from handlers.user.block_transfer import register_block_transfer_handlers
-from handlers.user import monitor
-from handlers.user.report.handlers import register_report_handlers
+from handlers.user.lists import register_lists_handlers
 from handlers.user.monitor import register_monitor_handlers
-from handlers.user import confirmation, redo
+from handlers.user.mute import register_mute_handlers
+from handlers.user.report.handlers import register_report_handlers
+from handlers.user.settings import register_settings_handlers
+from managers import backups, command_check, event_info, health, linking, list_notices, notices, ownership, profile, recovery, session_manager, startup, watchdog
+from managers.access import OrderedBot as TelegramClient
+from managers.access import register_access
+from utils import logger
+from utils.logger import setup_logging
+
 
 def recovery_mode():
 	path = Path(config.DB_PATH)
@@ -176,8 +172,8 @@ def register(bot):
 
 def run(first_install):
 	try:
-		from utils.install_storage import prepare_storage
 		from database import restore
+		from utils.install_storage import prepare_storage
 		if restore.read_marker() is not None:
 			asyncio.run(startup.restore_report())
 		prepare_storage(first_install)

@@ -1,12 +1,13 @@
 """تنزيل ملفات القوائم والتحقق من اكتمالها."""
-from pathlib import Path
-from telethon import types
-from handlers.user.list_items import MAX_ITEM_CHARS, count_chars, regroup
-import uuid
 import re
-from handlers.user import upload_limits
+import uuid
+from pathlib import Path
+
+from telethon import types
+
+from handlers.user import list_text, upload_limits
+from handlers.user.list_items import MAX_ITEM_CHARS, count_chars, regroup
 from handlers.user.media_attributes import describe
-from handlers.user import list_text
 
 
 def expected_size(message):

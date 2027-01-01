@@ -9,10 +9,11 @@ from pathlib import Path
 from unittest.mock import patch
 
 from cryptography.exceptions import InvalidTag
+
+import config
 from database import archive, db, migration, models, restore, snapshots, vault
 from tests import test_recovery
 from tests.support import Case, clear_marker
-import config
 
 
 def dump(path):

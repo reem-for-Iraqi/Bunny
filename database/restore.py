@@ -8,10 +8,11 @@ import sqlite3
 import tempfile
 import time
 import uuid
-from contextlib import closing, ExitStack
+from contextlib import ExitStack, closing
 from pathlib import Path
-from database import archive, media, migration, snapshots
+
 import config
+from database import archive, media, migration, snapshots
 
 SAFE = re.compile(r"^media/[0-9]+/[A-Za-z0-9._-]+$")
 

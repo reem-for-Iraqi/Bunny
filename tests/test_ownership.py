@@ -1,22 +1,22 @@
 """البنود 117–123 و125: الاحتواء البديل عن الحذف وتذكيرات الملكية ببيانات اصطناعية."""
 import asyncio
 import json
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from pathlib import Path
 from types import SimpleNamespace as Record
 from unittest.mock import AsyncMock, patch
+
 from telethon import errors, functions, types
+
+import config
 from database import db, models
 from handlers.owner import member_accounts
 from handlers.user import block_transfer, transfer_contain, transfer_delete
-from managers import ownership, permissions, process_manager, session_manager
-from managers import session_link
-from managers import ownership_check, ownership_notice, ownership_store
+from managers import ownership, ownership_check, ownership_notice, ownership_store, permissions, process_manager, session_link, session_manager
 from tests.support import Case
 from tests.test_events import notice
 from tests.test_transfer_delete import Client
 from utils import localization as i18n
-import config
 
 channels, messages = functions.channels, functions.messages
 
@@ -150,7 +150,7 @@ class Ownership(Case):
 		title, label = ('\u26a0\ufe0f تم نقل مجموعة: تجربة إليك.', 'رفض نقل المجموعة') if group else (
 			'\u26a0\ufe0f تم نقل قناة: تجربة إليك.', 'رفض نقل القناة')
 		msg = notice(title, label)
-		msg.date = datetime.now(timezone.utc)
+		msg.date = datetime.now(UTC)
 		client = Telegram(msg, group, total)
 		session_manager.clients[2] = client
 		return client
@@ -187,7 +187,7 @@ class Ownership(Case):
 		chat = types.Channel(number, f'chat {number}', types.ChatPhotoEmpty(), None, creator=True, access_hash=number,
 			broadcast=not group, megagroup=group)
 		client.others[number] = chat
-		token = await ownership.add(2, chat, 9, person_, datetime.now(timezone.utc))
+		token = await ownership.add(2, chat, 9, person_, datetime.now(UTC))
 		await ownership.settle(2, token, True, True)
 		await self.settle()
 		return token

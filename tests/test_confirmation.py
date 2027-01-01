@@ -7,10 +7,10 @@ from telethon import errors, events
 
 from database import models
 from handlers.user import confirmation, mute_cmd, redo
-from handlers.user.delete import tasks as deletion
 from handlers.user.delete import scan
-from managers import access, permissions, process_manager as jobs, session_manager
-from managers import command_router
+from handlers.user.delete import tasks as deletion
+from managers import access, command_router, permissions, session_manager
+from managers import process_manager as jobs
 from tests.support import Case
 from tests.test_chat_actions import CHAT, ME, OTHER, Actions, Chat, message
 from utils import localization as i18n

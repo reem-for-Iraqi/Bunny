@@ -1,23 +1,24 @@
 import asyncio
 import logging
 import os
-from pathlib import Path
 import sqlite3
 import subprocess
 import threading
+from pathlib import Path
 from types import SimpleNamespace as Record
 from unittest.mock import AsyncMock, patch
+
 from telethon import events
+
 import main
-from database import db, models, media, snapshots
+from database import db, media, models, snapshots
 from handlers.owner import backup_job
-from handlers.user import interaction_reply, reply_target, start_cmd
-from handlers.user import list_text
-from managers import access, backups, health, process_manager
-from managers import session_link
+from handlers.user import interaction_reply, list_text, reply_target, start_cmd
+from managers import access, backups, health, process_manager, session_link
 from tests import check_quality
 from tests.support import Case
 from utils import logger, setup_env
+
 
 class Reliability(Case):
 	async def test_legacy_mutes(self):

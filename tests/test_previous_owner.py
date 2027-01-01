@@ -1,13 +1,16 @@
-from datetime import datetime, timezone, timedelta
+from datetime import UTC, datetime, timedelta
 from types import SimpleNamespace as Record
 from unittest.mock import AsyncMock, patch
-from telethon import types, errors, functions
+
+from telethon import errors, functions, types
+
 from database import models
-from managers import session_manager
 from handlers.user import block_transfer, previous_owner
+from managers import session_manager
 from tests.support import Case
 from tests.test_events import notice
 from tests.test_transfer_delete import Client
+
 
 class Owner(Case):
 	async def asyncSetUp(self):
@@ -15,7 +18,7 @@ class Owner(Case):
 		await models.update_settings(2, block_transfer=1)
 		self.msg = notice()
 		self.msg.id = 9575
-		self.msg.date = datetime.now(timezone.utc)
+		self.msg.date = datetime.now(UTC)
 		self.client = Client(self.msg)
 		self.event = Record(client=self.client, message=self.msg, get_input_chat=AsyncMock(return_value=None))
 		self.bot = AsyncMock()

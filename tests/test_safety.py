@@ -2,14 +2,16 @@ import asyncio
 from types import SimpleNamespace as Record
 from unittest.mock import AsyncMock, patch
 
-from telethon import types, TelegramClient
+from telethon import TelegramClient, types
 from telethon.sessions import StringSession
-from database import db, models
-from handlers.owner import member_accounts
-from handlers.owner import backup_job
-from managers import recovery, session_manager as sessions, process_manager as pm, access
-from tests.support import Case
+
 import main
+from database import db, models
+from handlers.owner import backup_job, member_accounts
+from managers import access, recovery
+from managers import process_manager as pm
+from managers import session_manager as sessions
+from tests.support import Case
 
 
 class Safety(Case):

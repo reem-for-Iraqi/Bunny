@@ -1,11 +1,13 @@
 import asyncio
 from types import SimpleNamespace as Record
 from unittest.mock import AsyncMock, Mock, patch
+
 from database import models
-from managers import session_manager, process_manager, keep_online, list_notices
-from managers import session_link
-from handlers.user import mute_incoming as mute, lists
+from handlers.user import lists
+from handlers.user import mute_incoming as mute
+from managers import keep_online, list_notices, process_manager, session_link, session_manager
 from tests.support import Case
+
 
 class Lifecycle(Case):
 	async def asyncSetUp(self):
@@ -46,8 +48,8 @@ class Lifecycle(Case):
 
 	async def test_old_worker_cleanup_keeps_replacement_state(self):
 		# R14: تنظيف عامل قديم لا يمحو حالة العامل البديل ولا يسجّل سببه.
-		from managers import session_manager as sessions
 		from managers import session_link
+		from managers import session_manager as sessions
 		self.enterContext(patch.multiple(sessions, workers={}, stopped={}))
 		self.enterContext(patch.multiple(session_link, offline={}))
 		replacement = asyncio.get_running_loop().create_task(asyncio.sleep(5))

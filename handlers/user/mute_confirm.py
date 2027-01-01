@@ -1,11 +1,13 @@
 """تأكيد كتم من يكتب باسم المجموعة."""
 import asyncio
+import logging
 import secrets
 import time
-import logging
+from datetime import UTC
+
 from database import models
-from managers import process_manager, permissions
 from handlers.user import mute_order
+from managers import permissions, process_manager
 
 confirm = {}
 # R06: تأكيد المجهولة مؤقّت ومحدود، وكل تأكيد مربوط برمز فريد لحالته.
@@ -45,8 +47,9 @@ async def ask_group(db_user_id, event, target_id, command=None):
 	# R06: تنبيه واحد لكل حالة، ولا يُعاد السؤال لكل رسالة بعد قبول الكتم.
 	if pending_question(db_user_id, event.chat_id, target_id, command):
 		return True
-	from managers import session_manager
 	from telethon import Button
+
+	from managers import session_manager
 	from utils import localization as i18n
 	bot = session_manager.bot_client
 	if not bot:
@@ -70,7 +73,8 @@ async def ask_group(db_user_id, event, target_id, command=None):
 
 
 async def accept_mute(record):
-	from datetime import datetime, timezone
+	from datetime import datetime
+
 	from managers import access, session_manager
 	uid, chat = record['user_id'], record['chat_id']
 	user = await access.membership(uid)
@@ -82,4 +86,4 @@ async def accept_mute(record):
 		return
 	chat_name, target_name = record['command']
 	await models.add_muted_user(uid, chat, chat_name, chat, target_name)
-	mute_order.mark_muted(uid, chat, chat, datetime.now(timezone.utc).replace(microsecond=0), record['message_id'])
+	mute_order.mark_muted(uid, chat, chat, datetime.now(UTC).replace(microsecond=0), record['message_id'])

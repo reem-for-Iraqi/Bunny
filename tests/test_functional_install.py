@@ -12,8 +12,7 @@ from unittest.mock import patch
 import bootstrap
 import config
 import main
-from utils import setup_env
-from utils import install_storage
+from utils import install_storage, setup_env
 
 
 class Installation(unittest.TestCase):

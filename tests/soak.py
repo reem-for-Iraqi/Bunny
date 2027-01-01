@@ -7,10 +7,13 @@ import time
 from contextlib import chdir
 from pathlib import Path
 from unittest.mock import patch
+
 import psutil
+
 import config
 from database import archive, db, models, vault
 from tests.stress_delete import wave
+
 
 async def run(seconds):
 	process = psutil.Process()

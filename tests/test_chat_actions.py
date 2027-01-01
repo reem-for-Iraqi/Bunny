@@ -1,7 +1,7 @@
 """Deletion, removal, muting and monitoring checked by what is left in a simulated chat."""
 import asyncio
 import time
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 from types import SimpleNamespace as Row
 from unittest.mock import AsyncMock, Mock, patch
 
@@ -9,14 +9,13 @@ from telethon import errors, types
 
 import config
 from database import exclusions, models
-from handlers.user import (interaction_reply, kick_all, mention_cmd, monitor, mute, mute_cmd, mute_incoming, reply_target, stop_cmd)
-from handlers.user import list_items
-from handlers.user import mute_confirm, mute_order
-from handlers.user import monitor_notices
-from handlers.user.delete import checks, commands, engine, progress as reports, tasks as deletion
-from handlers.user.delete import scan
-from managers import client_events, permissions, process_manager as jobs, session_manager as sessions
-from managers import command_router, event_info
+from handlers.user import interaction_reply, kick_all, list_items, mention_cmd, monitor, monitor_notices, mute, mute_cmd, mute_confirm, mute_incoming, mute_order, reply_target, stop_cmd
+from handlers.user.delete import checks, commands, engine, scan
+from handlers.user.delete import progress as reports
+from handlers.user.delete import tasks as deletion
+from managers import client_events, command_router, event_info, permissions
+from managers import process_manager as jobs
+from managers import session_manager as sessions
 from tests import test_functional_ui as screens
 from tests.support import Case
 from utils import localization as i18n
@@ -489,7 +488,7 @@ class Muting(Actions):
 		self.assertEqual(self.replies(), ['Dana one'])
 
 	async def test_messages_before_the_mute_are_kept(self):
-		start = datetime(2026, 1, 1, tzinfo=timezone.utc)
+		start = datetime(2026, 1, 1, tzinfo=UTC)
 		mute_order.mark_muted(ME, CHAT, OTHER, start, 50)
 		cases = ((start - timedelta(seconds=1), 99, 0), (start, 50, 0), (start, 49, 0), (start, 51, 1), (start + timedelta(seconds=1), 1, 1), (None, 1, 1))
 		for date, uid, deleted in cases:
@@ -501,7 +500,7 @@ class Muting(Actions):
 		self.assertFalse(mute_order.before_start(start, start, 5))
 
 	async def test_unmute_is_limited_to_its_scope(self):
-		now = datetime.now(timezone.utc)
+		now = datetime.now(UTC)
 		peers = ((ME, CHAT, OTHER), (ME, CHAT, 7), (ME, -99, OTHER), (3, CHAT, OTHER))
 		for peer in peers:
 			mute_order.mark_muted(*peer, now)
@@ -676,7 +675,7 @@ class Muting(Actions):
 			self.assertEqual(screen.await_args_list[-2].args[2], i18n.text(ME, 'mute.deleted'))
 			self.assertEqual(screen.await_args.args[2], i18n.text(ME, 'mute.no_muted'))
 		self.assertFalse(await models.get_muted_users(ME))
-		mute_order.mark_muted(ME, -5, OTHER, datetime.now(timezone.utc))
+		mute_order.mark_muted(ME, -5, OTHER, datetime.now(UTC))
 		self.assertIs(await mute.migrate_muted_chat(ME, -5, -5), False)
 		self.assertTrue(mute_order.since)
 
@@ -739,7 +738,7 @@ class Replies(Actions):
 		reply_target.remember(ME, CHAT, 5, OTHER)
 		self.assertNotIn((ME, CHAT, 5), reply_target.deleted)
 		reply_target.drop_account(ME)
-		self.assertEqual([set(key[0] for key in store) for store in (reply_target.known, reply_target.fresh)], [set(), {3}])
+		self.assertEqual([{key[0] for key in store} for store in (reply_target.known, reply_target.fresh)], [set(), {3}])
 
 	async def test_fallback_order_message_then_latest_then_mention(self):
 		client = AsyncMock()

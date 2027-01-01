@@ -1,15 +1,17 @@
 import asyncio
 from types import SimpleNamespace as Record
 from unittest.mock import AsyncMock, Mock, patch
+
 from telethon import events
-from database import models, db
-from handlers.owner import members
-from handlers.owner import member_accounts
-from handlers.user import interaction_reply, mute_incoming, sending_task, kick_all
-from handlers.user import item_sender, list_items
+
+from database import db, models
+from handlers.owner import member_accounts, members
+from handlers.user import interaction_reply, item_sender, kick_all, list_items, mute_incoming, sending_task
 from handlers.user.delete import commands
-from managers import access, client_events, process_manager as manager, session_manager
+from managers import access, client_events, session_manager
+from managers import process_manager as manager
 from tests.support import Case
+
 
 class Controls(Case):
 	async def test_deleted_anchor_and_uncertain_item(self):
@@ -32,9 +34,10 @@ class Controls(Case):
 		client.get_messages.assert_not_awaited()
 
 	async def test_formatted_text_round_trip_and_invalid_ranges(self):
+		from telethon import types
+
 		from handlers.user import list_text
 		from managers import keywords
-		from telethon import types
 		message = Record(message='😀code', entities=[types.MessageEntityPre(2, 4, 'py')])
 		item, = list_text.lines_with_entities(message)
 		entity, = list_items.build_entities(item, '', '!', item['content'], '')
@@ -124,8 +127,8 @@ class Controls(Case):
 
 	async def test_delete_reads_use_the_shared_policy(self):
 		# R16: قراءات الحذف تمرّ بالسياسة المشتركة نفسها، فلا تتفرّع نسختان.
-		from managers import retry
 		from handlers.user.delete import checks
+		from managers import retry
 		sentinel = object()
 		with patch.object(retry, "read", AsyncMock(return_value=sentinel)) as shared:
 			self.assertIs(await checks.read(lambda: None), sentinel)
@@ -135,8 +138,9 @@ class Controls(Case):
 	async def test_shared_read_preserves_each_operation_budget(self):
 		# R16: الميزانيات القديمة باقية: ثلاث محاولات للمرجع، وأربع للحذف مع احترام FloodWait.
 		from telethon import errors as telegram_errors
-		from managers import retry
+
 		from handlers.user.delete import checks
+		from managers import retry
 		calls = []
 		async def broken():
 			calls.append(1)
@@ -207,8 +211,9 @@ class Controls(Case):
 
 	async def test_daily_recheck_moves_only_muted_chats(self):
 		# البند 87 مع R05: الفحص الدوري يمشي على محادثات الكتم وحدها، ويرحّل بدليل migrated_to وحده.
-		from handlers.user import mute
 		from telethon import types
+
+		from handlers.user import mute
 		await models.add_muted_user(2, -1001, 'قديم', 5, 'عضو')
 		client = AsyncMock()
 		client.get_entity.side_effect = [Record(id=1001, migrated_to=types.PeerChannel(1002)), types.PeerChannel(1002)]
@@ -227,8 +232,9 @@ class Controls(Case):
 
 	async def test_upgraded_chat_id_matches_telethon_peer(self):
 		# R05: معرّف القناة يأتي من تحويل تيليجرام لا من دم بادئة نصية.
-		from handlers.user import mute
 		from telethon import types, utils
+
+		from handlers.user import mute
 		self.assertEqual(mute.upgraded_chat_id(1002), utils.get_peer_id(types.PeerChannel(1002)))
 		self.assertEqual(mute.upgraded_chat_id(1002), -1000000001002)
 
@@ -256,7 +262,9 @@ class Controls(Case):
 	async def test_migration_service_update_is_registered_and_moves_rows(self):
 		# R05: رسالة الترقية خدمة لا يبنيها ChatAction؛ يُلتقط التحديث الخام ويُنقل السجل مرة واحدة.
 		import datetime
+
 		from telethon import types
+
 		from managers import client_events
 		await models.add_muted_user(2, -123, 'قديم', 5, 'عضو')
 		message = types.MessageService(id=1, peer_id=types.PeerChat(123), date=datetime.datetime(2026, 1, 1),
@@ -379,8 +387,7 @@ class Controls(Case):
 		self.assertNotIn(ticket, mute_order.numbers)
 	async def test_stop_clears_reply_turns(self):
 		# R06: إيقاف الحساب يُفرغ أدوار الرد ويوقظ المنتظرين، فلا يبقى أحد معلّقاً.
-		from handlers.user import mute_incoming
-		from handlers.user import mute_order
+		from handlers.user import mute_incoming, mute_order
 		first, second = object(), object()
 		mute_order.reserve(first, (2, 7, 5))
 		later = mute_order.reserve(second, (2, 7, 5))

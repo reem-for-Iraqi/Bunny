@@ -3,6 +3,7 @@ import logging
 import time
 from pathlib import Path
 
+
 def resolve(value):
 	path = Path(str(value).replace('\\', '/')).resolve()
 	root = Path('data/media').resolve()

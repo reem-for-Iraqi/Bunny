@@ -1,10 +1,11 @@
 import logging
 import queue
-import time
 import re
+import time
 from collections import OrderedDict
 from logging.handlers import QueueHandler, QueueListener, RotatingFileHandler
 from pathlib import Path
+
 import config
 
 listener = None

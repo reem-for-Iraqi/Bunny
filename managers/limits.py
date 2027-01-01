@@ -1,6 +1,8 @@
 """البندان 172 و182: قاعدة واحدة لانتظار تيليجرام، صامتة حتى الحد ثم توقف بسبب واضح."""
 import asyncio
+
 from telethon import errors
+
 from utils import localization as i18n
 
 WAIT_LIMIT = 900

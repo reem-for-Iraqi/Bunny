@@ -7,8 +7,10 @@ python -m tests.probe_transfer
 import asyncio
 import time
 from getpass import getpass
+
 from telethon import TelegramClient, events, types
 from telethon.sessions import StringSession
+
 import config
 
 SERVICE = 777000

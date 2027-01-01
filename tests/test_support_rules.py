@@ -14,13 +14,13 @@ from unittest.mock import AsyncMock, Mock, call, patch
 import config
 from database import db, exclusions, models, vault
 from handlers.user import draft_downloads
-from managers import (backups, linking, list_notices, ownership, permissions, process_manager as jobs, profile, recovery, session_manager as sessions,
-	startup)
-from managers import session_link
+from managers import backups, linking, list_notices, ownership, permissions, profile, recovery, session_link, startup
+from managers import process_manager as jobs
+from managers import session_manager as sessions
 from tests import test_setup_env
 from tests.support import Case
-from utils import guide, localization as i18n, logger, setup_env, ui
-from utils import install_storage
+from utils import guide, install_storage, logger, setup_env, ui
+from utils import localization as i18n
 
 
 class Clock:
@@ -507,7 +507,7 @@ class Setup(test_setup_env.SetupTests):
 		with patch.object(setup_env, 'missing_fields', return_value=set()):
 			self.assertIs(setup_env.configure(automatic=True), False)
 		setup_env.ENV.unlink()
-		with patch.dict(os.environ, {name: 'x' for name in setup_env.REQUIRED}):
+		with patch.dict(os.environ, dict.fromkeys(setup_env.REQUIRED, 'x')):
 			self.assertIs(setup_env.configure(automatic=True), False)
 			os.environ.pop(next(iter(setup_env.REQUIRED)))
 			with self.assertRaisesRegex(SystemExit, 'Incomplete environment'):

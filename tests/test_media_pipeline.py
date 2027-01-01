@@ -11,14 +11,17 @@ from telethon import errors, types, utils
 from telethon.tl import tlobject
 
 from database import media, models
-from handlers.user import draft_downloads as queue, list_editor as editor, lists, sending_task as sender
-from handlers.user import item_sender, list_cycle, list_items
-from handlers.user import list_albums, list_media, list_text
+from handlers.user import draft_downloads as queue
+from handlers.user import item_sender, list_albums, list_cycle, list_items, list_media, list_text, lists
+from handlers.user import list_editor as editor
+from handlers.user import sending_task as sender
 from handlers.user.media_attributes import describe, upload_options
-from managers import media_cache as cache, permissions
+from managers import media_cache as cache
+from managers import permissions
 from tests import test_functional_ui as screens
 from tests.support import Case
-from utils import localization as i18n, ui
+from utils import localization as i18n
+from utils import ui
 
 HANDLE = 1000
 
@@ -724,7 +727,7 @@ class Editor(screens.ScreenCase):
 		list_media.check_size(4, Row(document=document(size=0)))
 
 	async def test_text_file_becomes_lines(self):
-		content = ' one \n\n\ntwo\r\n'.encode()
+		content = b' one \n\n\ntwo\r\n'
 		for values in (dict(name='.TXT', mime=''), dict(name='', mime='text/plain')):
 			event = self.message(content, document=document(size=len(content)), **values)
 			self.assertEqual(await list_media.download(event, {}), [dict(type='text', content='one'), dict(type='text', content='two')])

@@ -1,8 +1,8 @@
 """Build the in-chat guide from the same bilingual Markdown as the offline guide."""
+import re
 from functools import lru_cache
 from html import escape, unescape
 from pathlib import Path
-import re
 
 from database import db, models
 from utils import localization as i18n

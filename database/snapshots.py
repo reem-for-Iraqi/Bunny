@@ -2,13 +2,15 @@ import os
 import sqlite3
 import tempfile
 import time
-from pathlib import Path
 from contextlib import closing
+from pathlib import Path
+
 from cryptography.hazmat.primitives import hashes
-from cryptography.hazmat.primitives.kdf.hkdf import HKDF
 from cryptography.hazmat.primitives.ciphers.aead import AESGCM
-from database import vault
+from cryptography.hazmat.primitives.kdf.hkdf import HKDF
+
 import config
+from database import vault
 
 label = b'Bunny-local-v1'
 

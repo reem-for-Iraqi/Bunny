@@ -7,10 +7,9 @@ from types import SimpleNamespace as Record
 from unittest.mock import AsyncMock, patch
 
 from database import db, models, vault
-from handlers.owner import advanced
-from handlers.owner import advanced_view
-from managers import client_events, permissions, alerts, backups, health, recovery, session_manager as sessions
-from managers import session_link
+from handlers.owner import advanced, advanced_view
+from managers import alerts, backups, client_events, health, permissions, recovery, session_link
+from managers import session_manager as sessions
 from tests.support import Case
 from tests.test_backup_flow import Channel
 from utils import localization as i18n
@@ -260,8 +259,9 @@ class Diagnostics(Case):
 		self.assertEqual((await models.get_lists(2))[0]['name'], 'persistent')
 
 	async def test_f90_restart_service(self):
-		import main
 		from unittest.mock import Mock
+
+		import main
 		self.enterContext(chdir(self.root))
 		self.addAsyncCleanup(db.close_pool)
 		self.enterContext(patch.object(os, 'umask'))
@@ -311,8 +311,9 @@ class Diagnostics(Case):
 		self.assertIsNone(session_link.network)
 
 	async def test_f96_read_preupgrade_snapshot(self):
-		from contextlib import closing
 		import sqlite3
+		from contextlib import closing
+
 		from database import snapshots
 		await models.add_list(2, 'legacy', ['first'])
 		await models.save_session(2, 'local-fixture')

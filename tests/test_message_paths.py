@@ -7,14 +7,15 @@ from pathlib import Path
 from types import SimpleNamespace as Row
 from unittest.mock import AsyncMock, Mock, patch
 
-from telethon import types, errors
+from telethon import errors, types
+
 from database import models
-from handlers.user import kick_all, sending_task, interaction_reply, mention_cmd, start_cmd, mute_incoming
-from handlers.user import item_sender, list_cycle, list_items
-from handlers.user.delete import engine, commands
+from handlers.user import interaction_reply, item_sender, kick_all, list_cycle, list_items, mention_cmd, mute_incoming, sending_task, start_cmd
+from handlers.user.delete import commands, engine
 from handlers.user.delete.progress import Progress
-from managers import client_events as router, process_manager as jobs, session_manager, permissions
-from managers import event_info
+from managers import client_events as router
+from managers import event_info, permissions, session_manager
+from managers import process_manager as jobs
 from tests.support import Case
 from utils import localization as lang
 
@@ -55,6 +56,7 @@ class GroupActions(Case):
 	async def test_oversize_item_is_skipped_in_every_send_mode(self):
 		# R12: العنصر الزائد عن 2500 يُتخطى في الإرسال التفاعلي ورد الكتم بلا قصّ ولا حذف، والتالي يبقى أهلاً.
 		from collections import deque
+
 		from handlers.user import item_sender
 		queue = deque(["a" * 2600, "ok"])
 		with patch.object(item_sender, "send_item", AsyncMock()) as send:

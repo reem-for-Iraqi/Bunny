@@ -1,11 +1,14 @@
 from types import SimpleNamespace as Record
 from unittest.mock import AsyncMock, patch
+
 from telethon import errors, functions
-from managers import alerts, profile, session_manager
+
 from handlers.common import start
 from handlers.user import kick_all
+from managers import alerts, profile, session_manager
 from tests.support import Case
 from utils import ui
+
 
 class Bunny(Case):
 	async def asyncSetUp(self):

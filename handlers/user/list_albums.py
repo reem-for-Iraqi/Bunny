@@ -1,6 +1,6 @@
 """تجميع أجزاء الألبوم المرسل إلى البوت قبل حفظه."""
-from types import SimpleNamespace
 import asyncio
+from types import SimpleNamespace
 
 # R11: مدخل البوت يستقبل NewMessage لا AlbumEvent، فتُجمَّع أجزاء الألبوم هنا بمعرّف المجموعة.
 BOT_ALBUM_DELAY = 0.4

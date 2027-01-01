@@ -5,7 +5,8 @@ import secrets
 from telethon import Button, errors, events, functions, types
 
 import config
-from utils import guide, localization as i18n, ui
+from utils import guide, ui
+from utils import localization as i18n
 
 
 def row(text, action):
@@ -55,7 +56,7 @@ async def edit_page(event, bot, lang, slug, action):
 	if action == 'page':
 		ui.set_state(uid, None)
 		rows = [row(i18n.text(uid, 'guide.' + key), f'{key}:{lang}:{slug}') for key in ('edit', 'restore')]
-		return await ui.send_or_edit(event, bot, title + '\n\n' + body, rows + [cancel], parse_mode=None)
+		return await ui.send_or_edit(event, bot, title + '\n\n' + body, [*rows, cancel], parse_mode=None)
 	if action == 'restore':
 		return await preview(event, bot, lang, slug, None)
 	ui.set_state(uid, 'guide_edit', {'language': lang, 'slug': slug})
@@ -104,7 +105,7 @@ async def manage(event, bot, parts):
 		ui.set_state(uid, None)
 		rows = [row(i18n.text(uid, 'settings.' + name), 'sections:' + lang)
 			for name, lang in [('arabic', 'ar'), ('english', 'en')]]
-		return await ui.send_or_edit(event, bot, i18n.text(uid, 'settings.choose'), rows + [back(uid, b'advanced_menu')])
+		return await ui.send_or_edit(event, bot, i18n.text(uid, 'settings.choose'), [*rows, back(uid, b'advanced_menu')])
 	if action == 'save':
 		return await commit(event, bot, parts)
 	if len(parts) < 2 or parts[1] not in ('ar', 'en'):

@@ -5,9 +5,11 @@ import re
 import sqlite3
 from contextlib import closing
 from pathlib import Path
+
 import config
 from database import db
-from utils import localization as i18n, ui
+from utils import localization as i18n
+from utils import ui
 
 FEATURES = (
 	'send', 'interaction', 'repeat_list', 'repeat', 'mention', 'kick', 'mute', 'unmute', 'mute_reply',
@@ -176,7 +178,7 @@ async def _apply_member(uid, feature, restricted_state):
 	if feature == 'online':
 		await keep_online.stop(uid)
 	elif feature == 'delete_range':
-		from handlers.user.delete.commands import range_starts, forget
+		from handlers.user.delete.commands import forget, range_starts
 		for key in list(range_starts):
 			if key[0] == uid:
 				forget(key)
@@ -204,7 +206,7 @@ async def _apply(feature):
 	if feature == 'online':
 		keep_online.cancel_members()
 	elif feature == 'delete_range':
-		from handlers.user.delete.commands import range_starts, forget
+		from handlers.user.delete.commands import forget, range_starts
 		for key in list(range_starts):
 			if key[0] != config.OWNER_ID:
 				forget(key)

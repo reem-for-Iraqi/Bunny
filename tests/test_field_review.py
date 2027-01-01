@@ -9,15 +9,15 @@ from telethon import events, types
 
 import config
 from database import db, models
-from handlers.owner import advanced
-from handlers.owner import advanced_view, backup_job, restore_screen
-from handlers.user import lists, settings, monitor
+from handlers.owner import advanced, advanced_view, backup_job, restore_screen
+from handlers.user import lists, monitor, settings
 from handlers.user.delete.progress import Progress
 from managers import access, backups, linking, recovery
 from tests.known_issues import OpenIssues as OpenIssues
 from tests.support import Case
 from tests.test_backup_flow import Channel
-from utils import guide, localization as i18n, ui
+from utils import guide, ui
+from utils import localization as i18n
 
 
 def event(data=b'', uid=1):

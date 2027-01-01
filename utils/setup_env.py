@@ -1,11 +1,12 @@
 """Local, interactive configuration for Bunny. Uses only the standard library."""
 import getpass
 import os
-from pathlib import Path
 import re
 import sys
 import tempfile
 import warnings
+from pathlib import Path
+
 from utils import install_storage
 
 ENV = Path('.env')

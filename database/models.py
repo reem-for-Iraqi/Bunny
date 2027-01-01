@@ -1,7 +1,9 @@
 import json
 from weakref import WeakValueDictionary
-from database import db, vault, media, exclusions
+
 import config
+from database import db, exclusions, media, vault
+
 
 async def get_user(user_id):
 	return await db.cached("SELECT * FROM users WHERE user_id = ?", (user_id,))
@@ -111,7 +113,8 @@ async def remove_list(list_id, user_id, with_name=False):
 
 async def get_commands():
 	row = await db.cached("SELECT * FROM commands LIMIT 1")
-	if not row: return None
+	if not row:
+		return None
 	return {k: row[k] for k in row.keys()}
 
 async def update_commands(**kwargs):

@@ -1,13 +1,15 @@
 import asyncio
 from types import SimpleNamespace as Record
 from unittest.mock import AsyncMock, patch
+
 from telethon import errors, events, types
+
+import config
 from handlers.user.report import REPORT_COMMENT, REPORT_LINKS, REPORT_REASON, REPORT_STATES, flow, task
 from managers import permissions, process_manager, session_manager
 from tests.support import Case
 from utils import localization as i18n
 from utils import ui
-import config
 
 
 def option(text, value):

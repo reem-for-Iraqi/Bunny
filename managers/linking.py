@@ -1,7 +1,9 @@
 import asyncio
 import logging
+
 from telethon import TelegramClient
 from telethon.sessions import StringSession
+
 import config
 
 lifetime = 600

@@ -1,5 +1,6 @@
 """قراءة اسم القائمة وأسطرها مع تنسيقها."""
 import unicodedata
+
 from handlers.user.list_items import ENTITY_TYPES, utf16_len
 
 
