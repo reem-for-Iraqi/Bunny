@@ -384,9 +384,25 @@ class Sending(Workspace):
 		self.assertTrue(list_items.too_long(dict(type='text', content='a' * (limit + 1))))
 		self.assertFalse(list_items.too_long(self.item(caption='a' * (limit + 1))))
 
+	async def test_formatted_text_keeps_the_account_link(self):
+		peer = types.InputPeerUser(9, 1)
+		bold = dict(type='bold', offset=0, length=5)
+		for found, marks in ((dict(return_value=peer), [(types.InputMessageEntityMentionName, 0, 6)]), (dict(side_effect=ValueError), [])):
+			client = AsyncMock()
+			client.get_entity.return_value = types.User(9, first_name='سام😀x')
+			client.get_input_entity = AsyncMock(**found)
+			await item_sender.send_item(client, 7, dict(type='text', content='مرحبا بك', entities=[bold]), mention_id=9)
+			client.send_message.assert_awaited_once()
+			call = client.send_message.await_args
+			self.assertEqual(call.args, (7, 'سام😀x مرحبا بك'))
+			sent = call.kwargs['formatting_entities']
+			self.assertEqual([(type(mark), mark.offset, mark.length) for mark in sent], [*marks, (types.MessageEntityBold, 7, 5)])
+			if marks:
+				self.assertEqual(sent[0].user_id, peer)
+
 	async def test_formatting_must_fit_whole_characters(self):
-		def build(*entities, content='a😀b', mention=None, name=''):
-			return list_items.build_entities(dict(entities=list(entities)), name, '', content, '', mention)
+		def build(*entities, content='a😀b', name=''):
+			return list_items.build_entities(dict(entities=list(entities)), name, '', content, '')
 		good = dict(type='bold', offset=1, length=2)
 		mark, = build(good)
 		self.assertIsInstance(mark, types.MessageEntityBold)
@@ -403,8 +419,8 @@ class Sending(Workspace):
 		self.assertIsNone(list_items.build_entities('text', '', '', 'text', ''))
 		self.assertIsNone(list_items.build_entities(dict(entities={}), '', '', 'text', ''))
 		self.assertIsNone(list_items.build_entities(dict(entities=[]), '', '', 'text', ''))
-		mention, bold = build(good, mention=9, name='Dana ')
-		self.assertEqual((mention.offset, mention.length, bold.offset), (0, 4, 6))
+		bold, = build(good, name='Dana ')
+		self.assertEqual(bold.offset, 6)
 
 
 class Cycles(Workspace):

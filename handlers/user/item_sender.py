@@ -74,8 +74,10 @@ async def send_item(client: Client, chat_id: int, item: dict[str, Any] | str, pr
 	if parsed['type'] == 'album':
 		return await send_album(client, chat_id, parsed, mention_text, prefix, suffix, reply_to, parse_mode, valid)
 	if parsed['type'] not in ('media', 'voice', 'sticker'):
-		formatting = list_items.build_entities(parsed, mention_text, prefix, content, suffix, mention_id)
+		formatting = list_items.build_entities(parsed, mention_text, prefix, content, suffix)
 		if formatting:
+			if mention_id:
+				formatting = [*await mention_mark(client, parse_mode), *formatting]
 			return await client.send_message(chat_id, final_msg, reply_to=reply_to, formatting_entities=formatting)
 		return await client.send_message(chat_id, final_msg, reply_to=reply_to, parse_mode=parse_mode)
 	options: dict[str, Any] = dict(reply_to=reply_to)

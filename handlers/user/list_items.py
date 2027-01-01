@@ -37,7 +37,7 @@ def entity_fields(entry: dict[str, Any] | str | None) -> tuple[Any, dict[str, st
 	return (cls, {}) if cls else None
 
 
-def build_entities(item: dict[str, Any] | str, mention_text: str, prefix: str, content: str, suffix: str, mention_id: int | None = None) -> list[Any] | None:
+def build_entities(item: dict[str, Any] | str, mention_text: str, prefix: str, content: str, suffix: str) -> list[Any] | None:
 	stored = item.get('entities') if isinstance(item, dict) else None
 	if not isinstance(stored, list) or not stored:
 		return None
@@ -59,9 +59,7 @@ def build_entities(item: dict[str, Any] | str, mention_text: str, prefix: str, c
 			return None
 		cls, extra = fields
 		built.append(cls(offset=head + offset, length=length, **extra))
-	if mention_id:
-		built.insert(0, types.MessageEntityMentionName(0, utf16_len(mention_text) - 1, mention_id))
-	return built or None
+	return built
 
 
 def count_chars(text: str) -> int:

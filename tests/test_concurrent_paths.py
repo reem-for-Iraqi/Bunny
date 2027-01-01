@@ -389,10 +389,9 @@ class InFlight(screens.ScreenCase):
 		from handlers.user import list_text
 		# البند 164: الإزاحة تُبنى بعد المنشن والبادئة، والكيان خارج النص يُسقط الإرسال إلى نص صرف.
 		item = dict(type='text', content='مرحبا بك', entities=[dict(type='bold', offset=0, length=5)])
-		built = list_items.build_entities(item, 'سام ', '• ', 'مرحبا بك', '', mention_id=9)
-		self.assertIsInstance(built[0], tg_types.MessageEntityMentionName)
-		self.assertIsInstance(built[1], tg_types.MessageEntityBold)
-		self.assertEqual(built[1].offset, 6)
+		built = list_items.build_entities(item, 'سام ', '• ', 'مرحبا بك', '')
+		self.assertIsInstance(built[0], tg_types.MessageEntityBold)
+		self.assertEqual(built[0].offset, 6)
 		self.assertIsNone(list_items.build_entities(dict(item, entities=[dict(type='bold', offset=0, length=50)]), '', '', 'مرحبا بك', ''))
 		message = Row(message='سطر أول' + chr(10) + 'مرحبا بك', entities=[tg_types.MessageEntityBold(8, 5)])
 		rows = list_text.lines_with_entities(message)
