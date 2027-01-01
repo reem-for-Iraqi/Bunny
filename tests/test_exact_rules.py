@@ -215,7 +215,7 @@ class Routing(Case):
 	async def test_outgoing_words(self):
 		commands = await models.get_commands()
 		mute, unmute, kick = (commands[name] for name in ('mute_keyword', 'unmute_keyword', 'kickall_keyword'))
-		with patch.object(client_events, 'dispatch', AsyncMock()) as dispatch, patch.object(jobs, 'start', AsyncMock()) as start:
+		with patch.object(jobs, 'dispatch', AsyncMock()) as dispatch, patch.object(jobs, 'start', AsyncMock()) as start:
 			for word, feature in ((mute, 'mute'), (unmute, 'unmute')):
 				event = self.event(out=True, text=word)
 				await command_router.outgoing(event, 2)
@@ -367,8 +367,8 @@ class Reminders(Case):
 
 	async def restart(self):
 		"""What a new process sees: only the file."""
-		for name in ('users', 'tasks', 'wakes', 'views'):
-			getattr(ownership, name).clear()
+		for store in (ownership_store.users, ownership.tasks, ownership.wakes, ownership_store.views):
+			store.clear()
 		ownership_notice.working.clear()
 		ownership_store.loaded = None
 
@@ -484,7 +484,7 @@ class Reminders(Case):
 	async def test_telegram_wait_is_respected_exactly(self):
 		clock = Record(monotonic=lambda: clock.now, now=0.0)
 		client = AsyncMock(side_effect=[errors.FloodWaitError(None, capture=5), 'ok', 'ok'])
-		with patch.object(ownership_store, 'time', clock):
+		with patch.object(ownership_check, 'time', clock):
 			self.assertIsNone(await ownership_check.ask(2, client, 'x'))
 			clock.now = 5.9
 			self.assertIsNone(await ownership_check.ask(2, client, 'x'))

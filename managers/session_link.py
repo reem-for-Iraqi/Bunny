@@ -3,7 +3,7 @@ import asyncio
 import logging
 import random
 import sqlite3
-from telethon import TelegramClient, errors
+from telethon import TelegramClient, errors, functions
 from telethon.sessions import StringSession
 from database import models
 from managers import process_manager
@@ -17,6 +17,7 @@ network = None
 invalid = (errors.SessionRevokedError, errors.SessionExpiredError, errors.AuthKeyUnregisteredError)
 # البند 188: سبب واضح لكل حالة لا تفيد معها إعادة المحاولة.
 closed = dict.fromkeys(invalid, 'expired')
+closed.update(((errors.AuthKeyDuplicatedError, 'duplicated'), (errors.UserDeactivatedBanError, 'banned'), (errors.UserDeactivatedError, 'deactivated')))
 temporary = (OSError, EOFError, errors.TimedOutError, errors.ServerError, errors.FloodWaitError, errors.FloodPremiumWaitError)
 
 
@@ -92,3 +93,26 @@ async def read_session(user_id):
 				logging.warning('Session storage temporarily unavailable: %s', type(exc).__name__)
 			await asyncio.sleep(delays[min(failures, len(delays)-1)])
 			failures += 1
+
+
+async def sign_out(user_id, value):
+	"""تسجيل الخروج ثم التحقق باتصال ثانٍ. يعيد True إذا أكد تيليجرام أن الجلسة انتهت."""
+	client = make_client(value)
+	try:
+		await client.connect()
+		await client(functions.auth.LogOutRequest())
+	except Exception:
+		logging.warning("Logout needs verification for %s", user_id)
+	finally:
+		await disconnect(client)
+	probe = make_client(value)
+	try:
+		await probe.connect()
+		await probe(functions.updates.GetStateRequest())
+	except invalid:
+		return True
+	except Exception as e:
+		logging.warning("Logout unconfirmed: %s", type(e).__name__)
+	finally:
+		await disconnect(probe)
+	return False

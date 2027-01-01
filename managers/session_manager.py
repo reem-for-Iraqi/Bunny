@@ -4,7 +4,7 @@ import asyncio
 import logging
 import sqlite3
 from weakref import WeakValueDictionary
-from telethon import errors, functions
+from telethon import functions
 from database import models, db, vault
 from managers import process_manager, keep_online, linking, ownership
 from utils.ui import send_notification, set_state, last_messages
@@ -21,7 +21,6 @@ def tracked_users():
 
 locks = WeakValueDictionary()
 bot_client = None
-session_link.closed.update(((errors.AuthKeyDuplicatedError, 'duplicated'), (errors.UserDeactivatedBanError, 'banned'), (errors.UserDeactivatedError, 'deactivated')))
 retiring = set()
 
 
@@ -239,25 +238,8 @@ async def logout_client(user_id):
 		row = await db.fetchone("SELECT session_string FROM sessions WHERE user_id = ?", (user_id,))
 		if not row:
 			return False
-		value = vault.decrypt(user_id, row[0])
-		client = session_link.make_client(value)
-		try:
-			await client.connect()
-			await client(functions.auth.LogOutRequest())
-		except Exception:
-			logging.warning("Logout needs verification for %s", user_id)
-		finally:
-			await session_link.disconnect(client)
-		probe = session_link.make_client(value)
-		try:
-			await probe.connect()
-			await probe(functions.updates.GetStateRequest())
-		except session_link.invalid:
-			return await db.run(lambda conn: conn.execute(
-				"DELETE FROM sessions WHERE user_id = ? AND session_string = ? AND logout_pending = 1", (user_id, row[0])
-			).rowcount == 1)
-		except Exception as e:
-			logging.warning("Logout unconfirmed: %s", type(e).__name__)
-		finally:
-			await session_link.disconnect(probe)
-		return False
+		if not await session_link.sign_out(user_id, vault.decrypt(user_id, row[0])):
+			return False
+		return await db.run(lambda conn: conn.execute(
+			"DELETE FROM sessions WHERE user_id = ? AND session_string = ? AND logout_pending = 1", (user_id, row[0])
+		).rowcount == 1)

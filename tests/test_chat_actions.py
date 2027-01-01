@@ -467,8 +467,8 @@ class Muting(Actions):
 			self.assertIs(await mute_incoming.process_mute_incoming(event, ME), True)
 			event.delete.assert_awaited_once_with()
 		self.assertEqual(self.replies(), ['Dana one', 'Dana two', 'Dana three'])
-		for store in ('pending', 'checking', 'sequence', 'numbers', 'locks'):
-			self.assertFalse(getattr(mute_incoming, store), store)
+		for module, store in ((mute_incoming, 'pending'), (mute_incoming, 'checking'), (mute_incoming, 'locks'), (mute_order, 'sequence'), (mute_order, 'numbers')):
+			self.assertFalse(getattr(module, store), store)
 
 	async def test_no_reply_without_deletion_or_preference(self):
 		failed = self.incoming(fail=OSError())
@@ -523,8 +523,8 @@ class Muting(Actions):
 
 	async def test_revoking_affects_only_the_named_member(self):
 		def fill():
-			for store in ('checking', 'confirm', 'queues', 'pending'):
-				getattr(mute_incoming, store).clear()
+			for store in (mute_incoming.checking, mute_confirm.confirm, mute_incoming.queues, mute_incoming.pending):
+				store.clear()
 			for uid in (1, ME, 3):
 				mute_incoming.checking[uid] = (uid, CHAT, OTHER)
 				mute_confirm.confirm[uid] = dict(user_id=uid)

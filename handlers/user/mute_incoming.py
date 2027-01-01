@@ -160,6 +160,24 @@ async def deliver(event, key, settings):
 				queues[key] = finished[queue.ready]
 
 
+async def answer(event, key, settings, target_id, ticket=None):
+	# R17: مهمة الرد تُسجَّل وتُنظَّف في مكان واحد، والإلغاء لا يُبتلع.
+	task = asyncio.create_task(reply(event, key, settings, target_id))
+	task.target_id = target_id
+	pending[task] = key
+	if ticket is not None:
+		checking.pop(ticket)
+	try:
+		await task
+	except asyncio.CancelledError:
+		if asyncio.current_task().cancelling():
+			raise
+	except Exception as e:
+		logging.warning("Mute reply failed: %s", type(e).__name__)
+	finally:
+		pending.pop(task, None)
+
+
 async def confirm_group(record):
 	if record.get('command'):
 		return await mute_confirm.accept_mute(record)
@@ -175,18 +193,7 @@ async def confirm_group(record):
 	event = SimpleNamespace(client=record['client'], chat_id=record['chat_id'], sender_id=None,
 		message=SimpleNamespace(id=record['message_id']))
 	key = (record['user_id'], record['chat_id'], settings['active_list_id'])
-	task = asyncio.create_task(reply(event, key, settings, record['target_id']))
-	task.target_id = record['target_id']
-	pending[task] = key
-	try:
-		await task
-	except asyncio.CancelledError:
-		if asyncio.current_task().cancelling():
-			raise
-	except Exception as e:
-		logging.warning("Mute reply failed: %s", type(e).__name__)
-	finally:
-		pending.pop(task, None)
+	await answer(event, key, settings, record['target_id'])
 
 
 async def process_mute_incoming(event, db_user_id: int, *, reply_enabled: bool = True) -> bool:
@@ -204,25 +211,12 @@ async def process_mute_incoming(event, db_user_id: int, *, reply_enabled: bool =
 
 
 async def send_reply(event, db_user_id, chat_id, target_id, settings, ticket):
-	# R17: مهمة الرد تُسجَّل وتُنظَّف في مكان واحد، والإلغاء لا يُبتلع.
 	key = (db_user_id, chat_id, settings['active_list_id'])
 	# R06: الرد ينتظر دوره قبل إنشاء المهمة، فلا يسبق ردُّ رسالةٍ متأخرةٍ ردَّ رسالةٍ أقدم.
 	entry = mute_order.numbers.get(ticket)
 	if entry is not None:
 		await mute_order.turn((db_user_id, chat_id, target_id), entry[1])
-	task = asyncio.create_task(reply(event, key, settings, target_id))
-	task.target_id = target_id
-	pending[task] = key
-	checking.pop(ticket)
-	try:
-		await task
-	except asyncio.CancelledError:
-		if asyncio.current_task().cancelling():
-			raise
-	except Exception as e:
-		logging.warning("Mute reply failed: %s", type(e).__name__)
-	finally:
-		pending.pop(task, None)
+	await answer(event, key, settings, target_id, ticket)
 
 
 async def handle_muted(event, db_user_id: int, ticket, reply_enabled: bool, target_id) -> bool:

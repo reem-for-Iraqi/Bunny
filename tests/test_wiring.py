@@ -15,7 +15,7 @@ from database import db, models, restore
 from handlers.common import guide, start
 from handlers.owner import advanced, commands, members
 from handlers.owner import backup_job
-from handlers.user import (auth, block_transfer, draft_downloads, lists, monitor, mute, settings)
+from handlers.user import (auth, block_transfer, draft_downloads, lists, monitor, monitor_notices, mute, settings)
 from handlers.user.report import REPORT_COMMENT, REPORT_LINKS, flow
 from managers import (backups, client_events, health, linking, list_notices, ownership, permissions, profile,
 	recovery, session_manager as sessions)
@@ -109,7 +109,7 @@ BUTTONS = [
 	(b'report_skip_' + b'a' * 12, flow, 'skip'), (b'report_stop', flow, 'stop'),
 	(b'monitor_dashboard', monitor, 'monitor_dashboard'), (b'monitor_manage_4', monitor, 'manage_user_dashboard'),
 	(b'monitor_toggle_4', monitor, 'toggle_monitor_status'), (b'monitor_delete_4', monitor, 'delete_monitored_user'),
-	(b'monitor_add', monitor, 'add_monitor_start'), (b'delnotif', monitor, 'delete_notification'),
+	(b'monitor_add', monitor, 'add_monitor_start'), (b'delnotif', monitor_notices, 'delete_notification'),
 	(b'advanced_menu', advanced, 'handle'),
 ]
 FORMS = [
@@ -399,7 +399,7 @@ class Entry(unittest.TestCase):
 			order.clear()
 			with (patch.object(restore, 'read_marker', return_value=pending),
 					patch.object(main.startup, 'restore_report', AsyncMock(side_effect=lambda: order.append('restore'))),
-					patch('utils.setup_env.prepare_storage', side_effect=lambda first: order.append(('storage', first))),
+					patch('utils.install_storage.prepare_storage', side_effect=lambda first: order.append(('storage', first))),
 					patch.object(main, 'main', AsyncMock(side_effect=lambda: order.append('main'))),
 					patch.object(logger, 'close', side_effect=lambda: order.append('log'))):
 				main.run(True)
@@ -408,7 +408,7 @@ class Entry(unittest.TestCase):
 	def test_logs_close_when_startup_fails(self):
 		with (patch.object(restore, 'read_marker', return_value={}), patch.object(logger, 'close') as close,
 				patch.object(main.startup, 'restore_report', AsyncMock(side_effect=ValueError)),
-				patch('utils.setup_env.prepare_storage') as storage, self.assertRaises(ValueError)):
+				patch('utils.install_storage.prepare_storage') as storage, self.assertRaises(ValueError)):
 			main.run(False)
 		storage.assert_not_called()
 		close.assert_called_once_with()
