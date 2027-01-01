@@ -1,3 +1,4 @@
+import asyncio
 import json
 import logging
 import sqlite3
@@ -37,6 +38,8 @@ DONE = 'done'
 
 # R07: الحجز الحيّ يمنع محاولة ثانية، والحجز المهجور قبل الإرسال يُستعاد بعد مهلة.
 RESERVATION_TTL = 300
+# إشعارات تُعالج الآن في هذه العملية.
+live: set[tuple[int, int]] = set()
 
 
 def load_states(raw: Any) -> dict[str, dict[str, Any]]:
@@ -73,6 +76,10 @@ def save_states(conn: sqlite3.Connection, user_id: int, states: dict[str, dict[s
 	keep = sorted(states.items(), key=lambda item: int(item[0]) if str(item[0]).isdigit() else 0)[-128:]
 	conn.execute("UPDATE settings SET recent_transfers = ? WHERE user_id = ?", (json.dumps(dict(keep)), user_id))
 
+def stored_states(conn: sqlite3.Connection, user_id: int) -> dict[str, dict[str, Any]]:
+	row = conn.execute("SELECT recent_transfers FROM settings WHERE user_id = ?", (user_id,)).fetchone()
+	return load_states(row[0]) if row else {}
+
 def reservation(user_id: int, mid: int) -> Callable[..., Any]:
 	def reserve(conn: sqlite3.Connection) -> bool:
 		row = conn.execute("SELECT recent_transfers FROM settings JOIN users USING(user_id) WHERE user_id = ? AND block_transfer = 1 AND is_active = 1 AND is_approved = 1 AND is_paused = 0", (user_id,)).fetchone()
@@ -87,8 +94,7 @@ def reservation(user_id: int, mid: int) -> Callable[..., Any]:
 
 def marking(user_id: int, mid: int, state: str) -> Callable[..., Any]:
 	def update(conn: sqlite3.Connection) -> bool:
-		row = conn.execute("SELECT recent_transfers FROM settings WHERE user_id = ?", (user_id,)).fetchone()
-		states = load_states(row[0]) if row else {}
+		states = stored_states(conn, user_id)
 		states[str(mid)] = dict(state=state, at=time.time())
 		save_states(conn, user_id, states)
 		return True
@@ -102,21 +108,31 @@ async def check_block_transfer(event: Event, db_user_id: int) -> bool:
 	data = None if match else foreign_button(msg)
 	if not data and (not match or not match[2]):
 		return True
+	try:
+		ready = await prepare(event, msg, db_user_id, match, data)
+	except asyncio.CancelledError:
+		# البند 208: لم يُرسل شيء بعد، فيُحرَّر الحجز ليُعالج الإشعار كالمعتاد بعد رجوع الاتصال.
+		await db.run(releasing(db_user_id, msg.id))
+		raise
+	return await settle(event.client, ready[0], msg, db_user_id, *ready[1:]) if ready else True
+
+async def prepare(event: Event, msg: Any, db_user_id: int, match: Any, data: bytes | None) -> tuple[Any, Any, Any] | None:
+	"""الحجز وكل ما يسبق الضغط. None إذا انتهت المعالجة هنا."""
 	if not await db.run(reservation(db_user_id, msg.id)):
-		return True
+		return None
 	try:
 		peer = await event.get_input_chat()
 	except Exception:
-		return await unreachable(db_user_id, msg)
+		await unreachable(db_user_id, msg)
+		return None
 	if match:
-		found = await previous_owner.lookup(event.client, msg, db_user_id, match)
-	else:
-		match, found = await translate(event.client, msg, db_user_id, data)
-		if not match:
-			await db.run(marking(db_user_id, msg.id, DONE))
-			warn(msg)
-			return True
-	return await settle(event.client, peer, msg, db_user_id, match, found)
+		return peer, match, await previous_owner.lookup(event.client, msg, db_user_id, match)
+	match, found = await translate(event.client, msg, db_user_id, data)
+	if not match:
+		await db.run(marking(db_user_id, msg.id, DONE))
+		warn(msg)
+		return None
+	return peer, match, found
 
 async def translate(client: Client, msg: Any, user_id: int, data: bytes | None) -> tuple[Any, tuple[Any, tuple[Any, ...]] | None]:
 	"""البند 186: لا ضغط على زر بلغة غير محفوظة إلا بعد إثبات نقل محادثة واحدة بعينها."""
@@ -133,25 +149,37 @@ async def translate(client: Client, msg: Any, user_id: int, data: bytes | None) 
 async def settle(client: Client, peer: Any, msg: Any, db_user_id: int, match: Any, found: tuple[Any, str | tuple[int, Any]] | None) -> bool:
 	from managers import session_manager
 	bot = session_manager.bot_client
-	await db.run(marking(db_user_id, msg.id, RUNNING))
-	settled = await reject(client, peer, msg, db_user_id, match, found)
-	await db.run(marking(db_user_id, msg.id, DONE if settled else RUNNING))
+	live.add((db_user_id, msg.id))
+	try:
+		await db.run(marking(db_user_id, msg.id, RUNNING))
+		settled = await reject(client, peer, msg, db_user_id, match, found)
+		# نتيجة مجهولة نُبّه عنها صاحبها منتهية أيضًا، فلا تبقى RUNNING إلا لمعالجة انقطعت.
+		await db.run(marking(db_user_id, msg.id, DONE))
+	finally:
+		live.discard((db_user_id, msg.id))
 	# الاحتواء له تنبيهه المستقل، ولا يُعرض كنجاح للرفض.
 	if settled not in (None, CONTAINED) and bot and found:
 		await previous_owner.notify(bot, client, db_user_id, match[1], found[1])
 	return True
 
+def releasing(user_id: int, mid: int) -> Callable[..., Any]:
+	# R07: يُحرَّر ما لم يُرسل له شيء وحده، فيُعاد فورًا بلا انتظار مهلة.
+	def release(conn: sqlite3.Connection) -> None:
+		states = stored_states(conn, user_id)
+		if states.get(str(mid), {}).get('state') == RESERVED:
+			states.pop(str(mid), None)
+			save_states(conn, user_id, states)
+	return release
+
+async def interrupted(user_id: int, mid: int) -> bool:
+	"""البند 208: ضغطة أُرسلت وانقطع ما بعدها، فلم تصل نتيجتها ولا تنبيهها."""
+	if (user_id, mid) in live:
+		return False
+	states = await db.run(lambda conn: stored_states(conn, user_id), False)
+	return states.get(str(mid), {}).get('state') == RUNNING
+
 async def unreachable(db_user_id: int, msg: Any) -> bool:
-	# R07: فشل محلي قبل أي إرسال يُحرّر الحجز، فيُعاد فوراً بلا انتظار مهلة.
-	# R17: الدالة تجمع التحرير والتنبيه في مكان واحد.
-	def release(conn: sqlite3.Connection) -> bool:
-		row = conn.execute("SELECT recent_transfers FROM settings WHERE user_id = ?", (db_user_id,)).fetchone()
-		states = load_states(row[0]) if row else {}
-		if states.get(str(msg.id), {}).get('state') == RESERVED:
-			states.pop(str(msg.id), None)
-			save_states(conn, db_user_id, states)
-		return True
-	await db.run(release)
+	await db.run(releasing(db_user_id, msg.id))
 	await send_notification(db_user_id, i18n.text(db_user_id, 'block_transfer.inspect'), urgent=True)
 	await critical('owner.transfer_fault', db_user_id)
 	return True

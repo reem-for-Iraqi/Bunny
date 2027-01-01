@@ -335,7 +335,7 @@ class Guard(Setup):
 
 	async def test_final_state_and_messages_follow_the_result(self):
 		key = str(self.client.msg.id)
-		for settled, state, told in ((transfer_delete.REJECTED, 'done', 1), (block_transfer.CONTAINED, 'done', 0), (transfer_delete.DELETED, 'done', 1), (None, 'running', 0)):
+		for settled, state, told in ((transfer_delete.REJECTED, 'done', 1), (block_transfer.CONTAINED, 'done', 0), (transfer_delete.DELETED, 'done', 1), (None, 'done', 0)):
 			await db.execute("UPDATE settings SET recent_transfers=NULL WHERE user_id=2")
 			with patch.object(block_transfer, 'reject', AsyncMock(return_value=settled)), patch.object(previous_owner, 'lookup', AsyncMock(return_value=('chat', 'proof'))), \
 					patch.object(previous_owner, 'notify', AsyncMock()) as notify, patch.object(session_manager, 'bot_client', 'bot'):
@@ -344,6 +344,36 @@ class Guard(Setup):
 			self.assertEqual(notify.await_count, told, settled)
 			if told:
 				notify.assert_awaited_once_with('bot', self.client, 2, 'تجربة', 'proof')
+
+	async def cut(self, **patches):
+		"""The session stops while the patched step is waiting."""
+		reached = asyncio.Event()
+
+		async def wait(*args, **kwargs):
+			reached.set()
+			await asyncio.Event().wait()
+		(module, name), = patches.items()
+		with patch.object(dict(owner=previous_owner, guard=block_transfer, client=self.client)[module], name, wait):
+			work = asyncio.create_task(self.receive())
+			await reached.wait()
+			work.cancel()
+			await asyncio.gather(work, return_exceptions=True)
+			self.assertTrue(work.cancelled())
+		self.assertFalse(block_transfer.live)
+
+	async def test_interrupted_before_pressing_is_open_again(self):
+		await self.cut(owner='lookup')
+		self.assertEqual(await self.recorded(), {})
+		self.assertIs(await block_transfer.interrupted(2, self.client.msg.id), False)
+
+	async def test_interrupted_after_pressing_is_remembered_only_then(self):
+		key = self.client.msg.id
+		await self.cut(guard='verify')
+		self.assertEqual((await self.recorded())[str(key)]['state'], 'running')
+		self.assertIs(await block_transfer.interrupted(2, key), True)
+		self.notice.assert_not_awaited()
+		with patch.object(block_transfer, 'live', {(2, key)}):
+			self.assertIs(await block_transfer.interrupted(2, key), False)
 
 	async def test_unverifiable_result_is_never_success(self):
 		msg = self.client.msg

@@ -48,7 +48,9 @@ async def review(client: Client, uid: int, msg: Any) -> None:
 	match = classify_quietly(msg)
 	if not match and not foreign_button(msg):
 		return
-	if recent(msg):
+	if await block_transfer.interrupted(uid, msg.id):
+		await remind(client, uid, msg, match, resumed=True)
+	elif recent(msg):
 		event = SimpleNamespace(client=client, message=msg, get_input_chat=lambda: client.get_input_entity(SERVICE))
 		await block_transfer.check_block_transfer(event, uid)
 	elif 0 <= (datetime.now(UTC) - msg.date).total_seconds() <= OLDEST:
@@ -72,10 +74,10 @@ async def still_owned(client: Client, uid: int, msg: Any, match: tuple[str, str,
 	return None
 
 
-async def remind(client: Client, uid: int, msg: Any, match: tuple[str, str, bytes] | None) -> None:
-	"""لا إجراء على نقل قديم: إشعار واحد، والقرار لصاحب الحساب."""
+async def remind(client: Client, uid: int, msg: Any, match: tuple[str, str, bytes] | None, resumed: bool = False) -> None:
+	"""لا إجراء على نقل قديم أو ضغطة لم تُعرف نتيجتها: إشعار واحد، والقرار لصاحب الحساب."""
 	chat = await still_owned(client, uid, msg, match)
-	if not chat or not await db.run(block_transfer.reservation(uid, msg.id)):
+	if not chat or not (resumed or await db.run(block_transfer.reservation(uid, msg.id))):
 		return
 	sent = await send_notification(uid, i18n.text(uid, 'block_transfer.missed', name=chat.title), urgent=True)
 	if sent:

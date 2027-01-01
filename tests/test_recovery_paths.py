@@ -76,6 +76,28 @@ class CatchUp(Setup):
 	async def recorded(self):
 		return json.loads((await models.get_settings(2))['recent_transfers'] or '{}')
 
+	async def test_unfinished_press_is_reported_once_without_another_press(self):
+		for seconds in (20, 7200):
+			msg = self.old()
+			for item in (msg, self.client.log, self.client.former):
+				item.date = START - timedelta(seconds=seconds)
+			await db.run(block_transfer.marking(2, msg.id, 'running'))
+			self.client.calls.clear()
+			self.sent.reset_mock()
+			with patch.object(block_transfer, 'check_block_transfer', AsyncMock()) as check:
+				self.assertEqual(await self.read(), [self.missed()])
+				check.assert_not_awaited()
+				self.assertEqual({type(call) for call in self.client.calls}, {functions.channels.GetParticipantRequest})
+				self.assertEqual((await self.recorded())[str(msg.id)]['state'], 'done')
+				self.sent.reset_mock()
+			if seconds > 180:
+				self.assertEqual(await self.read(), [])
+
+	async def test_unfinished_press_is_silent_when_ownership_is_gone(self):
+		self.client.owner = types.ChannelParticipant(2, START)
+		await db.run(block_transfer.marking(2, self.client.msg.id, 'running'))
+		self.assertEqual(await self.read(), [])
+
 	async def test_undelivered_report_is_tried_again_later(self):
 		self.sent.return_value = None
 		await self.read()
