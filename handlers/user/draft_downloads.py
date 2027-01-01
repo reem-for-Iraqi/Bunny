@@ -4,6 +4,8 @@ import logging
 from collections.abc import Callable
 from typing import Any
 
+from handlers.user.list_albums import MAX_ALBUM_PARTS
+from handlers.user.list_items import album_parts
 from utils import ui
 from utils.kinds import Event
 
@@ -52,7 +54,40 @@ async def fill(event: Event, data: dict[str, Any], index: int, download: Any, pr
 		if len(items) != 1:
 			data.setdefault('expanded', {})[index] = items
 			data['adjustment'] = data.get('adjustment', 0) + len(items) - 1
+	note_group(event, data, index, items)
 	return bool(items)
+
+
+def note_group(event: Event, data: dict[str, Any], index: int, items: list[Any]) -> None:
+	groups = data.setdefault('groups', {})
+	groups.pop(index, None)
+	grouped = getattr(getattr(event, 'message', None), 'grouped_id', None)
+	if grouped is not None and len(items) == 1 and items[0]['type'] != 'text':
+		groups[index] = grouped
+
+
+def repeated(data: dict[str, Any], grouped: int) -> bool:
+	"""البند 209: جزء وصل بعد إغلاق ألبومه. يُحسب معه ولا يزيد العدد."""
+	seen = data.setdefault('albums', set())
+	if grouped not in seen:
+		seen.add(grouped)
+		return False
+	data['adjustment'] = data.get('adjustment', 0) - 1
+	data['correction'] = data.get('correction', 0) - 1
+	return True
+
+
+def join_groups(data: dict[str, Any], expanded: dict[int, list[Any]]) -> None:
+	"""الأجزاء المتأخرة تلحق بألبومها الأول قبل الحفظ، ما لم يتجاوز حد تيليجرام."""
+	first: dict[int, int] = {}
+	for index, grouped in sorted(data.pop('groups', {}).items()):
+		start = first.setdefault(grouped, index)
+		if start == index:
+			continue
+		parts = [part for slot in (start, index) for part in album_parts(data['items'][slot]) or [data['items'][slot]]]
+		if len(parts) <= MAX_ALBUM_PARTS:
+			data['items'][start] = {'type': 'album', 'parts': parts}
+			expanded[index] = []
 
 
 def count(data: dict[str, Any], added: int) -> int:
@@ -68,6 +103,8 @@ async def finish(data: dict[str, Any]) -> None:
 		await asyncio.wait(tuple(data['downloads']))
 	if 'downloads' in data:
 		expanded = data.pop('expanded', {})
+		join_groups(data, expanded)
+		data.pop('albums', None)
 		if expanded:
 			data['items'] = [item for index, slot in enumerate(data['items']) for item in expanded.get(index, (slot,))]
 		data.pop('downloads')

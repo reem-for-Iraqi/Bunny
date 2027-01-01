@@ -1,5 +1,8 @@
 """تجميع أجزاء الألبوم المرسل إلى البوت قبل حفظه."""
 import asyncio
+import time
+from collections.abc import Iterator
+from contextlib import contextmanager
 from types import SimpleNamespace
 from typing import Any
 
@@ -7,6 +10,8 @@ from utils.kinds import Event
 
 # R11: مدخل البوت يستقبل NewMessage لا AlbumEvent، فتُجمَّع أجزاء الألبوم هنا بمعرّف المجموعة.
 BOT_ALBUM_DELAY = 0.4
+# أقصى انتظار لألبوم واحد، فلا يتأخر الحفظ بسببه.
+ALBUM_WAIT = 10
 MAX_ALBUM_PARTS = 10
 bot_albums: dict[Any, Any] = {}
 
@@ -27,8 +32,32 @@ def drop_album(key: str | tuple[int, int, int]) -> dict[str, Any]:
 	return entry
 
 
+@contextmanager
+def handling(entry: dict[str, Any]) -> Iterator[None]:
+	"""الأجزاء تُعالج واحدًا بعد الآخر، فلا يُحسب زمن طلبات الجزء الحالي من مدة الهدوء."""
+	entry['busy'] += 1
+	try:
+		yield
+	finally:
+		entry['busy'] -= 1
+		entry['last'] = time.monotonic()
+
+
+async def quiet(entry: dict[str, Any]) -> None:
+	"""البند 209: ينتهي الألبوم بسكوت قصير بعد آخر جزء، أو باكتماله."""
+	end = time.monotonic() + ALBUM_WAIT
+	while len(entry['parts']) < MAX_ALBUM_PARTS:
+		now = time.monotonic()
+		left = entry['last'] + BOT_ALBUM_DELAY - now
+		if now >= end or (left <= 0 and not entry['busy']):
+			return
+		await asyncio.sleep(min(max(left, .05), end - now))
+
+
 async def flush_album(key: str | tuple[int, int, int]) -> Any:
-	await asyncio.sleep(BOT_ALBUM_DELAY)
+	entry = bot_albums.get(key)
+	if entry:
+		await quiet(entry)
 	entry = bot_albums.pop(key, None)
 	if not entry:
 		return None

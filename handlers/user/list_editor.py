@@ -1,4 +1,5 @@
 import asyncio
+import time
 import uuid
 from collections.abc import Callable, Coroutine
 from functools import wraps
@@ -90,7 +91,7 @@ async def buffer_album_part(event: Event, client: Client, data: dict[str, Any], 
 		task = draft_downloads.enqueue(event, data, list_media.download_album, lambda: list_albums.flush_album(key))
 		if not task:
 			return await show_count(event, client, data, 'failed', draft_downloads.count(data, 0))
-		entry = dict(parts=[], ids=set(), data=data, client=client, task=task)
+		entry = dict(parts=[], ids=set(), data=data, client=client, task=task, busy=0, last=time.monotonic())
 		list_albums.bot_albums[key] = entry
 		task.add_done_callback(lambda done: list_albums.release_album(key, done))
 	mid = getattr(event.message, 'id', None)
@@ -100,9 +101,11 @@ async def buffer_album_part(event: Event, client: Client, data: dict[str, Any], 
 	if mid is not None:
 		entry['ids'].add(mid)
 	entry['parts'].append(event)
-	await event.delete()
-	if first and get_data(event.sender_id) is data:
-		await show_count(event, client, data, 'media_added', draft_downloads.count(data, 1))
+	late = first and draft_downloads.repeated(data, grouped)
+	with list_albums.handling(entry):
+		await event.delete()
+		if first and not late and get_data(event.sender_id) is data:
+			await show_count(event, client, data, 'media_added', draft_downloads.count(data, 1))
 	return None
 
 

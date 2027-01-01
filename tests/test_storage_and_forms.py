@@ -407,7 +407,7 @@ class ListForms(ScreenCase):
 	def hold_albums(self):
 		"""The album timer fires when the test says so, so a slow machine cannot close the album early."""
 		ready = asyncio.Event()
-		self.enterContext(patch.object(list_albums, 'asyncio', Record(sleep=lambda delay: ready.wait(), gather=asyncio.gather)))
+		self.enterContext(patch.object(list_albums, 'quiet', lambda entry: ready.wait()))
 		return ready
 
 	async def test_album_parts_wait_for_each_other_before_saving(self):
@@ -431,6 +431,49 @@ class ListForms(ScreenCase):
 		self.assertEqual(seen, [[7, 9]])
 		self.assertEqual(json.loads((await models.get_lists(2))[0]['content']), [dict(type='text', content='joined')])
 		self.assertFalse(list_albums.bot_albums)
+
+	async def album(self, pace, count=10, late=()):
+		"""One album through the real per-member order, with every Telegram call taking the given time."""
+		data = dict(items=[], name='x')
+		ui.set_state(2, 'list_ask_content', data)
+		gate = asyncio.Lock()
+
+		async def slow(*args, **kwargs):
+			await asyncio.sleep(pace)
+			return Record(id=5)
+
+		async def download(part, draft):
+			return [dict(type='media', file_path=str(part.message.id))]
+
+		async def receive(mid):
+			async with gate:
+				part = self.typed(mid=mid, grouped=70, media='photo')
+				part.delete = slow
+				await list_editor.add_content(part, self.bot, data, '')
+		with patch.object(list_media, 'download', download), patch.object(self.bot, 'send_message', slow), patch.object(self.bot, 'edit_message', slow), \
+				patch.object(list_albums, 'BOT_ALBUM_DELAY', .05):
+			await asyncio.gather(*(receive(mid) for mid in range(1, count + 1)))
+			for mid in late:
+				await list_albums.flush_pending(2)
+				await self.reach(lambda: not data['downloads'])
+				await receive(mid)
+			shown = draft_downloads.count(data, 0)
+			await draft_downloads.finish(data)
+		return shown, [[int(part['file_path']) for part in item.get('parts', [item])] for item in data['items']]
+
+	async def test_album_stays_whole_at_any_connection_speed(self):
+		for pace in (0, .03, .12):
+			self.assertEqual(await self.album(pace), (1, [list(range(1, 11))]), pace)
+
+	async def test_late_part_joins_its_album_without_raising_the_count(self):
+		self.assertEqual(await self.album(0, 3, (4, 5)), (1, [[1, 2, 3, 4, 5]]))
+
+	async def test_album_wait_is_bounded(self):
+		entry = dict(parts=[], busy=1, last=0)
+		with patch.object(list_albums, 'ALBUM_WAIT', .05):
+			await asyncio.wait_for(list_albums.quiet(entry), 1)
+		entry['parts'] = [0] * list_albums.MAX_ALBUM_PARTS
+		await asyncio.wait_for(list_albums.quiet(entry), .5)
 
 	async def test_album_of_a_new_draft_drops_the_old_one(self):
 		ready = self.hold_albums()
