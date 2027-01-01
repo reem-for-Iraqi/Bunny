@@ -23,7 +23,7 @@
 	{"tests": ["test_recovery.Recovery.test_corrupt"], "edits": [["database/restore.py", "\t\tdata, files, _ = archive.verify(path, stage)", "\t\ttry:\n\t\t\tdata, files, _ = archive.verify(path, stage)\n\t\texcept Exception:\n\t\t\treturn"]]},
 	{"tests": ["test_recovery.Recovery.test_no_confirmation"], "edits": [["managers/recovery.py", "\t\traise ValueError('Expired')", "\t\treturn False"]]},
 	{"tests": ["test_recovery.Recovery.test_pending_record_carries_identity_without_content"], "edits": [["database/restore.py", "\t\tpayload[\"after\"] = after", "\t\tpayload[\"after\"] = before"]]},
-	{"tests": ["test_reliability.Reliability.test_complexity_limits"], "edits": [["tests/check_quality.py", "int(score[1]) <= LEGACY.get(key, 10)", "int(score[1]) <= LEGACY.get(key, 10) + 1"]]},
+	{"tests": ["test_release.Limits.test_complexity_has_no_exceptions"], "edits": [["tests/check_quality.py", "int(score[1]) <= COMPLEXITY)", "int(score[1]) <= COMPLEXITY + 1)"]]},
 	{"tests": ["test_reliability.Reliability.test_ignore"], "edits": [[".gitignore", "*.bunny\n", ""]]},
 	{"tests": ["test_reliability.Reliability.test_ram"], "edits": [["managers/health.py", "\t\treturn round(psutil.Process().memory_info().rss / 1048576, 1)", "\t\treturn round(-psutil.Process().memory_info().rss / 1048576, 1)"]]},
 	{"tests": ["test_reliability.Reliability.test_shutdown_logs_stubborn_task"], "edits": [["main.py", "'Shutdown unfinished: %s', task.get_name()", "'Shutdown unfinished'"]]},

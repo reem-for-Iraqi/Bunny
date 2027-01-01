@@ -33,12 +33,31 @@ class Release(unittest.TestCase):
 			self.assertIn(placeholder, workflow)
 
 
-class Complexity(unittest.TestCase):
-	def test_legacy_entries_still_exist(self):
-		# Item 132: an exception that names a function the code no longer has is dead weight.
-		for path, name in check_quality.LEGACY:
-			source = (ROOT / path).read_text(encoding='utf-8')
-			self.assertIn(f'def {name}(', source, path)
+class Limits(unittest.TestCase):
+	def test_complexity_has_no_exceptions(self):
+		for score, accepted in ((9, True), (10, True), (11, False), (100, False)):
+			self.assertEqual(check_quality.within_limit(f'`name` is too complex ({score} > 10)'), accepted)
+		self.assertFalse(check_quality.within_limit('unreadable'))
+
+	def test_file_sizes(self):
+		large = next(iter(check_quality.LARGE_FILES))
+		for name, lines, accepted in (('a.py', 250, True), ('a.py', 251, False), (large, 251, True), (large, 300, True), (large, 301, False), (large, 250, False)):
+			with self.subTest(name=name, lines=lines):
+				self.assertEqual(check_quality.size_problem(name, lines) is None, accepted)
+		for name, reason in check_quality.LARGE_FILES.items():
+			self.assertTrue((ROOT / name).is_file())
+			self.assertGreater(len(reason), 20)
+
+	def test_function_length(self):
+		def tree(lines):
+			return ast.parse('async def work():\n' + '\tcall()\n' * (lines - 1))
+		self.assertEqual(check_quality.long_functions(tree(50)), [])
+		self.assertEqual(check_quality.long_functions(tree(51)), [('work', 51)])
+
+	def test_every_bot_file_is_measured(self):
+		names = {path.as_posix() for path in check_quality.sources()}
+		self.assertLessEqual({'main.py', 'config.py', 'bootstrap.py', 'prepare.py', 'handlers/user/delete/tasks.py'}, names)
+		self.assertFalse([name for name in names if name.startswith(('tests/', 'docs/'))])
 
 
 class Duplicates(unittest.TestCase):
@@ -54,6 +73,18 @@ class Duplicates(unittest.TestCase):
 		first = self.function('def f(c):\n    return c.send_message(1, 2)\n')
 		second = self.function('def g(c):\n    return c.send_file(1, 2)\n')
 		self.assertNotEqual(check_quality.shape(first), check_quality.shape(second))
+
+
+	def test_copied_lines_are_found_anywhere(self):
+		block = ''.join(f'\tstep({number})\n' for number in range(5))
+		shorter = ''.join(f'\tstep({number})\n' for number in range(4))
+		def found(*texts):
+			return check_quality.repeated_blocks(list(enumerate(texts)))
+		self.assertEqual(found('def a():\n' + block, '# note\ndef b():\n' + block), [((0, 2), (1, 3))])
+		self.assertEqual(len(found('def a():\n' + block + 'def b():\n' + block)), 1)
+		self.assertEqual(found('def a():\n' + shorter, 'def b():\n' + shorter), [])
+		imports = ''.join(f'import part{number}\n' for number in range(6))
+		self.assertEqual(found(imports, imports), [])
 
 
 class Coverage(unittest.TestCase):

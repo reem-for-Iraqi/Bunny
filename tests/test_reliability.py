@@ -15,7 +15,6 @@ from database import db, media, models, snapshots
 from handlers.owner import backup_job
 from handlers.user import interaction_reply, list_text, reply_target, start_cmd
 from managers import access, backups, health, process_manager, session_link
-from tests import check_quality
 from tests.support import Case
 from utils import logger, setup_env
 
@@ -134,13 +133,6 @@ class Reliability(Case):
 		for path in ['database/recovery/channel.json', 'database/recovery/new', 'sample.bunny', 'other/a.bunny']:
 			self.assertEqual(subprocess.run(['git','check-ignore','--no-index','-q',path]).returncode, 0)
 		self.assertIn('**/*.bunny', Path('.dockerignore').read_text())
-
-	async def test_complexity_limits(self):
-		key = ('handlers/user/start_cmd.py','process_start_command')
-		# R17: السقف هو القيمة المقاسة بعد آخر تخفيض، وما زال handle_kickall تحت الحد العام بعد البند 195.
-		self.assertFalse(check_quality.within_limit(('handlers/user/kick_all.py','handle_kickall'), '(11 > 10)'))
-		for n in (10, 12, 13, 14, 100):
-			self.assertEqual(check_quality.within_limit(key, f'({n} > 10)'), n <= 13)
 
 	async def test_logs(self):
 		f = logger.Filter()
