@@ -1,5 +1,6 @@
 import asyncio
 import logging
+from collections.abc import Callable
 from types import SimpleNamespace
 from typing import Any
 
@@ -102,12 +103,26 @@ async def halted(uid: int, status: Any, chat_id: int, name: str, sweep: Any, tot
 	if stop.reason == 'kick_rights':
 		return await finish(uid, status, text)
 
+	def rows(seconds: int = 0) -> list[list[Any]]:
+		return redo.buttons(uid, chat_id, again, seconds, sweep.chat)
+
 	async def again(client: Client) -> None:
-		event = SimpleNamespace(client=client, chat_id=chat_id, get_chat=lambda: client.get_entity(chat_id))
-		await process_manager.start(uid, chat_id, 'kick', handle_kickall(event, uid, confirmed=True))
-	await send_notification(uid, text, urgent=True, rows=redo.buttons(uid, chat_id, again, stop.seconds), group='kick', chat_id=chat_id)
+		await process_manager.start(uid, chat_id, 'kick', resume(client, uid, chat_id, name, rows))
+	await send_notification(uid, text, urgent=True, rows=rows(stop.seconds), group='kick', chat_id=chat_id)
 	if status:
 		await discard(status)
+	return None
+
+
+async def resume(client: Client, uid: int, chat_id: int, name: str, rows: Callable[[], list[list[Any]]]) -> None:
+	try:
+		chat = await limits.patient(lambda: client.get_entity(chat_id))
+	except Exception as exc:
+		return await redo.unreachable(uid, chat_id, name, exc, rows, 'kick')
+
+	async def get_chat() -> Any:
+		return chat
+	await handle_kickall(SimpleNamespace(client=client, chat_id=chat_id, get_chat=get_chat), uid, confirmed=True)
 	return None
 
 

@@ -7,7 +7,7 @@ from telethon import errors, events
 
 from database import models
 from handlers.user import confirmation, mute_cmd, redo
-from handlers.user.delete import scan
+from handlers.user.delete import scan, scopes
 from handlers.user.delete import tasks as deletion
 from managers import access, command_router, permissions, session_manager
 from managers import process_manager as jobs
@@ -196,7 +196,7 @@ class Deletion(Actions):
 	async def test_redo_starts_with_the_original_permissions(self):
 		async def offer():
 			jobs.features_by_task[asyncio.current_task()] = ('delete_count', 'delete_all')
-			return deletion.redo_rows(ME, CHAT, deletion.Scope(1, True), Row(seconds=0))
+			return deletion.redo_rows(ME, CHAT, scopes.Scope(1, True), Row(seconds=0))
 		with patch.object(redo, 'records', {}), patch.object(jobs, 'start', AsyncMock()) as start:
 			await asyncio.create_task(offer())
 			await next(iter(redo.records.values()))['run']('client')
@@ -387,14 +387,27 @@ class Deletion(Actions):
 
 	async def test_redo_rechecks_every_permission_and_hides_errors(self):
 		chat = Chat([message(1)])
-		scope = deletion.Scope(1, False)
+		scope = scopes.Scope(1, False)
 		with patch.object(permissions, 'restricted', {'delete_all'}):
 			await deletion.resume(chat, CHAT, ME, scope, ('delete_all',))
 		self.assertEqual(chat.left, [1])
-		chat.get_entity = AsyncMock(side_effect=ValueError)
 		self.notices.clear()
-		await deletion.resume(chat, CHAT, ME, scope)
-		self.assertEqual(self.notices, [i18n.text(ME, 'delete.failed')])
+		for failure, key, buttons in ((ValueError(), 'redo_failed', 1), (errors.ChannelPrivateError(None), 'redo_lost', 0)):
+			chat.get_entity = AsyncMock(side_effect=failure)
+			with patch.object(redo, 'records', {}), patch.object(redo, 'send_notification', AsyncMock()) as notice, self.assertLogs(level='WARNING'):
+				await deletion.resume(chat, CHAT, ME, scope, name='Team')
+				self.assertEqual(notice.await_args.args, (ME, i18n.text(ME, 'tasks.' + key, chat='Team')))
+				self.assertEqual((len(redo.records), bool(notice.await_args.kwargs['rows'])), (buttons, bool(buttons)))
+		self.assertEqual(self.notices, [])
+
+	async def test_redo_button_carries_the_chat_reference(self):
+		chat = Chat((message(uid) for uid in range(1, 7)), failures=[None, errors.FloodWaitError(None, capture=5000)])
+		with patch.object(redo, 'records', {}), patch('config.DELETE_BATCH_SIZE', 2):
+			bot = self.connect(chat)
+			task = asyncio.create_task(self.command(chat, 'delete 5'))
+			await self.answer(bot, 0)
+			await task
+			self.assertIs(next(iter(redo.records.values()))['chat'], chat.entity)
 
 
 async def deletion_command(event):

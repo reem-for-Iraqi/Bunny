@@ -12,6 +12,7 @@ class Progress:
 	def __init__(self, name: str, chat_id: int) -> None:
 		self.name = name
 		self.chat_id = chat_id
+		self.chat: Any = None
 		self.channel = False
 		self.deleted = 0
 		self.unknown = 0

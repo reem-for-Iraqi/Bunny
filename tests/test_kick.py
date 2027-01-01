@@ -3,7 +3,8 @@ import asyncio
 from types import SimpleNamespace as Row
 from unittest.mock import AsyncMock, Mock, patch
 
-from telethon import errors, functions, types
+from telethon import TelegramClient, errors, functions, types
+from telethon.sessions import StringSession
 
 from handlers.user import confirmation, kick_all, kick_sweep, redo
 from managers import limits, session_manager
@@ -297,6 +298,20 @@ class Kick(Case):
 		self.assertEqual(fresh.removed(), [13])
 		self.assertEqual(self.ask.await_count, 1)
 		self.assertEqual(self.notices[-1][0], self.text('started'))
+		self.assertIs(record['chat'], self.chat)
+
+	async def test_redo_that_cannot_open_the_chat_explains_itself(self):
+		client = Telegram(self.crowd(10, 11, 12, 13), {13: [ConnectionError()]})
+		record = await self.halted(client, i18n.text(ME, 'tasks.reason_offline'))
+		for failure, key, buttons in ((ValueError(), 'redo_failed', 1), (errors.ChannelInvalidError(None), 'redo_lost', 0)):
+			redo.records.clear()
+			fresh = Telegram([])
+			fresh.get_entity = AsyncMock(side_effect=failure)
+			with patch.object(redo, 'send_notification', AsyncMock()) as notice, self.assertLogs(level='WARNING'):
+				await record['run'](fresh)
+				await asyncio.gather(*jobs.active_processes.get(ME, {}).values())
+			self.assertEqual(notice.await_args.args, (ME, i18n.text(ME, 'tasks.' + key, chat='Team')))
+			self.assertEqual((len(redo.records), bool(notice.await_args.kwargs['rows'])), (buttons, bool(buttons)))
 
 	async def test_disconnect_during_demotion(self):
 		client = Telegram([person(ME, 'owner'), person(7, 'admin'), person(10)], {7: [ConnectionError()]}, is_creator=True)
@@ -436,6 +451,18 @@ class RedoButton(Case):
 		event.delete.side_effect = OSError
 		await redo.press(event)
 		self.run_again.assert_awaited_once_with('client')
+
+	async def test_new_connection_learns_the_chat_from_the_button(self):
+		chat = types.Channel(5, 'Team', None, None, megagroup=True, access_hash=77)
+		fresh = TelegramClient(StringSession(), 1, 'a' * 32)
+		self.client.return_value = fresh
+		[[button]] = redo.buttons(ME, -1000000000005, self.run_again, chat=chat)
+		await redo.press(self.event(button.type.data))
+		self.run_again.assert_awaited_once_with(fresh)
+		peer = await fresh.get_input_entity(-1000000000005)
+		self.assertEqual((peer.channel_id, peer.access_hash), (5, 77))
+		with self.assertLogs(level='WARNING'):
+			redo.recall(None, chat)
 
 	async def test_memory_is_bounded(self):
 		for _ in range(redo.LIMIT + 1):

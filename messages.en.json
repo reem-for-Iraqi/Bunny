@@ -346,7 +346,9 @@
 		"reason_kick_rights": "permission to remove members was lost",
 		"redo": "Run again",
 		"redo_wait": "Telegram asked to wait. Time left: {time}.",
-		"redo_offline": "Your account is offline. Try again once it reconnects."
+		"redo_offline": "Your account is offline. Try again once it reconnects.",
+		"redo_failed": "Could not open “{chat}”, so the task did not continue. Try again shortly.",
+		"redo_lost": "Your account can no longer reach “{chat}”, so the task cannot continue."
 	},
 	"advanced": {
 		"unavailable": "Unavailable",

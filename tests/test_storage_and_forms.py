@@ -40,7 +40,7 @@ from handlers.user import (
 	transfer_contain,
 	transfer_delete,
 )
-from handlers.user.delete import checks, engine, replies, scan, tasks
+from handlers.user.delete import checks, engine, replies, scan, scopes, tasks
 from handlers.user.delete import commands as delete
 from handlers.user.delete import exclusions as exclude
 from handlers.user.delete import progress as deletion
@@ -563,7 +563,7 @@ class Deletion(Case):
 		with patch.object(tasks, 'get_chat_info', AsyncMock(return_value=(chat or Record(), 'Name'))), patch.object(tasks, 'has_delete_permission', AsyncMock(return_value=True)), \
 				patch.object(tasks, 'execute_delete_units', AsyncMock()) as run, patch.object(scan, 'messages_in_range', scope), \
 				patch.object(scan, 'history_state', AsyncMock(return_value=state)) as history, \
-				patch.object(tasks, 'resolve_message_group', AsyncMock(side_effect=group or OSError)) as resolve:
+				patch.object(scopes, 'resolve_message_group', AsyncMock(side_effect=group or OSError)) as resolve:
 			await tasks.run_delete(command, 2, **values)
 		return scope.call_args and scope.call_args.args[1:], run.await_count, history, resolve
 
