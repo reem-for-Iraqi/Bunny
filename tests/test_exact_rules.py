@@ -263,6 +263,10 @@ class Routing(Case):
 		notice.assert_not_awaited()
 		start.assert_not_awaited()
 
+	async def test_missing_command_row_reads_as_none(self):
+		await db.execute('DELETE FROM commands')
+		self.assertIsNone(await models.get_commands())
+
 	async def test_start_word_names_its_feature_before_sending(self):
 		commands = await models.get_commands()
 		await models.update_settings(2, reply_status='continuous')

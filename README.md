@@ -51,8 +51,11 @@ python3.12 -m venv .venv
 . .venv/bin/activate
 python -m pip install -r requirements-dev.txt
 python -m pip check
-ruff check --select F,E722 .
-python -W error -m unittest discover -s tests
+ruff check .
+mypy
+python -W error -m coverage run --branch --source=. --omit='tests/*,docs/*' -m unittest discover -s tests
+python -m coverage json
+python tests/check_quality.py
 pip-audit --no-deps --disable-pip -r requirements.lock
 python -m tests.stress_delete
 python -W error -m tests.soak --seconds 120

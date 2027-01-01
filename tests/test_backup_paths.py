@@ -129,6 +129,8 @@ class BackupPaths(Case):
 		count = self.bot.edit_message.await_count
 		await advanced.policy_panel(panels.event(uid=2), self.bot, 'permissions')
 		await advanced.policy_panel(self.action, self.bot, 'restrict_unknown')
+		for panel in (advanced.stop_panel, restore_screen.restore_panel):
+			self.assertIsNone(await panel(self.action, self.bot, 'unknown'))
 		self.assertEqual(self.bot.edit_message.await_count, count)
 
 	async def test_backup_feedback_fallback(self):
