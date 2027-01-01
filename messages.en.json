@@ -184,7 +184,8 @@
 		"unresponsive": "The bot became unresponsive, restarted itself and is working again.",
 		"command_conflict": "Command {commands} conflicts with another command. Change it in Manage commands.",
 		"cmd_btn_deluser": "Delete one person’s messages",
-		"ask_cmd_deluser": "Send the command for deleting one person’s messages."
+		"ask_cmd_deluser": "Send the command for deleting one person’s messages.",
+		"purge_restrictions": "Member {target} and their data were removed, but their individual restrictions could not be cleared. If you add them again, the restrictions stay until you remove them."
 	},
 	"mute": {
 		"title": "Manage muted users",

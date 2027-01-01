@@ -97,7 +97,7 @@ async def clear_all_muted(event: Event, client: Client) -> None:
 	await mute_dashboard(event, client)
 
 async def group_confirm(event: Event, client: Client, yes: bool) -> None:
-	from handlers.user import mute_confirm, mute_incoming
+	from handlers.user import mute_confirm, mute_incoming, mute_order
 	data = event.data.decode() if isinstance(event.data, bytes) else str(event.data)
 	token = data.rsplit('_', 1)[-1]
 	if mute_confirm.confirm.get(token, {}).get('user_id') != event.sender_id:
@@ -108,7 +108,14 @@ async def group_confirm(event: Event, client: Client, yes: bool) -> None:
 	if record and record['user_id'] != event.sender_id:
 		return
 	if record and yes:
+		if not record.get('command'):
+			# البند 216: الموافقة تسري حتى الإقلاع التالي، فلا يتكرر السؤال لكل رسالة.
+			mute_order.mark_muted(record['user_id'], record['chat_id'], record['target_id'], None, record['message_id'])
 		await mute_incoming.confirm_group(record)
+	elif record and not record.get('command'):
+		# البند 216: رفض متابعة كتم محفوظ يلغيه، فلا يرجع السؤال.
+		await models.remove_muted_user_by_target(record['user_id'], record['chat_id'], record['target_id'])
+		await mute_incoming.unmuted(record['user_id'], record['chat_id'], record['target_id'])
 
 
 def register_mute_handlers(bot: Client) -> None:

@@ -342,6 +342,18 @@ class Removal(screens.ScreenCase):
 		self.assertNotIn(2, process_manager.blocked)
 		self.assertIn(b'member_add', self.buttons())
 
+	async def test_restrictions_outlive_a_failed_purge(self):
+		await permissions.set_member(2, 'send', True)
+		with patch.object(member_accounts, 'purge_member', AsyncMock(return_value=False)):
+			await self.confirm()
+		self.assertEqual((permissions.member_restricted, permissions.store_read()), ({(2, 'send')},) * 2)
+		with patch.object(permissions, 'clear_member', AsyncMock(side_effect=OSError)), patch.object(members, 'send_notification', AsyncMock()) as notice, \
+				patch.object(sessions, 'logout_client', AsyncMock()), self.assertLogs(level='WARNING'):
+			await self.confirm()
+		notice.assert_awaited_once_with(1, i18n.text(1, 'owner.purge_restrictions', target=2), urgent=True)
+		self.assertIsNone(await models.get_user(2))
+		self.assertIn((2, 'send'), permissions.member_restricted)
+
 	async def test_confirmation_is_single_use_and_expires(self):
 		with patch.object(member_accounts, 'purge_member', AsyncMock(return_value=True)) as purge:
 			key, _ = await self.confirm()

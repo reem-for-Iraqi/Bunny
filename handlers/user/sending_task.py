@@ -64,6 +64,10 @@ class ReplyContext:
 		self.entities: dict[Any, Any] = {}
 		self.timeouts = 0
 
+	def gone(self, uid: int, chat: Any) -> None:
+		reply_target.forget(uid, chat, [self.reply])
+		self.reply = self.validated = None
+
 	async def resolve(self, client: Client, uid: int, chat: Any) -> None:
 		if not self.fallback:
 			return
@@ -76,6 +80,7 @@ class ReplyContext:
 
 async def deliver_item(client: Client, chat: Any, uid: int, item: dict[str, str] | str, prefix: str, suffix: str, context: Any) -> bool | str | None:
 	# البند 172: الانتظار المطلوب صامت ثم يُعاد العنصر نفسه. ما فوق الحد أو فقد الإذن يوقف بسبب.
+	corrected = False
 	while True:
 		await context.resolve(client, uid, chat)
 		if context.fallback and asyncio.current_task().cancelling():
@@ -87,6 +92,12 @@ async def deliver_item(client: Client, chat: Any, uid: int, item: dict[str, str]
 			await limits.pause(exc)
 		except limits.RIGHTS as exc:
 			raise limits.Stopped('rights') from exc
+		except errors.BadRequestError as exc:
+			# البند 217: الرسالة المردود عليها اختفت. يُعاد العنصر نفسه مرة واحدة دون ذلك الرد.
+			if corrected or not context.reply or not reply_target.refused(exc):
+				raise
+			corrected = True
+			context.gone(uid, chat)
 
 
 def note_outcome(client: Client, context: ReplyContext, outcome: bool | str) -> None:

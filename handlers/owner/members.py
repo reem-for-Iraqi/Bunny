@@ -12,7 +12,7 @@ from handlers.user import paging
 from utils import localization as i18n
 from utils.kinds import Client, Event, Row
 from utils.setup_env import numeric_id
-from utils.ui import get_back_button, get_data, get_state, send_or_edit, set_state, styled_button
+from utils.ui import get_back_button, get_data, get_state, send_notification, send_or_edit, set_state, styled_button
 
 
 async def members_dashboard(event: Event, client: Client) -> None:
@@ -96,13 +96,18 @@ async def confirm_purge(event: Event, client: Client, target: int, token: str | 
 			or target != data.get('target') or time.monotonic() >= data['expires']):
 		return await event.answer(i18n.text(uid, 'owner.purge_expired'))
 	set_state(uid, None)
-	from managers import permissions
-	await permissions.clear_member(target)
 	async with client.gate(target):
 		removed = await member_accounts.purge_member(target)
 	if not removed:
 		return await send_or_edit(event, client, i18n.text(uid, 'owner.purge_pending'),
 			[get_back_button(i18n.text(uid, 'settings.return'), b'owner_members')])
+	# البند 215: القيود تُمحى بعد نجاح الحذف وحده. إذا تعذّر محوها يبقى المنع، وهو الجانب الآمن.
+	from managers import permissions
+	try:
+		await permissions.clear_member(target)
+	except Exception as exc:
+		logging.warning('Member restrictions kept: %s', type(exc).__name__)
+		await send_notification(uid, i18n.text(uid, 'owner.purge_restrictions', target=target), urgent=True)
 	await members_dashboard(event, client)
 	return None
 

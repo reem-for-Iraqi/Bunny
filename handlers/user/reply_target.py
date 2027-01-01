@@ -1,7 +1,7 @@
 """Resolve a reply only within the original chat and for a known sender."""
 from typing import Any
 
-from telethon import types
+from telethon import errors, types
 
 from utils.kinds import Client, Event
 
@@ -30,9 +30,14 @@ known: dict[Any, Any] = {}
 deleted: dict[Any, Any] = {}
 
 
+def unnamed(chat: Any) -> bool:
+	"""حذف الخاص والمجموعة العادية يصل بلا محادثة. أرقام رسائلهما لا تتكرر داخل الحساب الواحد."""
+	return isinstance(chat, int) and chat > -1000000000000
+
+
 def candidate(account: int, chat: Any, uid: int, current: int | None, original: int | None) -> int | None:
 	target = current or original
-	if (account, chat, target) in deleted:
+	if (account, chat, target) in deleted or (unnamed(chat) and (account, None, target) in deleted):
 		return anchor(account, chat, uid)
 	return current or anchor(account, chat, uid) or original
 
@@ -47,17 +52,25 @@ def remember(account: int, chat: Any, message_id: int | None, uid: int | None) -
 
 
 def forget(account: int, chat: Any, message_ids: Any) -> None:
+	def same(other: Any) -> bool:
+		# البند 217: بلا اسم محادثة يُبطل الرقم في الخاص والمجموعات العادية وحدها.
+		return other == chat if chat is not None else unnamed(other)
 	for message_id in message_ids or ():
 		deleted[account, chat, message_id] = True
 		if len(deleted) > 4096:
 			deleted.pop(next(iter(deleted)))
-		for key in [k for k, mid in fresh.items() if k[:2] == (account, chat) and mid == message_id]:
+		for key in [k for k, mid in fresh.items() if k[0] == account and same(k[1]) and mid == message_id]:
 			fresh.pop(key, None)
-		for key in [k for k in known if k[0] == account and k[1] == chat and k[2] == message_id]:
+		for key in [k for k in known if k[0] == account and same(k[1]) and k[2] == message_id]:
 			known.pop(key, None)
 
 
 fresh: dict[Any, Any] = {}
+
+
+def refused(exc: Exception) -> bool:
+	"""رفض صريح لأن الرسالة المردود عليها غير موجودة، فلم يُرسل شيء."""
+	return isinstance(exc, (errors.MessageIdInvalidError, errors.MsgIdInvalidError)) or 'REPLY_MESSAGE_ID_INVALID' in str(getattr(exc, 'message', ''))
 
 
 def drop_account(account: int) -> None:

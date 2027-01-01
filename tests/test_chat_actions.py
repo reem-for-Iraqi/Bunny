@@ -9,7 +9,7 @@ from telethon import errors, types
 
 import config
 from database import exclusions, models
-from handlers.user import interaction_reply, kick_all, list_items, mention_cmd, monitor, monitor_notices, mute, mute_cmd, mute_confirm, mute_incoming, mute_order, reply_target, stop_cmd
+from handlers.user import interaction_reply, kick_all, list_items, mention_cmd, monitor, monitor_notices, mute, mute_cmd, mute_confirm, mute_incoming, mute_order, reply_target, sending_task, stop_cmd
 from handlers.user.delete import checks, commands, engine, replies, scan
 from handlers.user.delete import progress as reports
 from handlers.user.delete import tasks as deletion
@@ -695,6 +695,25 @@ class Muting(Actions):
 		self.assertEqual(self.replies(), ['one'])
 		self.assertFalse(mute_incoming.pending)
 
+	async def test_group_question_is_asked_once_after_a_restart(self):
+		for yes, deleted, left in ((True, 3, 1), (False, 0, 0)):
+			await models.clear_muted_users(ME)
+			await models.add_muted_user(ME, CHAT, 'Team', CHAT, 'Team')
+			await models.update_settings(ME, mute_reply=0)
+			mute_order.since.clear()
+			bot = AsyncMock()
+			rows = [self.incoming(uid, sender=CHAT) for uid in (50, 51, 52)]
+			self.client.delete_messages.reset_mock()
+			with patch.object(sessions, 'bot_client', bot):
+				await mute_incoming.process_mute_incoming(rows[0], ME)
+				token, = mute_confirm.confirm
+				await mute.group_confirm(Row(sender_id=ME, data=f'mute_group_x_{token}'.encode(), delete=AsyncMock()), bot, yes)
+				for event in rows[1:]:
+					self.assertIs(await mute_incoming.process_mute_incoming(event, ME), yes)
+			bot.send_message.assert_awaited_once()
+			self.assertEqual(self.client.delete_messages.await_count + sum(event.delete.await_count for event in rows), deleted)
+			self.assertEqual(len(await models.get_muted_users(ME)), left)
+
 	async def test_failed_group_deletion_sends_no_reply(self):
 		record = dict(user_id=ME, client=self.client, chat_id=CHAT, target_id=CHAT, message_id=5, settings=await models.get_settings(ME))
 		self.client.delete_messages.side_effect = OSError
@@ -860,6 +879,34 @@ class Replies(Actions):
 		self.assertNotIn((ME, CHAT, 5), reply_target.deleted)
 		reply_target.drop_account(ME)
 		self.assertEqual([{key[0] for key in store} for store in (reply_target.known, reply_target.fresh)], [set(), {3}])
+
+	async def test_deletion_without_a_chat_reaches_small_chats_only(self):
+		for chat in (OTHER, -77, CHAT):
+			reply_target.remember(ME, chat, 5, OTHER)
+			reply_target.arrived(ME, chat, OTHER, 5)
+		reply_target.remember(3, OTHER, 5, OTHER)
+		await client_events.deleted_handler(Row(chat_id=None, deleted_ids=[5]), ME)
+		self.assertEqual(set(reply_target.known), {(ME, CHAT, 5, OTHER), (3, OTHER, 5, OTHER)})
+		self.assertEqual([reply_target.candidate(ME, chat, OTHER, None, 5) for chat in (OTHER, -77, CHAT)], [None, None, 5])
+		self.assertEqual(reply_target.candidate(3, OTHER, OTHER, None, 5), 5)
+
+	async def test_vanished_reply_becomes_a_mention_once(self):
+		unknown = errors.BadRequestError(None, 'REPLY_MESSAGE_ID_INVALID')
+		for failure in (errors.MessageIdInvalidError(None), unknown):
+			reply_target.remember(ME, OTHER, 5, OTHER)
+			client = AsyncMock()
+			client.get_entity.return_value = Row(first_name='Dana')
+			client.send_message.side_effect = [failure, None]
+			context = sending_task.ReplyContext(5, None, OTHER)
+			self.assertIs(await sending_task.deliver_item(client, OTHER, ME, 'hi', '', '', context), True)
+			self.assertEqual([(call.args[1], call.kwargs['reply_to']) for call in client.send_message.await_args_list], [('hi', 5), ('Dana hi', None)])
+			reply_target.deleted.clear()
+		for failures, reply in (([errors.MessageIdInvalidError(None)] * 2, 5), ([errors.MessageIdInvalidError(None)], None), ([errors.BadRequestError(None, 'OTHER')], 5)):
+			client = AsyncMock()
+			client.send_message.side_effect = failures
+			with self.assertRaises(errors.BadRequestError):
+				await sending_task.deliver_item(client, OTHER, ME, 'hi', '', '', sending_task.ReplyContext(reply, None, None))
+			self.assertEqual(client.send_message.await_count, len(failures))
 
 	async def test_fallback_order_message_then_latest_then_mention(self):
 		client = AsyncMock()
