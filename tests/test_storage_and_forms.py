@@ -873,7 +873,10 @@ class Failures(ScreenCase):
 	async def test_saved_command_returns_to_the_command_list(self):
 		ui.set_state(1, 'cmds_edit_delete')
 		await commands.commands_process(event(1, text='erase'), self.bot)
-		self.assertEqual((self.text(), ui.get_state(1)), (t(1, 'owner.commands_title'), None))
+		self.assertEqual((self.text(), ui.get_state(1)), ('تم الحفظ.\nأمر الحذف: erase\n\n' + t(1, 'owner.deletes_title'), None))
+		ui.set_state(1, 'cmds_edit_lists')
+		await commands.commands_process(event(1, text='go\nhalt'), self.bot)
+		self.assertEqual(self.text(), 'تم الحفظ.\nأمر بدء الإرسال: go\nأمر إيقاف الإرسال: halt\n\n' + t(1, 'owner.commands_title'))
 
 	async def test_missing_list_choice_returns_to_the_lists(self):
 		await lists.select_list(event(data=b'list_select_999'), self.bot)

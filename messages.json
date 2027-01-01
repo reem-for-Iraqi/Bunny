@@ -185,7 +185,20 @@
 		"command_conflict": "أمر {commands} متعارض مع أمر آخر. عدّله من إدارة الأوامر.",
 		"cmd_btn_deluser": "أمر حذف رسائل شخص",
 		"ask_cmd_deluser": "أرسل أمر حذف رسائل شخص محدد:",
-		"purge_restrictions": "انحذف العضو {target} وبياناته، لكن تعذّر محو قيوده الفردية. إذا أضفته من جديد يبقى المنع عليه حتى تشيله."
+		"purge_restrictions": "انحذف العضو {target} وبياناته، لكن تعذّر محو قيوده الفردية. إذا أضفته من جديد يبقى المنع عليه حتى تشيله.",
+		"cmd_btn_deletes": "أوامر الحذف",
+		"deletes_title": "أوامر الحذف، اختار اللي تبي تعدله:",
+		"saved": "تم الحفظ.",
+		"field_start_keyword": "أمر بدء الإرسال",
+		"field_stop_keyword": "أمر إيقاف الإرسال",
+		"field_mute_keyword": "أمر الكتم",
+		"field_unmute_keyword": "أمر إيقاف الكتم",
+		"field_prefix_symbol": "أمر البداية",
+		"field_suffix_symbol": "أمر النهاية",
+		"field_kickall_keyword": "أمر بدء الطرد",
+		"field_kick_stop_keyword": "أمر إيقاف الطرد",
+		"field_delete_start_keyword": "أمر بداية التحديد",
+		"field_delete_end_keyword": "أمر نهاية التحديد والحذف"
 	},
 	"mute": {
 		"title": "إدارة المكتومين:",

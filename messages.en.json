@@ -185,7 +185,20 @@
 		"command_conflict": "Command {commands} conflicts with another command. Change it in Manage commands.",
 		"cmd_btn_deluser": "Delete one person’s messages",
 		"ask_cmd_deluser": "Send the command for deleting one person’s messages.",
-		"purge_restrictions": "Member {target} and their data were removed, but their individual restrictions could not be cleared. If you add them again, the restrictions stay until you remove them."
+		"purge_restrictions": "Member {target} and their data were removed, but their individual restrictions could not be cleared. If you add them again, the restrictions stay until you remove them.",
+		"cmd_btn_deletes": "Deletion commands",
+		"deletes_title": "Deletion commands. Choose one to edit.",
+		"saved": "Saved.",
+		"field_start_keyword": "Start sending",
+		"field_stop_keyword": "Stop sending",
+		"field_mute_keyword": "Mute",
+		"field_unmute_keyword": "Unmute",
+		"field_prefix_symbol": "Prefix symbol",
+		"field_suffix_symbol": "Suffix symbol",
+		"field_kickall_keyword": "Start removal",
+		"field_kick_stop_keyword": "Stop removal",
+		"field_delete_start_keyword": "Range start",
+		"field_delete_end_keyword": "Range end and delete"
 	},
 	"mute": {
 		"title": "Manage muted users",

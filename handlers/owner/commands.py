@@ -1,3 +1,5 @@
+from typing import Any
+
 from telethon import Button, events
 
 import config
@@ -21,17 +23,51 @@ COMMANDS = {
 	'delexclude': ('delete_exclude_keyword',),
 }
 
-async def commands_dashboard(event: Event, client: Client) -> None:
+# أوامر الحذف في واجهة مستقلة يفتحها زر واحد.
+DELETES = ('delete', 'deluser', 'delrange', 'delme', 'delexclude')
+HOME, DELETE_SCREEN = b'owner_commands', b'cmd_deletes'
+
+
+def screen(action: str) -> bytes:
+	return DELETE_SCREEN if action in DELETES else HOME
+
+
+def back(user_id: int, key: str, action: str) -> list[list[Any]]:
+	return [get_back_button(i18n.text(user_id, key), screen(action))]
+
+
+def described(user_id: int, action: str, cmds: dict[str, Any]) -> str:
+	"""كل أمر باسمه، فلا يلتبس البدء بالإيقاف."""
+	fields = COMMANDS[action]
+	if len(fields) == 1:
+		return f"{i18n.text(user_id, 'owner.cmd_btn_' + action)}: {cmds.get(fields[0]) or ''}"
+	return '\n'.join(f"{i18n.text(user_id, 'owner.field_' + field)}: {cmds.get(field) or ''}" for field in fields)
+
+
+async def show(event: Event, client: Client, data: bytes, saved: str = '') -> None:
 	user_id = event.sender_id
 	if user_id != config.OWNER_ID:
 		return
-
 	set_state(user_id, None)
-	text = i18n.text(user_id, 'owner.commands_title')
-	buttons = [[Button.inline(i18n.text(user_id, 'owner.cmd_btn_' + name),
-		('cmd_ask_' + name).encode())] for name in COMMANDS]
-	buttons.append(get_back_button(i18n.text(user_id, 'lists.cancel'), b'main_menu'))
-	await send_or_edit(event, client, text, buttons)
+	inside = data == DELETE_SCREEN
+	buttons = [[Button.inline(i18n.text(user_id, 'owner.cmd_btn_' + name), ('cmd_ask_' + name).encode())]
+		for name in COMMANDS if (name in DELETES) == inside]
+	if inside:
+		buttons.append(get_back_button(i18n.text(user_id, 'settings.back'), HOME))
+	else:
+		buttons.append([Button.inline(i18n.text(user_id, 'owner.cmd_btn_deletes'), DELETE_SCREEN)])
+		buttons.append(get_back_button(i18n.text(user_id, 'lists.cancel'), b'main_menu'))
+	title = i18n.text(user_id, 'owner.deletes_title' if inside else 'owner.commands_title')
+	await send_or_edit(event, client, saved + title, buttons, parse_mode=None)
+
+
+async def commands_dashboard(event: Event, client: Client) -> None:
+	await show(event, client, HOME)
+
+
+async def deletes_dashboard(event: Event, client: Client) -> None:
+	await show(event, client, DELETE_SCREEN)
+
 
 async def commands_ask(event: Event, client: Client) -> None:
 	user_id = event.sender_id
@@ -43,17 +79,9 @@ async def commands_ask(event: Event, client: Client) -> None:
 		return
 	set_state(user_id, f'cmds_edit_{action}')
 	cmds = await models.get_commands() or {}
-	fields = COMMANDS[action]
-	separator = '\n' if len(fields) > 1 and action != 'kickall' else ' '
-	current = "\n\n" + i18n.text(user_id, 'owner.current') + ':' + separator
-	current += '\n'.join(cmds.get(field) or '' for field in fields)
-	msg_key = f'owner.ask_cmd_{action}'
+	text = f"{i18n.text(user_id, f'owner.ask_cmd_{action}')}\n\n{i18n.text(user_id, 'owner.current')}:\n{described(user_id, action, cmds)}"
+	await send_or_edit(event, client, text, buttons=back(user_id, 'lists.cancel', action), parse_mode=None)
 
-	await send_or_edit(
-		event, client,
-		i18n.text(user_id, msg_key) + current,
-		buttons=[get_back_button(i18n.text(user_id, 'lists.cancel'), b'owner_commands')]
-	)
 
 async def commands_process(event: Event, client: Client) -> None:
 	user_id = event.sender_id
@@ -68,26 +96,29 @@ async def commands_process(event: Event, client: Client) -> None:
 	await event.delete()
 	fields = COMMANDS[action]
 	if len(lines) == len(fields) and all(lines):
-		kwargs = dict(zip(fields, lines, strict=True))
-		cmds = await models.get_commands()
-		if conflicts({**cmds, **kwargs}):
-			await send_or_edit(event, client, i18n.text(user_id, 'owner.conflict'), buttons=[get_back_button(i18n.text(user_id, 'settings.back'), b'owner_commands')])
-			return
-		await models.update_commands(**kwargs)
-		set_state(user_id, None)
-		if overlap({**cmds, **kwargs}):
-			await send_or_edit(event, client, i18n.text(user_id, 'owner.overlap'), buttons=[get_back_button(i18n.text(user_id, 'settings.back'), b'owner_commands')])
-			return
-
-		await commands_dashboard(event, client)
+		await save(event, client, action, dict(zip(fields, lines, strict=True)))
 	else:
-		await send_or_edit(
-			event, client,
-			i18n.text(user_id, 'errors.invalid_input') + "\n" + i18n.text(user_id, f'owner.ask_cmd_{action}'),
-			buttons=[get_back_button(i18n.text(user_id, 'settings.back'), b'owner_commands')]
-		)
+		text = i18n.text(user_id, 'errors.invalid_input') + "\n" + i18n.text(user_id, f'owner.ask_cmd_{action}')
+		await send_or_edit(event, client, text, buttons=back(user_id, 'settings.back', action))
+
+
+async def save(event: Event, client: Client, action: str, values: dict[str, str]) -> None:
+	user_id = event.sender_id
+	cmds = {**await models.get_commands(), **values}
+	if conflicts(cmds):
+		await send_or_edit(event, client, i18n.text(user_id, 'owner.conflict'), buttons=back(user_id, 'settings.back', action))
+		return
+	await models.update_commands(**values)
+	set_state(user_id, None)
+	saved = f"{i18n.text(user_id, 'owner.saved')}\n{described(user_id, action, cmds)}\n\n"
+	if overlap(cmds):
+		await send_or_edit(event, client, saved + i18n.text(user_id, 'owner.overlap'), buttons=back(user_id, 'settings.back', action), parse_mode=None)
+		return
+	await show(event, client, screen(action), saved)
+
 
 def register_commands_handlers(bot: Client) -> None:
-	bot.add_event_handler(lambda e: commands_dashboard(e, bot), events.CallbackQuery(data=b'owner_commands'))
+	bot.add_event_handler(lambda e: commands_dashboard(e, bot), events.CallbackQuery(data=HOME))
+	bot.add_event_handler(lambda e: deletes_dashboard(e, bot), events.CallbackQuery(data=DELETE_SCREEN))
 	bot.add_event_handler(lambda e: commands_ask(e, bot), events.CallbackQuery(pattern=b'cmd_ask_.*'))
 	bot.add_event_handler(lambda e: commands_process(e, bot), events.NewMessage(func=lambda e: get_state(e.sender_id) and get_state(e.sender_id).startswith('cmds_edit_')))

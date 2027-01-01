@@ -323,15 +323,21 @@ class Commands(ScreenCase):
 		ui.set_state(1, 'cmds_edit_mute')
 		await commands.commands_dashboard(event(1), self.bot)
 		self.assertIsNone(ui.get_state(1))
-		self.assertEqual(self.rows(), [[f'cmd_ask_{name}'.encode()] for name in commands.COMMANDS] + [[b'main_menu']])
+		home = ['lists', 'repeat', 'mute', 'symbols', 'mention', 'kickall']
+		self.assertEqual(self.rows(), [[f'cmd_ask_{name}'.encode()] for name in home] + [[b'cmd_deletes'], [b'main_menu']])
+		ui.set_state(1, 'cmds_edit_delete')
+		await commands.deletes_dashboard(event(1), self.bot)
+		deletes = ['delete', 'deluser', 'delrange', 'delme', 'delexclude']
+		self.assertEqual((self.text(), self.rows(), ui.get_state(1)), (t(1, 'owner.deletes_title'), [[f'cmd_ask_{name}'.encode()] for name in deletes] + [[b'owner_commands']], None))
+		self.assertEqual(sorted(home + deletes), sorted(commands.COMMANDS))
 		stored = await models.get_commands()
 		for name, fields in commands.COMMANDS.items():
 			await commands.commands_ask(event(1, f'cmd_ask_{name}'.encode()), self.bot)
 			self.assertEqual(ui.get_state(1), 'cmds_edit_' + name)
-			separator = '\n' if len(fields) > 1 and name != 'kickall' else ' '
-			self.assertEqual(self.text(), t(1, 'owner.ask_cmd_' + name) + '\n\n' + t(1, 'owner.current') + ':' + separator
-				+ '\n'.join(stored[field] or '' for field in fields))
-			self.assertEqual(self.rows(), [[b'owner_commands']])
+			labels = [t(1, 'owner.field_' + field) for field in fields] if len(fields) > 1 else [t(1, 'owner.cmd_btn_' + name)]
+			self.assertEqual(self.text(), t(1, 'owner.ask_cmd_' + name) + '\n\n' + t(1, 'owner.current') + ':\n'
+				+ '\n'.join(f"{label}: {stored[field] or ''}" for label, field in zip(labels, fields, strict=True)))
+			self.assertEqual(self.rows(), [[b'cmd_deletes' if name in deletes else b'owner_commands']])
 
 	async def test_members_and_unknown_actions_are_refused(self):
 		before = await models.get_commands()
@@ -339,6 +345,7 @@ class Commands(ScreenCase):
 			await commands.commands_ask(event(uid, data), self.bot)
 			self.assertIsNone(ui.get_state(uid))
 		await commands.commands_dashboard(event(2), self.bot)
+		await commands.deletes_dashboard(event(2), self.bot)
 		for uid, state in ((2, 'cmds_edit_delete'), (1, 'cmds_edit_other'), (1, 'member_add'), (1, None)):
 			ui.set_state(uid, state)
 			typed = event(uid, text='word')
@@ -364,7 +371,7 @@ class Commands(ScreenCase):
 		self.assertEqual((stored['mute_keyword'], stored['unmute_keyword'], ui.get_state(1)), ('one', 'two', None))
 		ui.set_state(1, 'cmds_edit_symbols')
 		await commands.commands_process(event(1, text='*\n**'), self.bot)
-		self.assertEqual((self.text(), self.rows(), ui.get_state(1)), (t(1, 'owner.overlap'), [[b'owner_commands']], None))
+		self.assertEqual((self.text(), self.rows(), ui.get_state(1)), ('تم الحفظ.\nأمر البداية: *\nأمر النهاية: **\n\n' + t(1, 'owner.overlap'), [[b'owner_commands']], None))
 		self.assertEqual((await models.get_commands())['prefix_symbol'], '*')
 
 

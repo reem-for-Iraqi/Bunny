@@ -101,7 +101,7 @@ BUTTONS = [
 		for action in ('show', 'reset', 'perms', 'remove', 'pause', 'resume', 'purge', 'confirm')),
 	(b'member_perm_7_mute_reply', members, 'member_manage'),
 	(b'member_confirm_7_' + b'0' * 24, members, 'member_manage'),
-	(b'owner_commands', commands, 'commands_dashboard'), (b'cmd_ask_lists', commands, 'commands_ask'),
+	(b'owner_commands', commands, 'commands_dashboard'), (b'cmd_deletes', commands, 'deletes_dashboard'), (b'cmd_ask_lists', commands, 'commands_ask'),
 	(b'mute_dashboard', mute, 'mute_dashboard'), (b'mute_clear_all', mute, 'clear_all_muted'),
 	(b'mute_remove_4', mute, 'remove_muted'), (b'mute_group_yes_a1', mute, 'group_confirm'),
 	(b'mute_group_no_a1', mute, 'group_confirm'),
