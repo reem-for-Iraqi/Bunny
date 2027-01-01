@@ -1,16 +1,18 @@
 """البحث عن حساب العضو وحذفه مع بياناته."""
 import logging
+from typing import Any
 
 import config
 from database import models
+from utils.kinds import Client
 
 
-async def lookup_target(client, target_user):
+async def lookup_target(client: Client, target_user: int | str) -> Any:
 	# البند 51: البحث يبدأ بحساب البوت، وإن فشل ينتقل تلقائياً إلى جلسة المالك، وإن فشل الاثنان تُعرض رسالة تعذّرت الإضافة.
 	from managers import session_manager
 	# R15: البوت أولاً، ثم جلسة المالك المصرّح لها عند الحاجة، بلا تكرار العميل نفسه.
 	owner_session = await session_manager.get_client(config.OWNER_ID) if config.OWNER_ID else None
-	tried = []
+	tried: list[Any] = []
 	for candidate in (session_manager.bot_client, owner_session, client):
 		if candidate is None or any(candidate is seen for seen in tried):
 			continue
@@ -22,7 +24,7 @@ async def lookup_target(client, target_user):
 	return None
 
 
-async def purge_member(target):
+async def purge_member(target: int) -> bool:
 	from database import db
 	from managers import notices, ownership, process_manager, session_manager
 	await db.execute("UPDATE users SET is_paused = 1 WHERE user_id = ?", (target,))

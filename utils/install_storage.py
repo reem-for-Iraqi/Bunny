@@ -6,7 +6,7 @@ from contextlib import closing
 from pathlib import Path
 
 
-def check_fresh_install():
+def check_fresh_install() -> None:
     # A missing configuration is not proof of a new installation.
     from database import vault
     db = Path('database/account_manager.db')
@@ -20,7 +20,7 @@ def check_fresh_install():
 SETUP_PENDING = Path('database/.setup-pending')
 
 
-def prepare_storage(fresh):
+def prepare_storage(fresh: bool) -> None:
     import asyncio
 
     from database import vault
@@ -48,7 +48,7 @@ def prepare_storage(fresh):
         SETUP_PENDING.unlink(missing_ok=True)
 
 
-def copy_legacy(db):
+def copy_legacy(db: Path) -> Path:
     import sqlite3
 
     from database.migration import columns, fingerprint
@@ -73,7 +73,7 @@ def copy_legacy(db):
     return target
 
 
-def verify_legacy(db):
+def verify_legacy(db: Path) -> None:
     """البندان 2 و3: تحقّق تلقائي من قاعدة قديمة قبل إنشاء المفتاح الجديد. لا يعدّل شيئاً."""
     import sqlite3
 
@@ -103,7 +103,7 @@ def verify_legacy(db):
                     raise SystemExit('Legacy sessions are encrypted; restore the original key / الجلسات مشفرة، استعد المفتاح الأصلي')
 
 
-def needs_key(fresh):
+def needs_key(fresh: bool) -> bool:
     from database import vault
     if os.path.lexists(vault.key_path()):
         vault.cipher()
@@ -120,7 +120,7 @@ def needs_key(fresh):
     return True
 
 
-def confirm_install(ar):
+def confirm_install(ar: bool) -> None:
     prompt = ('تثبيت جديد وإنشاء مفتاح وقاعدة بيانات؟ [y/N] ' if ar else
               'New installation? Create a key and database? [y/N] ')
     if input(prompt).strip().lower() not in ('y', 'yes', 'نعم'):

@@ -4,6 +4,7 @@ import config
 from database import models
 from managers.keywords import conflicts, overlap
 from utils import localization as i18n
+from utils.kinds import Client, Event
 from utils.ui import get_back_button, get_state, send_or_edit, set_state
 
 COMMANDS = {
@@ -19,7 +20,7 @@ COMMANDS = {
 	'delexclude': ('delete_exclude_keyword',),
 }
 
-async def commands_dashboard(event, client):
+async def commands_dashboard(event: Event, client: Client) -> None:
 	user_id = event.sender_id
 	if user_id != config.OWNER_ID:
 		return
@@ -31,7 +32,7 @@ async def commands_dashboard(event, client):
 	buttons.append(get_back_button(i18n.text(user_id, 'lists.cancel'), b'main_menu'))
 	await send_or_edit(event, client, text, buttons)
 
-async def commands_ask(event, client):
+async def commands_ask(event: Event, client: Client) -> None:
 	user_id = event.sender_id
 	if user_id != config.OWNER_ID:
 		return
@@ -53,7 +54,7 @@ async def commands_ask(event, client):
 		buttons=[get_back_button(i18n.text(user_id, 'lists.cancel'), b'owner_commands')]
 	)
 
-async def commands_process(event, client):
+async def commands_process(event: Event, client: Client) -> None:
 	user_id = event.sender_id
 	state = get_state(user_id)
 	if user_id != config.OWNER_ID or not state or not state.startswith('cmds_edit_'):
@@ -85,7 +86,7 @@ async def commands_process(event, client):
 			buttons=[get_back_button(i18n.text(user_id, 'settings.back'), b'owner_commands')]
 		)
 
-def register_commands_handlers(bot):
+def register_commands_handlers(bot: Client) -> None:
 	bot.add_event_handler(lambda e: commands_dashboard(e, bot), events.CallbackQuery(data=b'owner_commands'))
 	bot.add_event_handler(lambda e: commands_ask(e, bot), events.CallbackQuery(pattern=b'cmd_ask_.*'))
 	bot.add_event_handler(lambda e: commands_process(e, bot), events.NewMessage(func=lambda e: get_state(e.sender_id) and get_state(e.sender_id).startswith('cmds_edit_')))

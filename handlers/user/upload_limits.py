@@ -2,6 +2,7 @@
 import asyncio
 import shutil
 from pathlib import Path
+from typing import Any
 
 import config
 
@@ -11,29 +12,29 @@ MEDIA_LIMIT = 50 * MEGABYTE
 MEMBER_LIMIT = 500 * MEGABYTE
 DISK_RESERVE = 2048 * MEGABYTE
 # أحجام قيد التنزيل لكل حساب، فلا تتجاوز الملفات المتزامنة الحد معًا.
-reserved = {}
+reserved: dict[Any, Any] = {}
 
 
-def is_text(message):
+def is_text(message: Any) -> bool:
 	file = getattr(message, 'file', None)
 	return bool(getattr(message, 'document', None) and ((getattr(file, 'ext', '') or '').lower() == '.txt' or getattr(file, 'mime_type', '') == 'text/plain'))
 
 
-def size_of(message):
+def size_of(message: Any) -> int:
 	size = getattr(getattr(message, 'file', None), 'size', None)
 	return size if type(size) is int and size > 0 else 0
 
 
-def used(uid):
+def used(uid: int) -> int:
 	folder = Path('data', 'media', str(uid))
 	return sum(path.stat().st_size for path in folder.iterdir() if path.is_file()) if folder.is_dir() else 0
 
 
-def free():
+def free() -> int:
 	return shutil.disk_usage(Path('data') if Path('data').is_dir() else Path('.')).free
 
 
-async def refusal(uid, message):
+async def refusal(uid: int, message: Any) -> str | None:
 	"""مفتاح سبب الرفض، أو None عند القبول."""
 	size = size_of(message)
 	if is_text(message):
@@ -47,13 +48,13 @@ async def refusal(uid, message):
 	return None
 
 
-def reserve(uid, message, task):
+def reserve(uid: int, message: Any, task: asyncio.Task[Any]) -> None:
 	size = 0 if is_text(message) else size_of(message)
 	if not size:
 		return
 	reserved[uid] = reserved.get(uid, 0) + size
 
-	def release(_):
+	def release(_: asyncio.Future[Any] | asyncio.Task[Any]) -> None:
 		left = reserved.get(uid, 0) - size
 		if left > 0:
 			reserved[uid] = left

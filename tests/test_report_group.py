@@ -6,7 +6,7 @@ from telethon import errors, events, types
 
 import config
 from handlers.user.report import REPORT_COMMENT, REPORT_LINKS, REPORT_REASON, REPORT_STATES, flow, task
-from managers import permissions, process_manager, session_manager
+from managers import button_features, process_manager, session_manager
 from tests.support import Case
 from utils import localization as i18n
 from utils import ui
@@ -266,4 +266,4 @@ class Report(Case):
 
 	def test_permission_states(self):
 		for state in REPORT_STATES:
-			self.assertEqual(permissions.state_feature(2, state), 'report')
+			self.assertEqual(button_features.state_feature(2, state), 'report')

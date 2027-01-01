@@ -17,7 +17,7 @@ from database import db, media, models, restore
 from handlers.common import pages
 from handlers.user import auth, block_transfer, monitor, monitor_notices, paging, transfer_checks
 from handlers.user import transfer_catchup as catchup
-from managers import client_events, notices, permissions, session_link, startup, watchdog
+from managers import button_features, client_events, notices, permissions, session_link, startup, watchdog
 from managers import process_manager as jobs
 from managers import session_manager as sessions
 from tests import probe_transfer
@@ -375,7 +375,7 @@ class Paging(Case):
 
 	async def test_page_buttons_respect_permissions(self):
 		for data, feature in ((b'page_monitor_1', 'monitor'), (b'page_ready_1', 'ready'), (b'page_muted_1', 'unmute'), (b'page_custom_1', None)):
-			self.assertEqual(permissions.bot_feature(Row(sender_id=2, data=data)), feature)
+			self.assertEqual(button_features.bot_feature(Row(sender_id=2, data=data)), feature)
 
 
 class Sweep(Case):

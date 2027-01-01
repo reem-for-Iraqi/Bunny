@@ -1,6 +1,7 @@
 """اختيار نسخة احتياطية ومعاينتها واستعادتها."""
 import asyncio
 import logging
+from typing import Any
 
 from telethon import Button
 
@@ -9,11 +10,12 @@ from handlers.owner import advanced_view
 from handlers.user import paging
 from managers import backups, recovery
 from utils import ui
+from utils.kinds import Client, Event
 
-closing = set()
+closing: set[Any] = set()
 
 
-async def preview(event, bot, item=None, message=None):
+async def preview(event: Event, bot: Client, item: dict[str, Any] | None = None, message: Any = None) -> None:
 	await advanced_view.show(event, bot, advanced_view.label('checking'), back=None)
 	members, files, token = await recovery.preview(bot,item,message)
 	if message:
@@ -25,7 +27,7 @@ async def preview(event, bot, item=None, message=None):
 		[advanced_view.button('confirm','apply_'+token, bg_danger=True),advanced_view.button('cancel','cancel_restore_'+token)],None)
 
 
-async def restore_panel(event, bot, action):
+async def restore_panel(event: Event, bot: Client, action: str) -> Any:
 	uid = config.OWNER_ID
 	if action == 'restore':
 		try:
@@ -44,9 +46,10 @@ async def restore_panel(event, bot, action):
 		return await advanced_view.show(event,bot,advanced_view.label('upload_prompt'), back='restore')
 	if action.startswith('apply_'):
 		return await apply_restore(event, bot, action[6:])
+	return None
 
 
-async def apply_restore(event, bot, token):
+async def apply_restore(event: Event, bot: Client, token: str) -> None:
 	try:
 		await advanced_view.show(event, bot, advanced_view.label('restoring'), back=None)
 	except Exception as exc:
@@ -79,5 +82,5 @@ async def apply_restore(event, bot, token):
 			task.add_done_callback(closing.discard)
 
 
-async def disconnect(bot):
+async def disconnect(bot: Client) -> None:
 	await bot.disconnect()

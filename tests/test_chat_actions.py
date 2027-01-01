@@ -635,7 +635,7 @@ class Muting(Actions):
 		key = (ME, CHAT, 1, OTHER)
 		full = {number: ['x'] for number in range(256)}
 		with patch.object(mute_incoming, 'queues', full):
-			with patch.object(mute_incoming, 'ReplyQueue') as build:
+			with patch.object(mute_incoming, 'ListCycle') as build:
 				full[0] = Row(waiting=True)
 				self.assertIsNone(await mute_incoming.load_queue(key, settings, lambda: True))
 				build.assert_not_called()

@@ -1,6 +1,8 @@
 import asyncio
 import logging
+from collections.abc import Callable
 from types import SimpleNamespace
+from typing import Any
 
 import config
 from database import models
@@ -9,24 +11,22 @@ from handlers.user.item_sender import send_from
 from handlers.user.list_cycle import ListCycle
 from handlers.user.list_items import stored_items
 from managers import event_info, permissions, process_manager
+from utils.kinds import Client, Event, Settings
 
-# البند 128: هذا الملف يملك كل حالة الكتم (الطوابير والمعلّق والفحص وبدايات النطاق والتأكيد)،
-# ويُنظّفها عند الإيقاف وسحب الصلاحية وإزالة العضو؛ ولا يمسّ مهام الحساب لأنها ملك process_manager.
-queues = {}
-pending = {}
-checking = {}
-
-
-ReplyQueue = ListCycle
+# البند 128: هذا الملف يملك الطوابير والمعلّق والفحص، وmute_order يملك الترتيب وبداية الكتم، وmute_confirm التأكيد.
+# تُنظّف كلها من هنا عند الإيقاف وسحب الصلاحية وإزالة العضو؛ ولا يمسّ مهام الحساب لأنها ملك process_manager.
+queues: dict[Any, Any] = {}
+pending: dict[Any, Any] = {}
+checking: dict[Any, Any] = {}
 # All exhausted cursors share two empty markers. No list or sender content is retained.
-finished = {ready: ReplyQueue((), ready) for ready in (False, True)}
+finished = {ready: ListCycle((), ready) for ready in (False, True)}
 
 
-def affected(uid, only):
+def affected(uid: int, only: int | None) -> bool:
 	return uid != config.OWNER_ID and (only is None or uid == only)
 
 
-def revoke_checks(only):
+def revoke_checks(only: int | None) -> None:
 	for ticket, peer in list(checking.items()):
 		if affected(peer[0], only):
 			checking.pop(ticket)
@@ -35,7 +35,7 @@ def revoke_checks(only):
 			mute_confirm.confirm.pop(token, None)
 
 
-def revoke(feature, only=None):
+def revoke(feature: str, only: int | None = None) -> None:
 	# A reply may be waiting on the database and not yet have a pending task.
 	# البند 48: سحب الكتم نفسه يلغي فحص الكتم؛ وسحب الرد وحده يترك الفحص والحذف يكتملان.
 	if feature == 'mute':
@@ -50,10 +50,10 @@ def revoke(feature, only=None):
 				task.cancel()
 
 
-async def unmuted(user_id, chat_id=None, target_id=None):
+async def unmuted(user_id: int, chat_id: int | None = None, target_id: int | None = None) -> None:
 	mute_order.drop_since(user_id, chat_id, target_id)
 	mute_confirm.clear_confirms(user_id, chat_id, target_id)
-	def matches(peer):
+	def matches(peer: Any) -> bool:
 		return peer[0] == user_id and (chat_id is None or peer[1:] == (chat_id, target_id))
 	for ticket, peer in list(checking.items()):
 		if matches(peer):
@@ -68,8 +68,8 @@ async def unmuted(user_id, chat_id=None, target_id=None):
 		await cancel_pending(lambda task, key: matches((key[0], key[1], task.target_id)))
 
 
-async def clear_queues(user_id=None, list_id=None):
-	def matches(key):
+async def clear_queues(user_id: int | None = None, list_id: int | None = None) -> None:
+	def matches(key: tuple[int, ...]) -> bool:
 		return (user_id is None or key[0] == user_id) and (list_id is None or key[2] == list_id)
 	for key in list(queues):
 		if matches(key):
@@ -79,7 +79,7 @@ async def clear_queues(user_id=None, list_id=None):
 		mute_order.drop_sequence(user_id)
 	await cancel_pending(lambda task, key: matches(key))
 
-async def cancel_pending(matches):
+async def cancel_pending(matches: Callable[..., Any]) -> None:
 	waiting = []
 	for task, key in list(pending.items()):
 		if matches(task, key):
@@ -90,10 +90,10 @@ async def cancel_pending(matches):
 	if waiting:
 		await asyncio.gather(*waiting, return_exceptions=True)
 
-locks = {}
+locks: dict[Any, Any] = {}
 
 
-async def reply(event, key, settings, target_id):
+async def reply(event: Event, key: tuple[int, int, int], settings: Settings, target_id: int) -> None:
 	# البند 47: قفل لكل (حساب، محادثة، شخص) يضمن ترتيب ردود الشخص نفسه، ويُحذف مفتاحه في finally.
 	user_id, chat_id, _ = key
 	ticket = (user_id, chat_id, target_id)
@@ -108,22 +108,22 @@ async def reply(event, key, settings, target_id):
 			locks.pop(ticket, None)
 
 
-async def load_queue(key, settings, valid):
+async def load_queue(key: tuple[int, int, int, int], settings: Settings, valid: Callable[..., Any]) -> Any:
 	uid, _, list_id, _ = key
 	row = await models.get_list(list_id, uid)
 	if not row or not valid():
-		return
+		return None
 	if row['is_ready'] and not permissions.allowed(uid, 'ready'):
-		return
+		return None
 	items = stored_items(row['content'])
 	if not items or sum(bool(queue) or queue.waiting for queue in queues.values()) >= 256:
-		return
-	queue = ReplyQueue(items, row['is_ready'], list_id=list_id, shuffle=settings['random_send'])
+		return None
+	queue = ListCycle(items, row['is_ready'], list_id=list_id, shuffle=settings['random_send'])
 	queues[key] = queue
 	return queue
 
 
-async def prepare_queue(queue, key, client, settings, valid):
+async def prepare_queue(queue: Any, key: tuple[int, int, int, int], client: Client, settings: Settings, valid: Callable[..., Any]) -> bool:
 	waiting = queue.waiting
 	if await queue.prepare_reply(key[0], client, settings):
 		return valid()
@@ -135,10 +135,10 @@ async def prepare_queue(queue, key, client, settings, valid):
 	return False
 
 
-async def deliver(event, key, settings):
+async def deliver(event: Event, key: tuple[int, int, int, int], settings: Settings) -> None:
 	user_id, chat_id, _, _ = key
 	task = asyncio.current_task()
-	def valid():
+	def valid() -> bool:
 		return pending.get(task) == key[:3] and user_id not in process_manager.blocked
 
 	queue = queues.get(key)
@@ -159,9 +159,9 @@ async def deliver(event, key, settings):
 				queues[key] = finished[queue.ready]
 
 
-async def answer(event, key, settings, target_id, ticket=None):
+async def answer(event: Event, key: tuple[int, int, int], settings: Settings, target_id: int, ticket: Any = None) -> None:
 	# R17: مهمة الرد تُسجَّل وتُنظَّف في مكان واحد، والإلغاء لا يُبتلع.
-	task = asyncio.create_task(reply(event, key, settings, target_id))
+	task: Any = asyncio.create_task(reply(event, key, settings, target_id))
 	task.target_id = target_id
 	pending[task] = key
 	if ticket is not None:
@@ -177,7 +177,7 @@ async def answer(event, key, settings, target_id, ticket=None):
 		pending.pop(task, None)
 
 
-async def confirm_group(record):
+async def confirm_group(record: dict[str, Any]) -> None:
 	if record.get('command'):
 		return await mute_confirm.accept_mute(record)
 	# البند 86: بعد «نعم» تُحذف الرسالة وتُعالج كالمسار العادي، وبفشل الحذف لا رد (البند 45).
@@ -185,17 +185,18 @@ async def confirm_group(record):
 		await record['client'].delete_messages(record['chat_id'], [record['message_id']])
 	except Exception as e:
 		logging.warning("Mute delete failed: %s", type(e).__name__)
-		return
+		return None
 	settings = record['settings']
 	if not settings or not settings['mute_reply'] or not settings['active_list_id'] or record['user_id'] in process_manager.blocked:
-		return
+		return None
 	event = SimpleNamespace(client=record['client'], chat_id=record['chat_id'], sender_id=None,
 		message=SimpleNamespace(id=record['message_id']))
 	key = (record['user_id'], record['chat_id'], settings['active_list_id'])
 	await answer(event, key, settings, record['target_id'])
+	return None
 
 
-async def process_mute_incoming(event, db_user_id: int, *, reply_enabled: bool = True) -> bool:
+async def process_mute_incoming(event: Event, db_user_id: int, *, reply_enabled: bool = True) -> bool:
 	ticket = object()
 	target_id = event_info.identity(event)
 	checking[ticket] = (db_user_id, event.chat_id, target_id)
@@ -209,7 +210,7 @@ async def process_mute_incoming(event, db_user_id: int, *, reply_enabled: bool =
 		checking.pop(ticket, None)
 
 
-async def send_reply(event, db_user_id, chat_id, target_id, settings, ticket):
+async def send_reply(event: Event, db_user_id: int, chat_id: int, target_id: int, settings: Settings, ticket: Any) -> None:
 	key = (db_user_id, chat_id, settings['active_list_id'])
 	# R06: الرد ينتظر دوره قبل إنشاء المهمة، فلا يسبق ردُّ رسالةٍ متأخرةٍ ردَّ رسالةٍ أقدم.
 	entry = mute_order.numbers.get(ticket)
@@ -218,7 +219,7 @@ async def send_reply(event, db_user_id, chat_id, target_id, settings, ticket):
 	await answer(event, key, settings, target_id, ticket)
 
 
-async def handle_muted(event, db_user_id: int, ticket, reply_enabled: bool, target_id) -> bool:
+async def handle_muted(event: Event, db_user_id: int, ticket: Any, reply_enabled: bool, target_id: int | None) -> bool:
 	chat_id = event.chat_id
 	if not target_id or not await models.is_user_muted(db_user_id, chat_id, target_id):
 		return False

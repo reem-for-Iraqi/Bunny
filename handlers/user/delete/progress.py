@@ -1,34 +1,36 @@
 import asyncio
+from typing import Any
 
 from telethon import events, types
 
 import config
 from utils import localization as i18n
+from utils.kinds import Client, Event
 
 
 class Progress:
-	def __init__(self, name, chat_id):
+	def __init__(self, name: str, chat_id: int) -> None:
 		self.name = name
 		self.chat_id = chat_id
 		self.channel = False
 		self.deleted = 0
 		self.unknown = 0
-		self.pending = {}
+		self.pending: dict[Any, Any] = {}
 		self.excluded = 0
 		self.reason = ''
 		self.sent = False
 		self.stop = None
 		self.units = 0
 		self.lowest = None
-		self.unit_of = {}
-		self.unit_members = {}
+		self.unit_of: dict[Any, Any] = {}
+		self.unit_members: dict[Any, Any] = {}
 
-	async def update(self, event):
+	async def update(self, event: Event) -> None:
 		if event.chat_id != self.chat_id and (self.channel or event.chat_id is not None):
 			return
 		self.deleted += self.discard(event.deleted_ids)
 
-	def discard(self, ids):
+	def discard(self, ids: list[int]) -> int:
 		# البند 114: الألبوم عنصر واحد في التقرير، والتفصيل بالرسائل يبقى داخلياً.
 		count = 0
 		for mid in ids:
@@ -45,7 +47,7 @@ class Progress:
 		self.unknown -= count
 		return count
 
-	def clear(self, mid):
+	def clear(self, mid: int) -> bool:
 		unit = self.unit_of.get(mid, ('m', mid))
 		members = self.unit_members.get(unit)
 		if members is None:
@@ -56,7 +58,7 @@ class Progress:
 		self.unit_members.pop(unit, None)
 		return True
 
-	def begin(self, ids, units=None):
+	def begin(self, ids: list[int], units: dict[int, Any] | None = None) -> None:
 		units = units or {}
 		for mid in ids:
 			unit = units.get(mid, ('m', mid))
@@ -69,16 +71,16 @@ class Progress:
 				self.pending[block] = mask | bit
 		self.unknown = len(self.unit_members)
 
-	def passed(self, batch):
+	def passed(self, batch: list[tuple[int | None, list[Any]]]) -> None:
 		# البند 182: أين وصل التنفيذ، فتكمل الإعادة الباقي وحده.
 		self.units += len(batch)
 		self.lowest = min(batch[-1][1])
 
-	def halt(self, stop):
+	def halt(self, stop: Any) -> None:
 		self.reason = 'delete.limit'
 		self.stop = stop
 
-	async def settle(self, seconds=None):
+	async def settle(self, seconds: float | None = None) -> None:
 		seconds = config.DELETE_CONFIRM_WAIT if seconds is None else seconds
 		if seconds <= 0:
 			return
@@ -86,16 +88,16 @@ class Progress:
 		while self.unknown and asyncio.get_running_loop().time() < end:  # noqa: ASYNC110 - المهلة قصيرة والفحص كل عُشر ثانية
 			await asyncio.sleep(0.1)
 
-	def attach(self, client, chat):
+	def attach(self, client: Client, chat: Any) -> None:
 		self.channel = isinstance(chat, types.Channel)
 		if hasattr(client, 'add_event_handler'):
 			client.add_event_handler(self.update, events.MessageDeleted())
 
-	def detach(self, client):
+	def detach(self, client: Client) -> None:
 		if hasattr(client, 'remove_event_handler'):
 			client.remove_event_handler(self.update, events.MessageDeleted)
 
-	def summary(self, stopped=False, user_id=None):
+	def summary(self, stopped: bool = False, user_id: int | None = None) -> str:
 		unknown = self.unknown
 		if stopped:
 			key = 'delete.stopped'

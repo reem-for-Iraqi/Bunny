@@ -6,7 +6,7 @@ from utils import localization as i18n
 from utils.ui import send_notification
 
 
-async def report():
+async def report() -> None:
 	words = sorted(conflicts(await models.get_commands() or {}))
 	if not config.OWNER_ID or not words:
 		return

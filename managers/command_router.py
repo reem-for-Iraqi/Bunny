@@ -1,13 +1,15 @@
 """توجيه أوامر الجلسة إلى ميزاتها."""
 import asyncio
+from typing import Any
 
 from database import models
 from managers import permissions, process_manager
 from managers.keywords import accepts, ambiguous, conflicts, normalize
+from utils.kinds import Event
 from utils.ui import discard
 
 
-async def outgoing(event, db_user_id):
+async def outgoing(event: Event, db_user_id: int) -> None:
 	cmds = {k: normalize(v) for k, v in (await models.get_commands() or {}).items() if k != 'id'}
 	stop_kw = cmds.get('stop_keyword', 'stop')
 	text = event.message.message or ""
@@ -33,7 +35,7 @@ async def outgoing(event, db_user_id):
 	await run_command(event, db_user_id, cmds, text, clean_text)
 
 
-async def run_command(event, db_user_id, cmds, text, clean_text):
+async def run_command(event: Event, db_user_id: int, cmds: dict[str, str], text: str, clean_text: str) -> None:
 	chat_id = event.chat_id
 	mute_kw = cmds.get('mute_keyword', 'mute').lower() if cmds else 'mute'
 	unmute_kw = cmds.get('unmute_keyword', 'unmute').lower() if cmds else 'unmute'
@@ -41,7 +43,7 @@ async def run_command(event, db_user_id, cmds, text, clean_text):
 
 	from handlers.user.kick_all import handle_kickall
 	if clean_text == kickall_kw:
-		async def kick():
+		async def kick() -> None:
 			await discard(event, 'Command message')
 			await handle_kickall(event, db_user_id)
 		from handlers.user import confirmation
@@ -63,12 +65,12 @@ async def run_command(event, db_user_id, cmds, text, clean_text):
 	for key in ('mention_keyword', 'repeat_keyword', 'start_keyword'):
 		if accepts(cmds, key, clean_text):
 			work = prepare_send(event, db_user_id, key, cmds, clean_text, text)
-			feature = {'mention_keyword': 'mention', 'repeat_keyword': 'repeat'}.get(key)
-			await process_manager.start(db_user_id, chat_id, 'prepare', work, feature=feature)
+			kind = {'mention_keyword': 'mention', 'repeat_keyword': 'repeat'}.get(key)
+			await process_manager.start(db_user_id, chat_id, 'prepare', work, feature=kind)
 			return
 
 
-async def prepare_send(event, user_id, key, cmds, clean, text):
+async def prepare_send(event: Event, user_id: int, key: str, cmds: dict[str, Any], clean: str, text: str) -> None:
 	from handlers.user.mention_cmd import process_mention_command
 	from handlers.user.repeat_cmd import process_repeat_command
 	from handlers.user.start_cmd import process_start_command

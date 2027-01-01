@@ -3,22 +3,24 @@ import asyncio
 import logging
 import re
 import time
+from typing import Any
 
 from telethon import errors, functions, types
 
 from managers import ownership_store
+from utils.kinds import Client
 
 REQUEST_TIMEOUT = 10
 BATCH = 100
-quiet = {}
+quiet: dict[Any, Any] = {}
 
 
-def public_name(entity):
+def public_name(entity: Any) -> str | None:
 	name = entity.username or next((item.username for item in entity.usernames or [] if item.active), None)
 	return name if re.fullmatch('[a-zA-Z0-9_]{1,32}', name or '') else None
 
 
-async def ask(uid, client, request):
+async def ask(uid: int, client: Client, request: Any) -> Any:
 	"""نتيجة الطلب، أو None عند تعذّره. الرفض الصريح للوصول يصل كخطأ إلى المستدعي."""
 	if time.monotonic() < quiet.get(uid, 0):
 		return None
@@ -33,7 +35,7 @@ async def ask(uid, client, request):
 	return None
 
 
-async def fetch(uid, client, items):
+async def fetch(uid: int, client: Client, items: list[dict[str, Any]]) -> dict[int, Any]:
 	query = functions.channels.GetChannelsRequest([types.InputChannel(item['chat'], item['hash']) for item in items])
 	try:
 		found = await ask(uid, client, query)
@@ -48,7 +50,7 @@ async def fetch(uid, client, items):
 	return {chat.id: chat for chat in found.chats} if found else {}
 
 
-async def excluded(uid, client, item):
+async def excluded(uid: int, client: Client, item: dict[str, Any]) -> bool:
 	# رد مستقل ثانٍ من تيليجرام. المالك لا يُمنع من محادثته، فاجتماع الرفضين يثبت زوالها.
 	query = functions.channels.GetParticipantRequest(types.InputChannel(item['chat'], item['hash']), types.InputPeerSelf())
 	try:
@@ -60,7 +62,7 @@ async def excluded(uid, client, item):
 	return False
 
 
-async def owned(uid, client, item, chats):
+async def owned(uid: int, client: Client, item: dict[str, Any], chats: dict[int, Any]) -> bool | None:
 	"""True عند ثبوت الملكية، وFalse عند ثبوت زوالها، وNone عند تعذّر الحسم."""
 	if item['chat'] not in chats:
 		return None
@@ -70,13 +72,13 @@ async def owned(uid, client, item, chats):
 	return False if await excluded(uid, client, item) else None
 
 
-def contact_name(user):
+def contact_name(user: Any) -> str | None:
 	if not isinstance(user, types.User) or user.deleted or user.bot:
 		return None
 	return public_name(user)
 
 
-async def former_names(uid, client, items):
+async def former_names(uid: int, client: Client, items: list[dict[str, Any]]) -> dict[int, str | None]:
 	people = {item['former']: item['former_hash'] for item in items if item['former_hash'] is not None}
 	if not people:
 		return {}
@@ -87,7 +89,7 @@ async def former_names(uid, client, items):
 	return {user.id: contact_name(user) for user in found or () if isinstance(user, types.User)}
 
 
-async def inspect(uid):
+async def inspect(uid: int) -> None:
 	"""فحص مجمّع واحد قبل التذكير المتكرر. لا يعيد أي إجراء حماية."""
 	from managers import session_manager
 	client = session_manager.clients.get(uid)
@@ -105,7 +107,7 @@ async def inspect(uid):
 		await apply_verdicts(uid, items, verdicts, chats, names)
 
 
-async def apply_verdicts(uid, items, verdicts, chats, names):
+async def apply_verdicts(uid: int, items: dict[str, dict[str, Any]], verdicts: dict[str, Any], chats: dict[int, Any], names: dict[int, str | None]) -> None:
 	current = ownership_store.users.get(uid, {}).get('items', {})
 	changed = False
 	for token, state in verdicts.items():

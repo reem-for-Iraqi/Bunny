@@ -1,6 +1,7 @@
 import asyncio
 import logging
 from types import SimpleNamespace
+from typing import Any
 
 from telethon import Button
 from telethon.errors import ChatAdminRequiredError
@@ -10,10 +11,11 @@ from handlers.user import confirmation, redo
 from handlers.user.kick_sweep import Bar, Sweep
 from managers import limits, notices, process_manager, session_manager
 from utils import localization as i18n
+from utils.kinds import Client, Event
 from utils.ui import discard, send_notification
 
 
-async def finish(user_id, status, text):
+async def finish(user_id: int, status: Any, text: str) -> None:
 	if status:
 		try:
 			buttons = [[Button.inline(i18n.text(user_id, 'delete.close_btn'), b'close_notif')]]
@@ -24,13 +26,13 @@ async def finish(user_id, status, text):
 			pass
 	await send_notification(user_id, text, group='kick')
 
-async def permitted(client, chat, me):
+async def permitted(client: Client, chat: Any, me: Any) -> bool:
 	# البند 145: فحص واحد للصلاحية قبل البدء وقبل المحاولة الثانية.
 	perms = await client.get_permissions(chat, me)
 	return perms.is_creator or getattr(perms, 'ban_users', False)
 
 
-async def member_count(client, chat, fallback):
+async def member_count(client: Client, chat: Any, fallback: int | str) -> int | str:
 	# البند 145: يُقرأ العدد قبل التنفيذ وبعد التقرير بالأرقام. بيانات المحادثة لا تحمله غالبًا، فيُطلب من قائمة الأعضاء.
 	for read in (lambda: read_total(client, chat), lambda: read_entity(client, chat)):
 		try:
@@ -42,15 +44,15 @@ async def member_count(client, chat, fallback):
 	return fallback
 
 
-async def read_total(client, chat):
+async def read_total(client: Client, chat: Any) -> Any:
 	return (await client.get_participants(chat, limit=0)).total
 
 
-async def read_entity(client, chat):
+async def read_entity(client: Client, chat: Any) -> Any:
 	return (await client.get_entity(chat)).participants_count
 
 
-async def permission_entry(db_user_id, client, chat):
+async def permission_entry(db_user_id: int, client: Client, chat: Any) -> Any:
 	# R17: فحص واحد قبل البدء؛ الفشل يرسل رسالة المنع ولا يبدأ شيئاً.
 	try:
 		me = await client.get_me()
@@ -66,12 +68,12 @@ async def permission_entry(db_user_id, client, chat):
 	return me
 
 
-def demotable(person, rights):
+def demotable(person: Any, rights: Any) -> bool:
 	# البند 183: المالك ينزّل الجميع، والمشرف ينزّل من يسمح له تيليجرام بتعديله فقط.
 	return rights.is_creator or bool(getattr(rights, 'add_admins', False) and getattr(person.participant, 'can_edit', False))
 
 
-async def plan_admins(client, chat, me):
+async def plan_admins(client: Client, chat: Any, me: Any) -> tuple[list[Any], set[int]]:
 	"""يعيد المشرفين الذين يُنزّلون أولًا، ومعرّفات من يُتخطّون."""
 	rights = await client.get_permissions(chat, me)
 	people = await limits.patient(lambda: client.get_participants(chat, filter=ChannelParticipantsAdmins()))
@@ -87,28 +89,29 @@ async def plan_admins(client, chat, me):
 	return lower, skip
 
 
-async def bots(client, chat):
+async def bots(client: Client, chat: Any) -> int:
 	try:
 		return (await client.get_participants(chat, limit=0, filter=ChannelParticipantsBots())).total
 	except Exception:
 		return 0
 
 
-async def halted(uid, status, chat_id, name, sweep, total, stop):
+async def halted(uid: int, status: Any, chat_id: int, name: str, sweep: Any, total: Any, stop: Any) -> None:
 	"""البندان 181 و182: إشعار واحد بالعدد والسبب يحل محل رسالة التقدم."""
 	text = i18n.text(uid, 'kickall.stopped_report', chat=name, kicked=sweep.kicked, total=total, reason=stop.text(uid))
 	if stop.reason == 'kick_rights':
 		return await finish(uid, status, text)
 
-	async def again(client):
+	async def again(client: Client) -> None:
 		event = SimpleNamespace(client=client, chat_id=chat_id, get_chat=lambda: client.get_entity(chat_id))
 		await process_manager.start(uid, chat_id, 'kick', handle_kickall(event, uid, confirmed=True))
 	await send_notification(uid, text, urgent=True, rows=redo.buttons(uid, chat_id, again, stop.seconds), group='kick', chat_id=chat_id)
 	if status:
 		await discard(status)
+	return None
 
 
-async def execute(uid, chat_id, status, sweep, lower, name, total):
+async def execute(uid: int, chat_id: int, status: Any, sweep: Any, lower: list[Any], name: str, total: int | str) -> None:
 	bar = Bar(uid, status, name, total)
 	if lower:
 		await bar.demoting(len(lower))
@@ -119,7 +122,7 @@ async def execute(uid, chat_id, status, sweep, lower, name, total):
 	await finish(uid, status, i18n.text(uid, "kickall.done", chat=name, kicked=sweep.kicked, skipped=sweep.skipped, before=total, after=after))
 
 
-async def supervise(uid, chat_id, status, sweep, lower, name, total):
+async def supervise(uid: int, chat_id: int, status: Any, sweep: Any, lower: list[Any], name: str, total: int | str) -> None:
 	try:
 		await execute(uid, chat_id, status, sweep, lower, name, total)
 	except limits.Stopped as stop:
@@ -138,7 +141,7 @@ async def supervise(uid, chat_id, status, sweep, lower, name, total):
 		await finish(uid, status, i18n.text(uid, 'kickall.error', error=type(e).__name__))
 
 
-async def handle_kickall(event, db_user_id, confirmed=False):
+async def handle_kickall(event: Event, db_user_id: int, confirmed: bool = False) -> None:
 	client = event.client
 	chat = await event.get_chat()
 	if not isinstance(chat, (Channel, Chat)):

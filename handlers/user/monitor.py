@@ -1,16 +1,18 @@
 import asyncio
 import logging
+from typing import Any
 
 from telethon import Button, events, types
 
 from database import models
 from handlers.user import monitor_notices, paging
 from utils import localization as i18n
+from utils.kinds import Client, Event
 from utils.setup_env import numeric_id
 from utils.ui import get_back_button, get_state, send_or_edit, set_state
 
 
-async def monitor_dashboard(event, client):
+async def monitor_dashboard(event: Event, client: Client) -> None:
 	user_id = event.sender_id
 	set_state(user_id, None)
 
@@ -28,7 +30,7 @@ async def monitor_dashboard(event, client):
 	text, buttons = paging.layout(user_id, 'monitor', i18n.text(user_id, 'monitor.title'), buttons, after=after)
 	await send_or_edit(event, client, text, buttons)
 
-async def manage_user_dashboard(event, client, override_target_id=None):
+async def manage_user_dashboard(event: Event, client: Client, override_target_id: int | None = None) -> None:
 	user_id = event.sender_id
 	if override_target_id is not None:
 		target_id = override_target_id
@@ -52,7 +54,7 @@ async def manage_user_dashboard(event, client, override_target_id=None):
 
 	await send_or_edit(event, client, monitored_user['target_name'], buttons, parse_mode=None)
 
-async def toggle_monitor_status(event, client):
+async def toggle_monitor_status(event: Event, client: Client) -> None:
 	user_id = event.sender_id
 	data = event.data.decode('utf-8')
 	target_id = int(data.split('_')[2])
@@ -64,7 +66,7 @@ async def toggle_monitor_status(event, client):
 
 	await manage_user_dashboard(event, client, override_target_id=target_id)
 
-async def delete_monitored_user(event, client):
+async def delete_monitored_user(event: Event, client: Client) -> None:
 	user_id = event.sender_id
 	data = event.data.decode('utf-8')
 	target_id = int(data.split('_')[2])
@@ -72,7 +74,7 @@ async def delete_monitored_user(event, client):
 	await models.remove_monitored_user(user_id, target_id)
 	await monitor_dashboard(event, client)
 
-async def add_monitor_start(event, client):
+async def add_monitor_start(event: Event, client: Client) -> None:
 	user_id = event.sender_id
 	set_state(user_id, 'monitor_add')
 	await send_or_edit(
@@ -81,10 +83,10 @@ async def add_monitor_start(event, client):
 		buttons=[get_back_button(i18n.text(user_id, 'settings.back'), b'monitor_dashboard')]
 	)
 
-async def add_monitor_process(event, client):
+async def add_monitor_process(event: Event, client: Client) -> Any:
 	user_id = event.sender_id
 	if get_state(user_id) != "monitor_add":
-		return
+		return None
 
 	text = event.message.text.strip().replace("@", "")
 	await event.delete()
@@ -125,14 +127,14 @@ async def add_monitor_process(event, client):
 NAME_PERIOD = 21600
 
 
-async def names(bot):
+async def names(bot: Client) -> None:
 	# البند 58: فحص أسماء المراقَبين كل ست ساعات، صامت، ويُحدَّث الاسم المحفوظ عند تغيّره.
 	while True:
 		await asyncio.sleep(NAME_PERIOD)
 		await check_names()
 
 
-async def check_names():
+async def check_names() -> None:
 	# R15: فشل صف واحد قراءةً أو كتابةً لا يوقف بقية الصفوف ولا يُسقط المهمة كلها.
 	from managers import permissions, session_manager
 	try:
@@ -154,7 +156,7 @@ async def check_names():
 			continue
 
 
-def register_monitor_handlers(bot):
+def register_monitor_handlers(bot: Client) -> None:
 	bot.add_event_handler(lambda e: monitor_dashboard(e, bot), events.CallbackQuery(data=b'monitor_dashboard'))
 	bot.add_event_handler(lambda e: manage_user_dashboard(e, bot), events.CallbackQuery(pattern=b'monitor_manage_.*'))
 	bot.add_event_handler(lambda e: toggle_monitor_status(e, bot), events.CallbackQuery(pattern=b'monitor_toggle_.*'))

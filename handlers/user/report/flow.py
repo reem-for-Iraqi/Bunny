@@ -1,6 +1,7 @@
 import logging
 import re
 import secrets
+from typing import Any
 
 from telethon import Button, errors, events, types, utils
 from telethon.tl.functions.messages import ReportRequest
@@ -9,44 +10,45 @@ import config
 from handlers.user.report import REPORT_COMMENT, REPORT_LINKS, REPORT_REASON, targets
 from managers import process_manager, session_manager
 from utils import localization as i18n
+from utils.kinds import Client, Event
 from utils.ui import discard, get_back_button, get_data, get_state, send_or_edit, set_state
 
 REPORT_PROCESS_KEY = -998
 CALLBACK = re.compile(r'report_(opt|skip)_([0-9a-f]{12})(?:_([0-9]{1,4}))?')
 
 
-def preview(items, limit=10):
+def preview(items: list[str], limit: int = 10) -> str:
 	shown = list(items[:limit])
 	if len(items) > limit:
 		shown.append('…')
 	return '\n'.join(shown)
 
 
-def stopped_text(user_id, ids, reason, sent=True):
+def stopped_text(user_id: int, ids: list[int], reason: str, sent: bool = True) -> str:
 	# البند 42 مع R08: التقرير يبيّن المُرسل والمؤكد وغير المعروف، والخطأ المحلي قبل الإرسال ليس طلباً مُرسلاً.
 	return i18n.text(user_id, 'report.stopped', msgs=len(ids), done=0, sent=1 if reason and sent else 0,
 		unknown=1 if reason else 0, total=max(1, int(config.REPORT_MAX_COUNT)), error=reason)
 
 
-async def screen(event, client, text, buttons=None):
+async def screen(event: Event, client: Client, text: str, buttons: list[list[Any]] | None = None) -> None:
 	rows = list(buttons or [])
 	rows.append(get_back_button(i18n.text(event.sender_id, 'report.cancel_btn'), b'main_menu'))
 	await send_or_edit(event, client, text, buttons=rows, parse_mode=None)
 
 
-async def start_report_flow(event, client):
+async def start_report_flow(event: Event, client: Client) -> None:
 	user_id = event.sender_id
 	await event.answer()
 	set_state(user_id, REPORT_LINKS, {'links': []})
 	await screen(event, client, i18n.text(user_id, 'report.ask_links'))
 
 
-async def handle_links_input(event, client):
+async def handle_links_input(event: Event, client: Client) -> None:
 	user_id = event.sender_id
 	if get_state(user_id) != REPORT_LINKS:
 		return
 	await discard(event, 'Report input')
-	data = get_data(user_id)
+	data: dict[str, Any] = get_data(user_id)
 	links = data.setdefault('links', [])
 	lines = targets.unique(event.message.text)
 	bad = []
@@ -65,7 +67,7 @@ async def handle_links_input(event, client):
 	raise events.StopPropagation
 
 
-async def resolve(event, client, data):
+async def resolve(event: Event, client: Client, data: dict[str, Any]) -> Any:
 	user_id = event.sender_id
 	user_client = await session_manager.get_client(user_id)
 	if not user_client:
@@ -96,9 +98,10 @@ async def resolve(event, client, data):
 	data.update(links=[], peer=peers.popitem()[1], ids=ids, path=[], final=b'',
 		token=secrets.token_hex(6))
 	await probe_report_options(event, client, user_client, data)
+	return None
 
 
-async def submit_report(event, client, user_client, data, option=b'', text=''):
+async def submit_report(event: Event, client: Client, user_client: Client, data: dict[str, Any], option: bytes = b'', text: str = '') -> Any:
 	user_id = event.sender_id
 	# R08: ما يُرسل فعلاً يُسجَّل، فالتأكيد دليل على هذا النطاق وحده.
 	data['submitted'] = [data['ids'][0]]
@@ -122,14 +125,14 @@ async def submit_report(event, client, user_client, data, option=b'', text=''):
 	return None
 
 
-async def probe_report_options(event, client, user_client, data):
+async def probe_report_options(event: Event, client: Client, user_client: Client, data: dict[str, Any]) -> None:
 	answer = await submit_report(event, client, user_client, data)
 	if answer is None:
 		return
 	await advance_report(event, client, data, answer)
 
 
-async def advance_report(event, client, data, answer):
+async def advance_report(event: Event, client: Client, data: dict[str, Any], answer: Any) -> Any:
 	user_id = event.sender_id
 	if isinstance(answer, types.ReportResultChooseOption):
 		token = secrets.token_hex(6)
@@ -167,7 +170,7 @@ async def advance_report(event, client, data, answer):
 	return await screen(event, client, i18n.text(user_id, 'report.unknown'))
 
 
-def pressed(event, state, action, data):
+def pressed(event: Event, state: str, action: str, data: dict[str, Any]) -> int | None:
 	match = CALLBACK.fullmatch((event.data or b'').decode())
 	if not match or match[1] != action or match[2] != data.get('token'):
 		return None
@@ -176,9 +179,9 @@ def pressed(event, state, action, data):
 	return int(match[3] or 0)
 
 
-async def choose(event, client):
+async def choose(event: Event, client: Client) -> Any:
 	user_id = event.sender_id
-	data = get_data(user_id)
+	data: dict[str, Any] = get_data(user_id)
 	index = pressed(event, REPORT_REASON, 'opt', data)
 	if index is None or index >= len(data.get('options', [])):
 		return await event.answer(i18n.text(user_id, 'report.expired'))
@@ -193,34 +196,36 @@ async def choose(event, client):
 		return await launch(event, client, data)
 	answer = await submit_report(event, client, user_client, data, option)
 	if answer is None:
-		return
+		return None
 	await advance_report(event, client, data, answer)
+	return None
 
 
-async def skip(event, client):
+async def skip(event: Event, client: Client) -> Any:
 	user_id = event.sender_id
-	data = get_data(user_id)
+	data: dict[str, Any] = get_data(user_id)
 	if pressed(event, REPORT_COMMENT, 'skip', data) is None or not data.get('optional'):
 		return await event.answer(i18n.text(user_id, 'report.expired'))
 	await event.answer()
 	set_state(user_id, None)
 	data['comment'] = ''
 	await launch(event, client, data)
+	return None
 
 
-async def comment(event, client):
+async def comment(event: Event, client: Client) -> None:
 	user_id = event.sender_id
 	if get_state(user_id) != REPORT_COMMENT:
 		return
 	await discard(event, 'Report input')
-	data = get_data(user_id)
+	data: dict[str, Any] = get_data(user_id)
 	data['comment'] = (event.message.text or '').strip()
 	set_state(user_id, None)
 	await launch(event, client, data)
 	raise events.StopPropagation
 
 
-async def launch(event, client, data):
+async def launch(event: Event, client: Client, data: dict[str, Any]) -> None:
 	user_id = event.sender_id
 	error = process_manager.unavailable(user_id, REPORT_PROCESS_KEY)
 	if error:
@@ -231,13 +236,14 @@ async def launch(event, client, data):
 		progress_text(user_id, initial_progress(data)),
 		buttons=buttons, parse_mode=None)
 	if not progress:
-		return
+		return None
 	started = await process_manager.start(user_id, REPORT_PROCESS_KEY, 'report',
 		run_report_task(client, user_id, data, progress.id))
 	if not started:
 		await screen(event, client, i18n.text(user_id, 'tasks.busy'))
+	return None
 
 
-async def stop(event, client):
+async def stop(event: Event, client: Client) -> None:
 	await event.answer()
 	await process_manager.stop(event.sender_id, REPORT_PROCESS_KEY)

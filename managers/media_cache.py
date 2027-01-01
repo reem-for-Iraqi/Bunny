@@ -1,38 +1,42 @@
 """Bounded, process-local LRU. Never retain clients, messages or file contents."""
 from collections import OrderedDict
+from pathlib import Path
 from time import monotonic
+from typing import Any
 from weakref import ref
 
 from telethon import types, utils
 
+from utils.kinds import Client
+
 MAX_ENTRIES = 1024
 MAX_BYTES = 2 * 1024 * 1024
 IDLE = 3600
-_entries = OrderedDict()
+_entries: OrderedDict[Any, Any] = OrderedDict()
 _size = 0
 
 
-def forget(key):
+def forget(key: tuple[Any, ...] | None) -> None:
 	global _size
 	entry = _entries.pop(key, None)
 	if entry:
 		_size -= entry[2]
 
 
-def discard_files(paths):
+def discard_files(paths: set[Path]) -> None:
 	if paths:
 		for key in list(_entries):
 			if key[1] in paths:
 				forget(key)
 
 
-def discard_client(client):
+def discard_client(client: Client) -> None:
 	for key in list(_entries):
 		if key[0]() is client:
 			forget(key)
 
 
-def lookup(client, path):
+def lookup(client: Client, path: Path | str) -> tuple[tuple[Any, Path | str] | None, Any]:
 	now = monotonic()
 	while _entries:
 		oldest = next(iter(_entries))
@@ -51,13 +55,13 @@ def lookup(client, path):
 	return key, entry[1]
 
 
-def discard_client_ref(dead):
+def discard_client_ref(dead: Any) -> None:
 	for key in list(_entries):
 		if key[0] is dead:
 			forget(key)
 
 
-def remember(key, message):
+def remember(key: tuple[Any, ...] | None, message: Any) -> None:
 	global _size
 	media = getattr(message, 'media', None)
 	if not key or not isinstance(media, (types.MessageMediaPhoto, types.MessageMediaDocument)):

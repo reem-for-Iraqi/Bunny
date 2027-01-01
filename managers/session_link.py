@@ -3,6 +3,7 @@ import asyncio
 import logging
 import random
 import sqlite3
+from typing import Any
 
 from telethon import TelegramClient, errors, functions
 from telethon.sessions import StringSession
@@ -10,12 +11,13 @@ from telethon.sessions import StringSession
 import config
 from database import models
 from managers import process_manager
+from utils.kinds import Client
 
 # R14: إشارة تجهيز لكل عامل تُكملها التفعيل الناجح، فلا يُعدّ العامل المجدول اتصالاً جاهزاً.
-ready = {}
+ready: dict[Any, Any] = {}
 READY_TIMEOUT = 8
-offline = {}
-network = None
+offline: dict[Any, Any] = {}
+network: asyncio.Event | None = None
 invalid = (errors.SessionRevokedError, errors.SessionExpiredError, errors.AuthKeyUnregisteredError)
 # البند 188: سبب واضح لكل حالة لا تفيد معها إعادة المحاولة.
 closed = dict.fromkeys(invalid, 'expired')
@@ -23,7 +25,7 @@ closed.update(((errors.AuthKeyDuplicatedError, 'duplicated'), (errors.UserDeacti
 temporary = (OSError, EOFError, errors.TimedOutError, errors.ServerError, errors.FloodWaitError, errors.FloodPremiumWaitError)
 
 
-async def disconnect(client):
+async def disconnect(client: Client) -> None:
 	if client:
 		from managers import media_cache
 		media_cache.discard_client(client)
@@ -33,17 +35,17 @@ async def disconnect(client):
 			logging.warning("Disconnect failed: %s", type(e).__name__)
 
 
-def make_client(value):
+def make_client(value: str) -> Any:
 	return TelegramClient(StringSession(value), config.API_ID, config.API_HASH, auto_reconnect=False, connection_retries=0, request_retries=0, raise_last_call_error=True, flood_sleep_threshold=0)
 
 
-def mark_ready(user_id):
+def mark_ready(user_id: int) -> None:
 	event = ready.get(user_id)
 	if event is not None:
 		event.set()
 
 
-async def wait_ready(user_id, timeout=None):
+async def wait_ready(user_id: int, timeout: float | None = None) -> bool:
 	"""R14: انتظار محدود لإشارة التجهيز الفعلية؛ انتهاء المدة لا يلغي بدء الجلسة."""
 	event = ready.get(user_id)
 	if event is None:
@@ -57,9 +59,9 @@ async def wait_ready(user_id, timeout=None):
 	return True
 
 
-async def backoff(user_id, count, wait):
+async def backoff(user_id: int, count: int, wait: int) -> None:
 	offline.setdefault(user_id, asyncio.get_running_loop().time())
-	delay = (0, 1, 2, 5, 10, 15, 30)[min(count, 6)]
+	delay: float = (0, 1, 2, 5, 10, 15, 30)[min(count, 6)]
 	if len(offline) > 1:
 		delay += random.uniform(0, 0.5)
 	if wait or not delay or not network:
@@ -71,14 +73,14 @@ async def backoff(user_id, count, wait):
 			pass
 
 
-def temporary_storage_error(exc):
+def temporary_storage_error(exc: BaseException) -> bool:
 	code = getattr(exc, 'sqlite_errorcode', None)
 	if code is None:
 		return isinstance(exc, OSError) or any(word in str(exc).lower() for word in ('locked', 'busy', 'temporary', 'i/o'))
 	return code & 255 in (sqlite3.SQLITE_BUSY, sqlite3.SQLITE_LOCKED, sqlite3.SQLITE_IOERR, sqlite3.SQLITE_CANTOPEN)
 
 
-async def read_session(user_id):
+async def read_session(user_id: int) -> str | None:
 	failures = 0
 	delays = (1, 2, 5, 10, 30)
 	while user_id not in process_manager.blocked:
@@ -95,9 +97,10 @@ async def read_session(user_id):
 				logging.warning('Session storage temporarily unavailable: %s', type(exc).__name__)
 			await asyncio.sleep(delays[min(failures, len(delays)-1)])
 			failures += 1
+	return None
 
 
-async def sign_out(user_id, value):
+async def sign_out(user_id: int, value: str) -> bool:
 	"""تسجيل الخروج ثم التحقق باتصال ثانٍ. يعيد True إذا أكد تيليجرام أن الجلسة انتهت."""
 	client = make_client(value)
 	try:

@@ -1,6 +1,7 @@
 import asyncio
 import logging
 import sqlite3
+from typing import Any
 from weakref import WeakValueDictionary
 
 from telethon import functions
@@ -9,29 +10,30 @@ from database import db, models, vault
 from managers import keep_online, linking, ownership, process_manager, session_link
 from managers.alerts import critical
 from utils import localization as i18n
+from utils.kinds import Client
 from utils.ui import last_messages, send_notification, set_state
 
-clients = {}
-workers = {}
-stalled = set()
+clients: dict[Any, Any] = {}
+workers: dict[Any, Any] = {}
+stalled: set[Any] = set()
 # البند 135: حالة العمال المتوقفين مع السبب، تقرأها الصحة.
-stopped = {}
+stopped: dict[Any, Any] = {}
 
-def tracked_users():
+def tracked_users() -> set[int]:
 	return set(workers) | stalled | set(ownership.tasks)
 
-locks = WeakValueDictionary()
-bot_client = None
-retiring = set()
+locks: WeakValueDictionary[Any, Any] = WeakValueDictionary()
+bot_client: Client = None
+retiring: set[Any] = set()
 
 
-async def get_client(user_id):
+async def get_client(user_id: int) -> Any:
 	client = clients.get(user_id)
 	if client and client.is_connected() and await models.allowed(user_id) and user_id not in process_manager.blocked:
 		return client
 	return None
 
-async def start_session(user_id):
+async def start_session(user_id: int) -> bool:
 	async with locks.setdefault(user_id, asyncio.Lock()):
 		if not await models.allowed(user_id) or await db.fetchone("SELECT 1 FROM sessions WHERE user_id = ? AND logout_pending = 1", (user_id,)):
 			return False
@@ -43,14 +45,14 @@ async def start_session(user_id):
 		return True
 
 
-def spawn_worker(user_id):
+def spawn_worker(user_id: int) -> None:
 	stalled.discard(user_id)
 	task = asyncio.create_task(watch(user_id))
 	workers[user_id] = task
 	stopped.pop(user_id, None)
 	task.add_done_callback(lambda done: cleanup(user_id, done))
 
-def cleanup(user_id, task):
+def cleanup(user_id: int, task: asyncio.Task[Any]) -> None:
 	current = workers.get(user_id) is task
 	if current:
 		workers.pop(user_id)
@@ -64,7 +66,7 @@ def cleanup(user_id, task):
 		stopped[user_id] = reason
 		logging.error("Session stopped: %s", reason)
 
-async def clear_tasks(user_id):
+async def clear_tasks(user_id: int) -> None:
 	from handlers.user import list_albums, reply_target
 	from handlers.user.delete.commands import forget, range_starts
 	from handlers.user.mute_incoming import clear_queues
@@ -80,7 +82,7 @@ async def clear_tasks(user_id):
 		if key[0] == user_id:
 			forget(key)
 
-async def read_settings(user_id):
+async def read_settings(user_id: int) -> dict[str, Any] | None:
 	for delay in (0, 1, 2, 4):
 		if delay:
 			await asyncio.sleep(delay)
@@ -94,7 +96,7 @@ async def read_settings(user_id):
 	logging.error('Session settings unavailable, awaiting health check for %s', user_id)
 	return None
 
-async def retry_stalled():
+async def retry_stalled() -> None:
 	for uid in tuple(stalled):
 		async with locks.setdefault(uid, asyncio.Lock()):
 			if uid not in stalled or uid in workers:
@@ -111,15 +113,15 @@ async def retry_stalled():
 			except (OSError, sqlite3.OperationalError) as exc:
 				logging.warning('Session retry deferred: %s', type(exc).__name__)
 
-async def activate(client, user_id):
+async def activate(client: Client, user_id: int) -> bool | None:
 	from managers.client_events import register_user_client_handlers
 	await client.connect()
 	await client(functions.updates.GetStateRequest())
 	if not await models.allowed(user_id) or user_id in process_manager.blocked:
-		return
+		return None
 	settings = await read_settings(user_id)
 	if not settings or not settings["is_active"]:
-		return
+		return None
 	register_user_client_handlers(client, user_id)
 	clients[user_id] = client
 	session_link.mark_ready(user_id)
@@ -131,7 +133,7 @@ async def activate(client, user_id):
 	return True
 
 
-async def conclude(user_id, key):
+async def conclude(user_id: int, key: str) -> None:
 	"""إشعار واحد بالسبب. الجلسة الملغاة وحدها تُحذف، وغيرها يبقى متوقفًا حتى يشغّله صاحبه."""
 	stopped[user_id] = key
 	if key in ('expired', 'duplicated'):
@@ -143,7 +145,7 @@ async def conclude(user_id, key):
 		await critical('owner.session_fault', user_id)
 
 
-def retire(user_id, exc):
+def retire(user_id: int, exc: BaseException) -> asyncio.Task[Any]:
 	# الخطأ ظهر داخل معالج حدث، والإيقاف يلغي المعالجات، فيكمل في مهمة مستقلة.
 	task = asyncio.create_task(finish_worker(user_id, session_link.closed[type(exc)]))
 	retiring.add(task)
@@ -151,7 +153,7 @@ def retire(user_id, exc):
 	return task
 
 
-async def finish_worker(user_id, key):
+async def finish_worker(user_id: int, key: str) -> None:
 	worker = workers.get(user_id)
 	if not worker:
 		return
@@ -161,21 +163,21 @@ async def finish_worker(user_id, key):
 		await conclude(user_id, key)
 
 
-async def watch(user_id):
+async def watch(user_id: int) -> None:
 	count = 0
 	while True:
 		settings = await read_settings(user_id)
 		if not settings or not settings['is_active']:
-			return
+			return None
 		client = None
 		wait = 0
 		try:
 			value = await session_link.read_session(user_id)
 			if not value:
-				return
+				return None
 			client = session_link.make_client(value)
 			if not await activate(client, user_id):
-				return
+				return None
 			disconnected = client.disconnected
 			done, _ = await asyncio.wait([disconnected], timeout=30)
 			if not done:
@@ -198,7 +200,7 @@ async def watch(user_id):
 			logging.warning("Connection paused: %s", type(e).__name__)
 			await send_notification(user_id, i18n.text(user_id, 'start.connection'), urgent=True, group='account')
 			await critical('owner.session_fault', user_id)
-			return
+			return None
 		finally:
 			clients.pop(user_id, None)
 			try:
@@ -209,11 +211,11 @@ async def watch(user_id):
 		await session_link.backoff(user_id, count, wait)
 		count += 1
 
-async def stop_session(user_id):
+async def stop_session(user_id: int) -> None:
 	async with locks.setdefault(user_id, asyncio.Lock()):
 		await shutdown(user_id)
 
-async def shutdown(user_id):
+async def shutdown(user_id: int) -> None:
 	stalled.discard(user_id)
 	process_manager.blocked.add(user_id)
 	session_link.offline.pop(user_id, None)
@@ -230,7 +232,7 @@ async def shutdown(user_id):
 	last_messages.pop(user_id, None)
 
 
-async def logout_client(user_id):
+async def logout_client(user_id: int) -> Any:
 	async with locks.setdefault(user_id, asyncio.Lock()):
 		await shutdown(user_id)
 		await ownership.forget(user_id)

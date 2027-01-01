@@ -1,6 +1,7 @@
 import logging
 import secrets
 import time
+from typing import Any
 
 from telethon import Button, events
 
@@ -11,14 +12,15 @@ from handlers.user import paging
 from managers import backups, health, permissions, process_manager, recovery
 from utils import localization as i18n
 from utils import ui
+from utils.kinds import Client, Event
 
-confirmation = {}
+confirmation: dict[Any, Any] = {}
 
 class BackupSetupRequired(ValueError):
 	pass
 
 
-async def panel(event, bot):
+async def panel(event: Event, bot: Client) -> None:
 	ui.set_state(config.OWNER_ID,None)
 	paging.reset(config.OWNER_ID)
 	if recovery.rescue:
@@ -27,8 +29,9 @@ async def panel(event, bot):
 	rows = [advanced_view.button('permissions'), [guide], advanced_view.button('data'), advanced_view.button('health'), advanced_view.button('stop', bg_danger=True)]
 	rows.append([Button.inline(advanced_view.label('back'),b'main_menu')])
 	await advanced_view.show(event,bot,advanced_view.label('title'),rows,None)
+	return None
 
-async def data(event, bot):
+async def data(event: Event, bot: Client) -> None:
 	info = backups.state()
 	entries = info.get('entries', [])
 	last = advanced_view.stamp(entries[-1]) if entries else '-'
@@ -47,7 +50,7 @@ async def data(event, bot):
 	await ui.send_or_edit(event, bot, text, [*rows, advanced_view.button('back', 'menu')], parse_mode=None)
 
 
-async def receive(event, bot):
+async def receive(event: Event, bot: Client) -> None:
 	if not advanced_view.authorized(event) or event.raw_text == '/start':
 		return
 	state = ui.get_state(config.OWNER_ID)
@@ -69,14 +72,14 @@ async def receive(event, bot):
 			await advanced_view.show(event, bot, advanced_view.label('failure'), back='restore')
 	raise events.StopPropagation
 
-async def route(event, bot, action):
+async def route(event: Event, bot: Client, action: str) -> Any:
 	uid = config.OWNER_ID
 	if recovery.rescue and not action.startswith(('restore','apply_','cancel','pick_','upload')):
 		return await panel(event,bot)
 	if action.startswith('cancel_restore'):
 		token = action.removeprefix('cancel_restore_')
 		if not token or token != recovery.pending.get('token'):
-			return
+			return None
 		recovery.discard()
 		action = 'restore'
 	ui.set_state(uid,None)
@@ -91,7 +94,7 @@ async def route(event, bot, action):
 	return await backup_panel(event, bot, action)
 
 
-async def backup_panel(event, bot, action):
+async def backup_panel(event: Event, bot: Client, action: str) -> Any:
 	if action == 'cancel':
 		confirmation.clear()
 		return await panel(event,bot)
@@ -104,14 +107,14 @@ async def backup_panel(event, bot, action):
 		return await save_panel(event, bot, action)
 	return await restore_screen.restore_panel(event, bot, action)
 
-async def policy_panel(event, bot, action):
+async def policy_panel(event: Event, bot: Client, action: str) -> Any:
 	uid = config.OWNER_ID
 	if not advanced_view.authorized(event):
-		return
+		return None
 	if action.startswith('restrict_'):
 		feature = action.removeprefix('restrict_')
 		if feature not in permissions.FEATURES:
-			return
+			return None
 		await permissions.toggle(feature)
 	rows = []
 	for feature in permissions.FEATURES:
@@ -124,7 +127,7 @@ async def policy_panel(event, bot, action):
 	text, rows = paging.layout(uid, 'policy', advanced_view.label('permissions'), rows)
 	return await advanced_view.show(event, bot, text, rows)
 
-async def stop_panel(event, bot, action):
+async def stop_panel(event: Event, bot: Client, action: str) -> Any:
 	if action == 'stop':
 		count, users = process_manager.member_counts()
 		if not count:
@@ -138,8 +141,9 @@ async def stop_panel(event, bot, action):
 		confirmation.clear()
 		count = await process_manager.stop_members()
 		return await advanced_view.show(event,bot,advanced_view.label('stopped',count=count))
+	return None
 
-async def save_panel(event, bot, action):
+async def save_panel(event: Event, bot: Client, action: str) -> Any:
 	uid = config.OWNER_ID
 	if action == 'data':
 		return await data(event,bot)
@@ -158,9 +162,10 @@ async def save_panel(event, bot, action):
 		if not backup_job.launch(bot):
 			return await advanced_view.show(event, bot, advanced_view.label('closing'), back='data')
 		ui.set_state(uid, 'backup_progress')
+	return None
 
 
-async def handle(event, bot):
+async def handle(event: Event, bot: Client) -> None:
 	if not advanced_view.authorized(event):
 		return
 	await event.answer()
@@ -174,7 +179,7 @@ async def handle(event, bot):
 		back = 'restore' if action.startswith(('pick_', 'apply_', 'upload')) else 'data'
 		await advanced_view.show(event, bot, advanced_view.label('failure'), back='menu' if recovery.rescue else back)
 
-def register(bot):
+def register(bot: Client) -> None:
 	bot.add_event_handler(lambda e: handle(e,bot), events.CallbackQuery(pattern=b'^advanced_'))
 	bot.add_event_handler(lambda e: receive(e,bot), events.NewMessage(func=lambda e: ui.get_state(e.sender_id) in ('backup_upload','backup_bind')))
 	if recovery.rescue:

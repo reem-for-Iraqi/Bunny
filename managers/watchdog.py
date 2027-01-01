@@ -6,6 +6,7 @@ import sys
 import threading
 import traceback
 from pathlib import Path
+from typing import Any
 
 import config
 
@@ -14,12 +15,12 @@ LIMIT = 180
 EXIT_CODE = 70
 
 
-def marker():
+def marker() -> Path:
 	return Path(config.LOG_FILE).parent / '.unresponsive'
 
 
 class Watchdog:
-	def __init__(self, *, tick=TICK, limit=LIMIT, leave=os._exit):
+	def __init__(self, *, tick: float = TICK, limit: float = LIMIT, leave: Any = os._exit) -> None:
 		self.tick = tick
 		self.strikes = -(-limit // tick)
 		self.leave = leave
@@ -27,23 +28,23 @@ class Watchdog:
 		self.done = threading.Event()
 		self.main = threading.get_ident()
 		self.thread = threading.Thread(target=self.watch, name='watchdog', daemon=True)
-		self.task = None
+		self.task: asyncio.Task[Any] | None = None
 
-	def start(self):
+	def start(self) -> None:
 		self.task = asyncio.create_task(self.beat())
 		self.thread.start()
 
-	async def beat(self):
+	async def beat(self) -> None:
 		while True:
 			self.beats += 1
 			await asyncio.sleep(self.tick / 2)
 
-	def stop(self):
+	def stop(self) -> None:
 		self.done.set()
 		if self.task:
 			self.task.cancel()
 
-	def watch(self):
+	def watch(self) -> None:
 		# العدّ بالنبضات لا بالساعة، فتجميد الجهاز أو الحاوية كلها لا يُحسب تعليقًا.
 		seen, missed = self.beats, 0
 		while not self.done.wait(self.tick):
@@ -52,8 +53,9 @@ class Watchdog:
 			seen = current
 			if missed >= self.strikes:
 				return self.expire()
+		return None
 
-	def expire(self):
+	def expire(self) -> None:
 		# لا يُستخدم السجل هنا، فقد يكون قفله محجوزًا في الخيط المتوقف.
 		try:
 			frame = sys._current_frames().get(self.main)
@@ -64,7 +66,7 @@ class Watchdog:
 		self.leave(EXIT_CODE)
 
 
-async def report():
+async def report() -> None:
 	"""إشعار واحد للمالك بعد الرجوع، ثم يُحذف الأثر."""
 	from utils import localization as i18n
 	from utils.ui import send_notification

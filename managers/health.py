@@ -3,6 +3,7 @@ import logging
 import time
 from collections import deque
 from pathlib import Path
+from typing import Any
 
 import psutil
 
@@ -13,20 +14,21 @@ from managers import session_manager as sessions
 from managers.alerts import critical
 from utils import localization as i18n
 from utils import ui
+from utils.kinds import Client
 
 started = time.monotonic()
 previous = started, time.process_time()
-samples = deque(maxlen=2016)
+samples: deque[Any] = deque(maxlen=2016)
 integrity = None
 disk = 0
 
-def memory_mb():
+def memory_mb() -> float | None:
 	try:
 		return round(psutil.Process().memory_info().rss / 1048576, 1)
 	except (OSError, psutil.Error):
 		return None
 
-def measure():
+def measure() -> Any:
 	global previous
 	now = time.monotonic()
 	cpu = time.process_time()
@@ -34,28 +36,28 @@ def measure():
 	previous = now, cpu
 	return round(now-started), round(percent, 1), memory_mb(), len(sessions.clients), len(process_manager.kinds), len(asyncio.all_tasks())
 
-faults = {}
+faults: dict[Any, Any] = {}
 
 
-def note_disconnect(uid, kind):
+def note_disconnect(uid: int, kind: str) -> None:
 	# البند 125: لا استدراك تلقائي؛ يُسجَّل الانقطاع ويظهر في حالة النظام عند المالك.
 	faults[uid] = (time.time(), kind)
 
 
-def stopped_reason(uid):
+def stopped_reason(uid: int) -> str:
 	# البند 135: سبب توقّف العامل يظهر للمالك بدل الاختفاء الصامت.
 	from managers import session_manager
 	return session_manager.stopped.get(uid, '-')
 
 
-def last_fault(uid):
+def last_fault(uid: int) -> str:
 	stamp, kind = faults.get(uid, (None, None))
 	if stamp is None:
 		return '-'
 	return f"{kind} · {int((time.time() - stamp) / 60)}m"
 
 
-def session_status(uid):
+def session_status(uid: int) -> tuple[str, str]:
 	from managers import session_manager
 	if uid != config.OWNER_ID:
 		return last_fault(uid), stopped_reason(uid)
@@ -65,7 +67,7 @@ def session_status(uid):
 	return disconnected, ', '.join(f'{account} · {stopped_reason(account)}' for account in stopped) or '-'
 
 
-def report(uid):
+def report(uid: int) -> str:
 	disconnect, stopped = session_status(uid)
 	sample = measure()
 	samples.append(sample)
@@ -87,11 +89,11 @@ def report(uid):
 		tasks=len(process_manager.kinds), total=total, disk=disk, age=age, disconnect=disconnect, stopped=stopped, peak_age=peak_age,
 		status={None:'-',True:'OK',False:'ERROR'}[integrity])
 
-def sizes():
+def sizes() -> float:
 	folders = [Path('data/media'), Path(config.LOG_FILE).parent, Path(config.DB_PATH).parent]
 	return round(sum(f.stat().st_size for p in folders for f in p.rglob('*') if f.is_file() and not f.is_symlink())/1048576, 1)
 
-def cleanup():
+def cleanup() -> None:
 	from handlers.user.list_editor import editing
 	now = time.monotonic()
 	for key, stamp in list(ui.touched.items()):
@@ -102,7 +104,7 @@ def cleanup():
 			if expiry <= now:
 				mapping.pop(key,None)
 
-async def daily():
+async def daily() -> None:
 	global disk, integrity
 	try:
 		row = await db.complete(check)
@@ -113,12 +115,12 @@ async def daily():
 		await critical('owner.integrity_fault', None)
 	disk = await db.complete(sizes)
 
-def check():
+def check() -> str:
 	from contextlib import closing
 	with closing(db.get_connection()) as conn:
 		return conn.execute('PRAGMA quick_check').fetchone()[0]
 
-async def monitor():
+async def monitor() -> None:
 	tick = 0
 	while True:
 		try:
@@ -139,7 +141,7 @@ async def monitor():
 		tick += 1
 		await asyncio.sleep(300)
 
-async def network(bot):
+async def network(bot: Client) -> None:
 	session_link.network = asyncio.Event()
 	connected = bot.is_connected()
 	try:

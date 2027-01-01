@@ -3,6 +3,7 @@ import asyncio
 import logging
 from datetime import UTC, datetime
 from types import SimpleNamespace
+from typing import Any
 
 from telethon import utils
 
@@ -12,14 +13,15 @@ from handlers.user.transfer_checks import SERVICE, classify, foreign_button
 from handlers.user.transfer_delete import candidates, discover, enabled, owns, prove, recent
 from managers import permissions, process_manager
 from utils import localization as i18n
+from utils.kinds import Client
 from utils.ui import send_notification
 
 MESSAGES = 20
 OLDEST = 24 * 3600
-active = set()
+active: set[Any] = set()
 
 
-def start(client, uid):
+def start(client: Client, uid: int) -> asyncio.Task[Any] | None:
 	if not permissions.allowed(uid, 'transfer'):
 		return None
 	task = asyncio.create_task(run(client, uid))
@@ -30,7 +32,7 @@ def start(client, uid):
 	return task
 
 
-async def run(client, uid):
+async def run(client: Client, uid: int) -> None:
 	try:
 		if not await enabled(uid):
 			return
@@ -40,7 +42,7 @@ async def run(client, uid):
 		logging.warning('Transfer catch-up incomplete: %s', type(exc).__name__)
 
 
-async def review(client, uid, msg):
+async def review(client: Client, uid: int, msg: Any) -> None:
 	if not block_transfer.original(msg):
 		return
 	match = classify_quietly(msg)
@@ -53,23 +55,24 @@ async def review(client, uid, msg):
 		await remind(client, uid, msg, match)
 
 
-def classify_quietly(msg):
+def classify_quietly(msg: Any) -> Any:
 	# إشعار قديم غير مصنّف نُبّه عنه وقت وصوله، فلا يتكرر التنبيه عند كل اتصال.
 	match = classify(msg, quiet=True)
 	return match if match and match[2] else None
 
 
-async def still_owned(client, uid, msg, match):
+async def still_owned(client: Client, uid: int, msg: Any, match: tuple[str, str, bytes] | None) -> Any:
 	if not match:
-		found = await discover(client, msg, uid)
+		found: Any = await discover(client, msg, uid)
 	else:
 		chats = await candidates(client, msg, *match[:2])
 		found = await prove(client, chats, uid, msg.date) or ((chats[0], None) if len(chats) == 1 else None)
 	if found and await owns(client, utils.get_input_channel(found[0]), uid):
 		return found[0]
+	return None
 
 
-async def remind(client, uid, msg, match):
+async def remind(client: Client, uid: int, msg: Any, match: tuple[str, str, bytes] | None) -> None:
 	"""لا إجراء على نقل قديم: إشعار واحد، والقرار لصاحب الحساب."""
 	chat = await still_owned(client, uid, msg, match)
 	if not chat or not await db.run(block_transfer.reservation(uid, msg.id)):

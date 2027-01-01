@@ -1,19 +1,22 @@
 """قراءة رسائل المحادثة ومعرفة إن كان العدد يغطي سجلها."""
+from collections.abc import AsyncGenerator
 from contextlib import aclosing, nullcontext
+from typing import Any
 
 from managers import limits
+from utils.kinds import Client
 
 PREVIEW_LIMIT = 1000
 
 
-def message_topic(msg):
+def message_topic(msg: Any) -> int | None:
 	reply = getattr(msg, 'reply_to', None)
 	if reply is None:
 		return None
 	return getattr(reply, 'reply_to_top_id', None) or getattr(reply, 'reply_to_msg_id', None)
 
 
-def matches(msg, chat_id, low, high, cmd_id, sender):
+def matches(msg: Any, chat_id: int, low: int, high: int, cmd_id: int | None, sender: int | str | None) -> bool:
 	if msg.id == cmd_id or msg.id < low or (high and msg.id >= high):
 		return False
 	if getattr(msg, 'chat_id', chat_id) != chat_id:
@@ -21,7 +24,7 @@ def matches(msg, chat_id, low, high, cmd_id, sender):
 	return sender in (None, 'me') or getattr(msg, 'sender_id', None) == sender
 
 
-async def history(client, chat_id, options):
+async def history(client: Client, chat_id: int, options: dict[str, Any]) -> AsyncGenerator[Any, None]:
 	# البند 182: انتظار القراءة صامت ضمن الحد، ثم تُستأنف من آخر رسالة وصلت.
 	while True:
 		stream = client.iter_messages(chat_id, **options)
@@ -35,7 +38,7 @@ async def history(client, chat_id, options):
 			await limits.pause(exc)
 
 
-async def messages_in_range(client, chat_id, low, high, cmd_id, own, topic=None, from_user=None):
+async def messages_in_range(client: Client, chat_id: int, low: int, high: int, cmd_id: int | None, own: bool, topic: int | None = None, from_user: Any = None) -> AsyncGenerator[Any, None]:
 	me = await client.get_me() if own and not from_user else None
 	options = {'min_id': max(0, low - 1), 'max_id': high}
 	if from_user:
@@ -51,7 +54,7 @@ async def messages_in_range(client, chat_id, low, high, cmd_id, own, topic=None,
 			yield msg
 
 
-async def history_state(client, chat_id, count, high=0, cmd_id=None, topic=None):
+async def history_state(client: Client, chat_id: int, count: int, high: int = 0, cmd_id: int | None = None, topic: int | None = None) -> str:
 	# Read the same scope and album units as execution, with a fixed work ceiling.
 	try:
 		seen = set()

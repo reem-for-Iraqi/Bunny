@@ -10,12 +10,12 @@ ENV = ROOT / '.venv'
 PYTHON = ENV / ('Scripts/python.exe' if os.name == 'nt' else 'bin/python')
 
 
-def supported():
+def supported() -> bool:
     import sqlite3
     return (3, 11) <= sys.version_info[:2] <= (3, 15) and hasattr(sqlite3.Connection, 'serialize')
 
 
-def needs_install():
+def needs_install() -> bool:
     for line in (ROOT / 'requirements.lock').read_text(encoding='utf-8').splitlines():
         if not line.strip() or line.startswith('#'):
             continue
@@ -28,7 +28,7 @@ def needs_install():
     return False
 
 
-def launch(check=False):
+def launch(check: bool = False) -> int:
     os.chdir(ROOT)
     os.umask(0o077)
     if not supported():

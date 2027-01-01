@@ -1,10 +1,10 @@
 """One shared member policy. Only restrictions are stored; the owner is exempt."""
 import asyncio
 import logging
-import re
 import sqlite3
 from contextlib import closing
 from pathlib import Path
+from typing import Any
 
 import config
 from database import db
@@ -16,18 +16,18 @@ FEATURES = (
 	'delete_own', 'delete_count', 'delete_range', 'delete_all', 'exclude',
 	'transfer', 'online', 'create_list', 'ready', 'report', 'monitor',
 )
-restricted = set()
-member_restricted = set()
+restricted: set[Any] = set()
+member_restricted: set[Any] = set()
 changes = asyncio.Lock()
 loaded_store = None
 
 
-def store_path():
+def store_path() -> Path:
 	"""البند 18: مخزن مستقل للقيود الفردية خارج قاعدة التشغيل، فلا يدخل الأرشيف ولا الاستعادة."""
 	return Path(config.MEMBER_PERMISSIONS).resolve()
 
 
-def store_connect():
+def store_connect() -> sqlite3.Connection:
 	path = store_path()
 	path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
 	marker = path.with_name(path.name + '.initialized')
@@ -54,17 +54,17 @@ def store_connect():
 	return conn
 
 
-def store_read():
+def store_read() -> set[tuple[int, str]]:
 	with closing(store_connect()) as conn:
 		return {(row[0], row[1]) for row in conn.execute('SELECT db_user_id, feature FROM member_restrictions')}
 
 
-def store_clear(uid):
+def store_clear(uid: int) -> None:
 	with closing(store_connect()) as conn, conn:
 		conn.execute('DELETE FROM member_restrictions WHERE db_user_id = ?', (uid,))
 
 
-def store_write(uid, feature, restricted_state):
+def store_write(uid: int, feature: str, restricted_state: bool) -> None:
 	with closing(store_connect()) as conn, conn:
 		if restricted_state:
 			conn.execute('INSERT OR IGNORE INTO member_restrictions (db_user_id, feature) VALUES (?, ?)', (uid, feature))
@@ -72,7 +72,7 @@ def store_write(uid, feature, restricted_state):
 			conn.execute('DELETE FROM member_restrictions WHERE db_user_id = ? AND feature = ?', (uid, feature))
 
 
-def allowed(uid, feature):
+def allowed(uid: int | None, feature: str) -> bool:
 	if uid == config.OWNER_ID:
 		return True
 	if feature not in FEATURES or feature in restricted:
@@ -80,7 +80,7 @@ def allowed(uid, feature):
 	return (uid, feature) not in member_restricted
 
 
-async def require(uid, feature):
+async def require(uid: int, feature: str) -> bool:
 	if allowed(uid, feature):
 		return True
 	name = i18n.text(uid, 'permissions.' + feature)
@@ -89,7 +89,7 @@ async def require(uid, feature):
 	return False
 
 
-async def list_allowed(uid, row):
+async def list_allowed(uid: int, row: dict[Any, Any]) -> bool:
 	if not row:
 		return False
 	if row['is_ready']:
@@ -100,7 +100,7 @@ async def list_allowed(uid, row):
 	return True
 
 
-async def load():
+async def load() -> None:
 	global loaded_store
 	from managers import client_events
 	async with changes:
@@ -120,7 +120,7 @@ async def load():
 	client_events.refresh_hooks()
 
 
-async def toggle(feature):
+async def toggle(feature: str) -> None:
 	if feature not in FEATURES:
 		raise ValueError('Unknown feature')
 	async with changes:
@@ -128,20 +128,20 @@ async def toggle(feature):
 		await db.finish(asyncio.create_task(_apply(feature)))
 
 
-async def clear_member(uid):
+async def clear_member(uid: int) -> int:
 	# البند 19: الحذف مع البيانات يصفّر قيود العضو الفردية، ولا تعيدها نسخة قديمة لأنها خارج الأرشيف.
 	async with changes:
 		return await db.finish(asyncio.create_task(_clear_member(uid)))
 
 
-async def _clear_member(uid):
+async def _clear_member(uid: int) -> int:
 	await asyncio.to_thread(store_clear, uid)
 	keys = {key for key in member_restricted if key[0] == uid}
 	member_restricted.difference_update(keys)
 	return len(keys)
 
 
-async def set_member(uid, feature, restricted_state=None):
+async def set_member(uid: int, feature: str, restricted_state: bool | None = None) -> None:
 	# البنود 17 و22: قيد فردي دائم لا يتجاوز المنع المركزي، ولا يمحو تفضيل العضو عند المنع المركزي.
 	if feature not in FEATURES:
 		raise ValueError('Unknown feature')
@@ -151,7 +151,7 @@ async def set_member(uid, feature, restricted_state=None):
 		await db.finish(asyncio.create_task(_persist_member(uid, feature, restricted_state)))
 
 
-async def _persist_member(uid, feature, restricted_state):
+async def _persist_member(uid: int, feature: str, restricted_state: bool) -> None:
 	await asyncio.to_thread(store_write, uid, feature, restricted_state)
 	key = (uid, feature)
 	if restricted_state:
@@ -161,7 +161,7 @@ async def _persist_member(uid, feature, restricted_state):
 	await _apply_member(uid, feature, restricted_state)
 
 
-async def _apply_member(uid, feature, restricted_state):
+async def _apply_member(uid: int, feature: str, restricted_state: bool) -> None:
 	# R03: الكتابة صارت قبل نشر الحالة في الذاكرة؛ هنا يبقى فرض القيد فقط.
 	# R04: نفس مسار الفرض بعد كل تغيير مُلتزم، مقصوراً على هذا العضو وحده.
 	if not restricted_state:
@@ -187,7 +187,7 @@ async def _apply_member(uid, feature, restricted_state):
 		mute_incoming.revoke(feature, only=uid)
 
 
-async def _apply(feature):
+async def _apply(feature: str) -> None:
 	from managers import client_events, keep_online, process_manager
 	if feature in restricted:
 		await db.execute('DELETE FROM restricted_features WHERE feature=?', (feature,))
@@ -215,36 +215,3 @@ async def _apply(feature):
 		mute_incoming.revoke(feature)
 
 
-def state_feature(uid, state):
-	from handlers.user.report import REPORT_STATES
-	if state in REPORT_STATES:
-		return 'report'
-	if state == 'monitor_add':
-		return 'monitor'
-	if state in ('list_ask_name', 'list_ask_content') and not ui.get_data(uid).get('is_append'):
-		return 'create_list'
-
-
-def bot_feature(event):
-	"""Cover old keyboards and messages in multi-step forms as well as new buttons."""
-	data = getattr(event, 'data', None)
-	uid = event.sender_id
-	if data is None:
-		if re.match(r'/start(?:\s|$)', getattr(event, 'raw_text', '') or ''):
-			return None
-		return state_feature(uid, ui.get_state(uid))
-	if data.startswith(b'report_'):
-		return 'report'
-	if data.startswith((b'monitor_', b'page_monitor_')):
-		return 'monitor'
-	if data.startswith(b'page_ready_'):
-		return 'ready'
-	if data.startswith((b'mute_remove_', b'page_muted_')) or data in (b'mute_clear_all', b'mute_dashboard'):
-		return 'unmute'
-	if data == b'list_save' or data.startswith(b'list_save_'):
-		return state_feature(uid, ui.get_state(uid))
-	return {
-		b'lists_ready': 'ready', b'lists_custom_create': 'create_list',
-		b'settings_keep_online': 'online', b'settings_block_transfer': 'transfer',
-		b'settings_mute_reply': 'mute_reply', b'settings_repeat_list': 'repeat_list',
-	}.get(data)

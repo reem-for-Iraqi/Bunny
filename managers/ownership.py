@@ -2,6 +2,8 @@
 import asyncio
 import logging
 import secrets
+import sqlite3
+from typing import Any
 
 from telethon import events, types
 
@@ -9,16 +11,17 @@ import config
 from database import db, models
 from managers import ownership_check, ownership_notice, ownership_store, permissions, process_manager
 from utils import localization as i18n
+from utils.kinds import Client, Event
 
 PERIOD = 30
 CONFIRM_SECONDS = 2
 
-tasks = {}
-wakes = {}
-confirmations = set()
+tasks: dict[Any, Any] = {}
+wakes: dict[Any, Any] = {}
+confirmations: set[Any] = set()
 
 
-async def add(uid, chat, former, person, date):
+async def add(uid: int, chat: Any, former: int, person: Any, date: Any) -> str:
 	await ownership_store.ready()
 	async with ownership_store.gate(uid):
 		account = ownership_store.users.setdefault(uid, dict(notice=None, items={}))
@@ -36,7 +39,7 @@ async def add(uid, chat, former, person, date):
 	return token
 
 
-async def settle(uid, token, acted, complete):
+async def settle(uid: int, token: str, acted: bool, complete: bool) -> None:
 	ownership_notice.working.discard(token)
 	async with ownership_store.gate(uid):
 		item = ownership_store.users.get(uid, {}).get('items', {}).get(token)
@@ -47,7 +50,7 @@ async def settle(uid, token, acted, complete):
 	start(uid, now=True)
 
 
-def start(uid, *, now=False):
+def start(uid: int, *, now: bool = False) -> None:
 	"""تشغيل مهمة الحساب إن كانت له وقائع، أو إيقاظ القائمة منها عند وصول واقعة."""
 	if not ownership_store.users.get(uid, {}).get('items'):
 		return
@@ -63,25 +66,25 @@ def start(uid, *, now=False):
 		wakes[uid].set()
 
 
-def finished(uid, task):
+def finished(uid: int, task: asyncio.Task[Any]) -> None:
 	if tasks.get(uid) is task:
 		tasks.pop(uid)
 		wakes.pop(uid, None)
 
 
-async def resume(uid):
+async def resume(uid: int) -> None:
 	await ownership_store.ready()
 	start(uid)
 
 
-async def resume_members():
+async def resume_members() -> None:
 	await ownership_store.ready()
 	for uid in list(ownership_store.users):
 		if uid != config.OWNER_ID:
 			start(uid)
 
 
-async def halt(uid):
+async def halt(uid: int) -> None:
 	task = tasks.pop(uid, None)
 	wakes.pop(uid, None)
 	if task and not task.done():
@@ -91,7 +94,7 @@ async def halt(uid):
 	ownership_notice.no_profile.discard(uid)
 
 
-async def suspend(uid):
+async def suspend(uid: int) -> None:
 	# الإيقاف يعلّق التذكير ويحفظه. بعد إزالة العضوية يلزم إثبات الملكية قبل الاستئناف.
 	await halt(uid)
 	await ownership_store.ready()
@@ -110,7 +113,7 @@ async def suspend(uid):
 		await ownership_store.save()
 
 
-async def forget(uid):
+async def forget(uid: int) -> bool:
 	"""تسجيل الخروج أو حذف العضو مع بياناته. يعيد False إذا لم يثبت الحذف من القرص."""
 	await halt(uid)
 	await ownership_store.ready()
@@ -125,14 +128,14 @@ async def forget(uid):
 	return ownership_store.writable
 
 
-async def eligible(uid):
+async def eligible(uid: int) -> bool | sqlite3.Row | None:
 	if uid in process_manager.blocked or not permissions.allowed(uid, 'transfer'):
 		return False
 	return await db.fetchone('''SELECT 1 FROM users JOIN settings USING(user_id) JOIN sessions USING(user_id)
 		WHERE user_id=? AND is_approved=1 AND is_paused=0 AND is_active=1 AND logout_pending=0''', (uid,))
 
 
-async def pause(uid):
+async def pause(uid: int) -> bool:
 	event = wakes[uid]
 	try:
 		await asyncio.wait_for(event.wait(), PERIOD)
@@ -142,7 +145,7 @@ async def pause(uid):
 	return True
 
 
-async def run(uid):
+async def run(uid: int) -> None:
 	# طلب إيقاف تزامن مع خطأ من القاعدة يصل كخطأ فقط، فيُفحص الإيقاف نفسه قبل كل دورة.
 	task = asyncio.current_task()
 	while not task.cancelling():
@@ -159,7 +162,7 @@ async def run(uid):
 			logging.warning('Ownership reminder delayed: %s', type(exc).__name__)
 
 
-async def acknowledge(event, bot):
+async def acknowledge(event: Event, bot: Client) -> None:
 	uid = event.sender_id
 	token = event.data.decode().removeprefix('transfer_ok_')
 	try:
@@ -189,7 +192,7 @@ async def acknowledge(event, bot):
 	task.add_done_callback(confirmations.discard)
 
 
-async def confirm(uid, bot):
+async def confirm(uid: int, bot: Client) -> None:
 	try:
 		message = await bot.send_message(uid, i18n.text(uid, 'block_transfer.stopped'), parse_mode=None, silent=True)
 	except Exception as exc:
@@ -199,5 +202,5 @@ async def confirm(uid, bot):
 	await ownership_notice.erase(uid, message.id)
 
 
-def register(bot):
+def register(bot: Client) -> None:
 	bot.add_event_handler(lambda e: acknowledge(e, bot), events.CallbackQuery(pattern=rb'transfer_ok_[0-9a-f]{16}$'))

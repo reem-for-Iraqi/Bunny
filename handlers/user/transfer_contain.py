@@ -1,10 +1,13 @@
 """البنود 117–123 و125: احتواء وقائي بديل عن الحذف، يبقي المحادثة ومحتواها وأعضاءها."""
 import asyncio
 import logging
+from collections.abc import Callable
+from typing import Any
 
 from telethon import errors, functions, types, utils
 
 from managers import ownership
+from utils.kinds import Client
 
 REQUEST_TIMEOUT = 15
 STEP_TIMEOUT = 60
@@ -21,7 +24,7 @@ LOCKED = (
 REQUIRED = ('send_messages', 'change_info', 'invite_users', 'pin_messages')
 
 
-async def patient(call):
+async def patient(call: Any) -> Any:
 	# انتظار تيليجرام يعني أن الطلب لم يُنفّذ، فإعادته آمنة. المهلة ملتبسة فلا تُعاد.
 	try:
 		return await asyncio.wait_for(call(), REQUEST_TIMEOUT)
@@ -32,16 +35,16 @@ async def patient(call):
 	return await asyncio.wait_for(call(), REQUEST_TIMEOUT)
 
 
-async def administrators(client, channel, owner):
+async def administrators(client: Client, channel: Any, owner: int) -> list[Any]:
 	people = await patient(lambda: client.get_participants(channel, filter=types.ChannelParticipantsAdmins()))
 	return [person for person in people if person.id != owner]
 
 
-def demotion(channel, person):
+def demotion(channel: Any, person: Any) -> Any:
 	return functions.channels.EditAdminRequest(channel, utils.get_input_user(person), types.ChatAdminRights(), rank='')
 
 
-async def demote(client, chat, owner, former, progress):
+async def demote(client: Client, chat: Any, owner: int, former: int, progress: list[Any]) -> bool:
 	channel = utils.get_input_channel(chat)
 	people = await administrators(client, channel, owner)
 	for person in sorted(people, key=lambda item: item.id != former):
@@ -53,12 +56,12 @@ async def demote(client, chat, owner, former, progress):
 	return not people or not await administrators(client, channel, owner)
 
 
-async def scheduled(client, peer):
+async def scheduled(client: Client, peer: Any) -> list[int]:
 	found = await patient(lambda: client(functions.messages.GetScheduledHistoryRequest(peer, 0)))
 	return [message.id for message in found.messages]
 
 
-async def cancel_scheduled(client, chat, owner, former, progress):
+async def cancel_scheduled(client: Client, chat: Any, owner: int, former: int, progress: list[Any]) -> bool:
 	peer = utils.get_input_peer(chat)
 	ids = await scheduled(client, peer)
 	for start in range(0, len(ids), SCHEDULED_BATCH):
@@ -71,7 +74,7 @@ async def cancel_scheduled(client, chat, owner, former, progress):
 	return not ids or not await scheduled(client, peer)
 
 
-async def lock_members(client, chat, owner, former, progress):
+async def lock_members(client: Client, chat: Any, owner: int, former: int, progress: list[Any]) -> bool:
 	rights = types.ChatBannedRights(until_date=None, **dict.fromkeys(LOCKED, True))
 	query = functions.messages.EditChatDefaultBannedRightsRequest(utils.get_input_peer(chat), rights)
 	try:
@@ -88,8 +91,8 @@ async def lock_members(client, chat, owner, former, progress):
 	return all(getattr(active, name, False) for name in required) and not full.full_chat.boosts_unrestrict
 
 
-async def step(work, client, chat, owner, former):
-	progress = []
+async def step(work: Callable[..., Any], client: Client, chat: Any, owner: int, former: int | None) -> tuple[bool, bool]:
+	progress: list[Any] = []
 	complete = False
 	try:
 		async with asyncio.timeout(STEP_TIMEOUT):
@@ -99,7 +102,7 @@ async def step(work, client, chat, owner, former):
 	return bool(progress), complete
 
 
-async def contain(client, chat, owner, former=None):
+async def contain(client: Client, chat: Any, owner: int, former: int | None = None) -> tuple[bool, bool]:
 	"""يعيد هل نُفّذ شيء، وهل ثبت اكتمال كل الإجراءات."""
 	work = [demote, cancel_scheduled]
 	if chat.megagroup:
@@ -108,7 +111,7 @@ async def contain(client, chat, owner, former=None):
 	return any(acted for acted, _ in results), all(complete for _, complete in results)
 
 
-async def protect(client, chat, owner, proof, date):
+async def protect(client: Client, chat: Any, owner: int, proof: tuple[int, Any], date: Any) -> None:
 	# تُحفظ الواقعة قبل الإجراءات، فإعادة التشغيل تستأنف التذكير وحده ولا تكرر الاحتواء.
 	former, person = proof
 	token = await ownership.add(owner, chat, former, person, date)

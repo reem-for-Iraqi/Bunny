@@ -1,3 +1,6 @@
+from collections.abc import Iterator
+from typing import Any
+
 tables = {
 	'users': '''
 		user_id INTEGER PRIMARY KEY,
@@ -77,7 +80,7 @@ tables = {
 	''',
 }
 
-def definitions(body):
+def definitions(body: str) -> Iterator[Any]:
 	for line in body.strip().splitlines():
 		line = line.strip().rstrip(',')
 		if not line.startswith(('FOREIGN KEY', 'PRIMARY KEY')):

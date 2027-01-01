@@ -407,7 +407,7 @@ class Controls(Case):
 		first.target_id = 5
 		mute_incoming.pending[second] = (2, 7, 1)
 		second.target_id = 5
-		mute_incoming.queues[(3, 7, 1)] = mute_incoming.ReplyQueue(['a'], False)
+		mute_incoming.queues[(3, 7, 1)] = mute_incoming.ListCycle(['a'], False)
 		await mute_incoming.unmuted(3)
 		await asyncio.sleep(0)
 		self.assertTrue(first.cancelled())

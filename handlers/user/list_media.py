@@ -2,15 +2,17 @@
 import re
 import uuid
 from pathlib import Path
+from typing import Any
 
 from telethon import types
 
 from handlers.user import list_text, upload_limits
 from handlers.user.list_items import MAX_ITEM_CHARS, count_chars, regroup
 from handlers.user.media_attributes import describe
+from utils.kinds import Event
 
 
-def expected_size(message):
+def expected_size(message: Any) -> int | None:
 	document = message.document
 	if isinstance(document, types.Document):
 		return document.size
@@ -20,15 +22,16 @@ def expected_size(message):
 		sizes = [size.size for size in photo.sizes if isinstance(size, types.PhotoSize)]
 		if sizes and all(isinstance(size, (types.PhotoSize, types.PhotoSizeEmpty)) for size in photo.sizes):
 			return max(sizes)
+	return None
 
 
-def check_size(actual, message):
+def check_size(actual: int, message: Any) -> None:
 	expected = expected_size(message)
 	if not actual or (expected and expected > 0 and expected != actual):
 		raise ValueError('Incomplete media download')
 
 
-async def download(event, data):
+async def download(event: Event, data: dict[str, Any]) -> list[dict[str, Any]]:
 	message = event.message
 	ext = getattr(message.file, 'ext', '') or ''
 	if upload_limits.is_text(message):
@@ -59,7 +62,7 @@ async def download(event, data):
 		raise
 
 
-async def download_album(event, data: dict) -> list:
+async def download_album(event: Event, data: dict) -> list:
 	# البند 89: ألبوم واحد يُحفظ عنصراً واحداً يحمل أجزاءه بترتيب وصولها.
 	items = []
 	try:

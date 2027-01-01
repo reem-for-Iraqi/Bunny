@@ -6,10 +6,11 @@ from database import models
 from handlers.user import paging
 from handlers.user.mute_incoming import unmuted
 from utils import localization as i18n
+from utils.kinds import Client, Event
 from utils.ui import discard, get_back_button, send_or_edit
 
 
-async def mute_dashboard(event, client):
+async def mute_dashboard(event: Event, client: Client) -> None:
 	user_id = event.sender_id
 	muted_list = await models.get_muted_users(user_id)
 
@@ -27,13 +28,13 @@ async def mute_dashboard(event, client):
 	text, buttons = paging.layout(user_id, 'muted', text, buttons, before, [get_back_button(i18n.text(user_id, 'settings.back'), b'main_menu')])
 	await send_or_edit(event, client, text, buttons)
 
-def upgraded_chat_id(channel_id):
+def upgraded_chat_id(channel_id: int) -> int:
 	# R05: معرّف القناة الموسوم يأتي من تحويل تيليجرام نفسه، لا بدم بادئة نصية.
 	from telethon import types, utils
 	return utils.get_peer_id(types.PeerChannel(channel_id))
 
 
-async def migrate_muted_chat(user_id, old_chat_id, new_chat_id):
+async def migrate_muted_chat(user_id: int, old_chat_id: int, new_chat_id: int) -> bool:
 	# البند 87: نقل سجلات الكتم عند الترقية الرسمية، في نطاق الحساب نفسه، وإعادة وصول الحدث لا تكرّر النقل.
 	from database import models
 	from handlers.user import mute_order
@@ -44,7 +45,7 @@ async def migrate_muted_chat(user_id, old_chat_id, new_chat_id):
 	return True
 
 
-async def recheck_muted_chats(user_id, client):
+async def recheck_muted_chats(user_id: int, client: Client) -> int:
 	# البند 87: فحص دوري (كل 24 ساعة) على المحادثات التي لها سجل كتم فقط، لالتقاط ترقية فاتت أثناء توقّف البوت.
 	from database import models
 	moved = 0
@@ -73,7 +74,7 @@ async def recheck_muted_chats(user_id, client):
 	return moved
 
 
-async def remove_muted(event, client):
+async def remove_muted(event: Event, client: Client) -> None:
 	user_id = event.sender_id
 	mute_id = int(event.data.decode('utf-8').split('_')[2])
 	peer = await models.remove_muted_user_by_id(user_id, mute_id)
@@ -85,7 +86,7 @@ async def remove_muted(event, client):
 	await asyncio.sleep(1)
 	await mute_dashboard(event, client)
 
-async def clear_all_muted(event, client):
+async def clear_all_muted(event: Event, client: Client) -> None:
 	user_id = event.sender_id
 	await models.clear_muted_users(user_id)
 	await unmuted(user_id)
@@ -95,7 +96,7 @@ async def clear_all_muted(event, client):
 	await asyncio.sleep(1)
 	await mute_dashboard(event, client)
 
-async def group_confirm(event, client, yes):
+async def group_confirm(event: Event, client: Client, yes: bool) -> None:
 	from handlers.user import mute_confirm, mute_incoming
 	data = event.data.decode() if isinstance(event.data, bytes) else str(event.data)
 	token = data.rsplit('_', 1)[-1]
@@ -110,7 +111,7 @@ async def group_confirm(event, client, yes):
 		await mute_incoming.confirm_group(record)
 
 
-def register_mute_handlers(bot):
+def register_mute_handlers(bot: Client) -> None:
 	bot.add_event_handler(lambda e: mute_dashboard(e, bot), events.CallbackQuery(data=b'mute_dashboard'))
 	bot.add_event_handler(lambda e: clear_all_muted(e, bot), events.CallbackQuery(data=b'mute_clear_all'))
 	bot.add_event_handler(lambda e: remove_muted(e, bot), events.CallbackQuery(pattern=b'mute_remove_.*'))

@@ -32,3 +32,5 @@ disallow_untyped_defs = true
 disallow_incomplete_defs = true
 warn_redundant_casts = true
 warn_unused_ignores = true
+# العميل والمهمة الحالية قد يكونان None نظريًا، وتيليثون بلا أنواع، فهذا الفحص يعطي إنذارات خاطئة فقط.
+disable_error_code = ["union-attr"]

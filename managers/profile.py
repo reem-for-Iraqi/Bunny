@@ -3,8 +3,10 @@ import logging
 
 from telethon import functions
 
+from utils.kinds import Client
 
-async def sync(bot):
+
+async def sync(bot: Client) -> None:
 	try:
 		async with asyncio.timeout(12):
 			if not (await bot.get_me()).bot:

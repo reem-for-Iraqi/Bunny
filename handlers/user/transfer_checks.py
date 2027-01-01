@@ -1,6 +1,7 @@
 import asyncio
 import re
 import unicodedata
+from typing import Any
 
 from telethon import types
 
@@ -17,7 +18,7 @@ templates = {
 	'group transferred to you': ('group', 'reject group transfer')
 }
 
-def warn(msg):
+def warn(msg: Any) -> None:
 	"""تنبيه المالك عند تعذّر تصنيف إشعار رسمي: عدّاد منذ آخر تشغيل ومعرّف الرسالة فقط."""
 	global unclassified
 	unclassified += 1
@@ -32,11 +33,11 @@ def warn(msg):
 		pass
 	return None
 
-def normalize(text):
+def normalize(text: str) -> str:
 	value = unicodedata.normalize('NFKC', text)
 	return ''.join(c for c in value if unicodedata.category(c) not in ('Cf', 'Mn') and c != 'ـ').strip().casefold()
 
-def tips(msg):
+def tips(msg: Any) -> bool:
 	for entity, shown in msg.get_entities_text():
 		if not isinstance(entity, (types.MessageEntityUrl, types.MessageEntityTextUrl)):
 			continue
@@ -45,7 +46,7 @@ def tips(msg):
 			return True
 	return False
 
-def callback(msg):
+def callback(msg: Any) -> tuple[str, bytes] | None:
 	markup = msg.reply_markup
 	if not isinstance(markup, types.ReplyInlineMarkup) or len(markup.rows) != 1:
 		return None
@@ -67,11 +68,11 @@ class Foreign(tuple):
 	"""البند 186: إشعار بالشكل الرسمي وبلغة غير محفوظة، ثبت نقله من سجل المشرفين."""
 
 
-def heading(msg):
+def heading(msg: Any) -> str:
 	return normalize((msg.message or '').strip().partition('\n')[0])
 
 
-def foreign_button(msg):
+def foreign_button(msg: Any) -> bytes | None:
 	"""بيانات الزر إذا طابق الشكل وحده: العلامة والرابط وزر واحد. النقل نفسه يُثبت لاحقًا."""
 	title = heading(msg)
 	if not title.startswith('\u26a0') or title[1:].partition(':')[0].strip() in templates or not tips(msg):
@@ -80,7 +81,7 @@ def foreign_button(msg):
 	return button[1] if button else None
 
 
-def reading(msg, match):
+def reading(msg: Any, match: Foreign | tuple[str, str, bytes]) -> Any:
 	"""حالة الإشعار بعد إعادة قراءته، بنفس صيغة المطابقة الأولى."""
 	if not isinstance(match, Foreign):
 		return classify(msg)
@@ -89,7 +90,7 @@ def reading(msg, match):
 	return match if foreign_button(msg) == match[2] else None
 
 
-def classify(msg, quiet=False):
+def classify(msg: Any, quiet: bool = False) -> str | tuple[str, str, bytes | None] | None:
 	report = (lambda _: None) if quiet else warn
 	raw = (msg.message or '').strip()
 	title, _, body = raw.partition('\n')

@@ -2,27 +2,29 @@
 import asyncio
 import logging
 import time
+from typing import Any
 
 from telethon import Button, types
 
 from database import models
 from managers import notices
 from utils import localization as i18n
+from utils.kinds import Client, Event
 from utils.ui import discard
 
 
-async def delete_notification(event, client):
+async def delete_notification(event: Event, client: Client) -> None:
 	notices.forget(event.sender_id, getattr(event, 'message_id', None))
 	await discard(event, 'Notice')
 
 
 MEDIA_KINDS = ('photo', 'video', 'sticker', 'voice', 'audio', 'gif', 'document')
-notify_tasks = set()
+notify_tasks: set[Any] = set()
 NOTIFY_LIMIT = 32
 EXCERPT_LIMIT = 350
 
 
-def media_kind(message):
+def media_kind(message: Any) -> str | None:
 	# البند 53: عند غياب الوصف يُعرض نوع الوسيط، بلا تحميل أو حفظ للملف.
 	for kind in MEDIA_KINDS:
 		if getattr(message, kind, None):
@@ -30,7 +32,7 @@ def media_kind(message):
 	return None
 
 
-def excerpt(user_id, event):
+def excerpt(user_id: int, event: Event) -> str:
 	# البند 55: 350 حرفاً كحد أقصى مع إشارة واضحة، ولا سلسلة إشعارات.
 	text = event.message.message or ""
 	kind = media_kind(event.message)
@@ -41,7 +43,7 @@ def excerpt(user_id, event):
 	return text
 
 
-def message_link(chat, chat_id, message_id):
+def message_link(chat: Any, chat_id: int, message_id: int) -> str | None:
 	username = getattr(chat, 'username', None)
 	if username:
 		return f"https://t.me/{username}/{message_id}"
@@ -50,7 +52,7 @@ def message_link(chat, chat_id, message_id):
 	return None
 
 
-async def original_exists(event):
+async def original_exists(event: Event) -> bool:
 	# البند 60: التحقق من بقاء الرسالة الأصلية قبل عرض زر القراءة.
 	try:
 		found = await event.client.get_messages(event.chat_id, ids=event.message.id)
@@ -61,29 +63,29 @@ async def original_exists(event):
 	return found is not None and getattr(found, "id", None) is not None
 
 
-latest = {}
-last_sent = {}
-heard = {}
+latest: dict[Any, Any] = {}
+last_sent: dict[Any, Any] = {}
+heard: dict[Any, Any] = {}
 NOTICE_GAP = 5
 # البند 199: الصوت لأول رسالة، ثم بعد سكوت هذه المدة من آخر رسالة له.
 QUIET_GAP = 600
 
 
-def note(store, key, value):
+def note(store: dict[int | tuple[int, ...], Any], key: tuple[int, int, int], value: Any) -> None:
 	store.pop(key, None)
 	store[key] = value
 	if len(store) > 4096:
 		store.pop(next(iter(store)))
 
 
-def continuing(key):
+def continuing(key: tuple[int, int, int]) -> bool:
 	"""هل كتب الشخص نفسه قريبًا؟ عندها يتحدث الإشعار دون صوت."""
 	before, now = heard.get(key), time.monotonic()
 	note(heard, key, now)
 	return before is not None and now - before < QUIET_GAP
 
 
-async def hold(key, event):
+async def hold(key: tuple[int, int, int], event: Event) -> bool:
 	"""البند 180: عند الكتابة السريعة يُرسل الأخير وحده. يعيد None إذا وصلت رسالة أحدث أثناء الانتظار."""
 	note(latest, key, event)
 	sent = last_sent.get(key)
@@ -93,7 +95,7 @@ async def hold(key, event):
 	return latest.get(key) is event
 
 
-async def deliver_notification(db_user_id, event):
+async def deliver_notification(db_user_id: int, event: Event) -> None:
 	# البند 88: الإشعار في مهمة مستقلة قابلة للإلغاء، فلا يُلغي سحبُ صلاحية المراقبة حذفَ الرسالة المكتومة.
 	from managers import session_manager
 	key = db_user_id, event.chat_id, event.sender_id
@@ -135,7 +137,7 @@ async def deliver_notification(db_user_id, event):
 		logging.warning("Monitor notify failed: %s", type(exc).__name__)
 
 
-async def check_and_notify_monitored_message(event, db_user_id):
+async def check_and_notify_monitored_message(event: Event, db_user_id: int) -> None:
 	if getattr(event.message, "fwd_from", None):
 		return
 	if not event.is_group or not event.sender_id or event.out:

@@ -1,11 +1,13 @@
 """عناصر القوائم: قراءتها وتنسيقها وصلاحيتها للإرسال."""
 import json
 import unicodedata
+from typing import Any
 
 from telethon import types
 
 from database import media
 from managers import media_cache
+from utils.kinds import Client
 
 MAX_ITEM_CHARS = 2500
 ENTITY_TYPES = {
@@ -16,11 +18,11 @@ ENTITY_TYPES = {
 }
 
 
-def utf16_len(text):
+def utf16_len(text: str) -> int:
 	return len(str(text).encode('utf-16-le')) // 2
 
 
-def entity_fields(entry):
+def entity_fields(entry: dict[str, Any] | str | None) -> tuple[Any, dict[str, str]] | None:
 	if not isinstance(entry, dict) or not isinstance(entry.get('type'), str):
 		return None
 	cls = ENTITY_TYPES.get(entry['type'])
@@ -35,7 +37,7 @@ def entity_fields(entry):
 	return (cls, {}) if cls else None
 
 
-def build_entities(item, mention_text, prefix, content, suffix, mention_id=None):
+def build_entities(item: dict[str, Any] | str, mention_text: str, prefix: str, content: str, suffix: str, mention_id: int | None = None) -> list[Any] | None:
 	stored = item.get('entities') if isinstance(item, dict) else None
 	if not isinstance(stored, list) or not stored:
 		return None
@@ -67,25 +69,25 @@ def count_chars(text: str) -> int:
 	return sum(1 for char in str(text) if unicodedata.category(char)[0] not in 'PZ' and unicodedata.category(char) != 'Mn')
 
 
-def parse_item(item) -> dict:
+def parse_item(item: dict[str, Any] | int | str) -> dict:
 	if isinstance(item, dict):
 		return item
 	return {"type": "text", "content": str(item)}
 
 
-def too_long(item):
+def too_long(item: dict[str, str] | str) -> bool:
 	# البند 105 مع R12: الحد 2500 حرفاً يُطبَّق قبل نداء تيليجرام في كل الأوضاع.
 	parsed = parse_item(item)
 	return parsed['type'] == 'text' and count_chars(parsed.get('content', '')) > MAX_ITEM_CHARS
 
 
-def drop_unavailable(items, client=None):
+def drop_unavailable(items: Any, client: Client | None = None) -> None:
 	# البند 126: تخطّي العناصر غير المتاحة من مقدمة الطابور منطق واحد يشاركه الإرسال والتفاعل ورد الكتم.
 	while items and not available(items[0], client):
 		items.popleft()
 
 
-def regroup(parts):
+def regroup(parts: list[Any]) -> list[dict[str, Any]]:
 	# البند 168: النص يُرسل وحده، والألبوم يجمع الوسائط فقط في موضع أول وسيط.
 	files = [part for part in parts if part.get('type') != 'text']
 	if len(files) < 2:
@@ -94,11 +96,11 @@ def regroup(parts):
 	return [album if part is files[0] else part for part in parts if part is files[0] or part.get('type') == 'text']
 
 
-def stored_items(content):
+def stored_items(content: str) -> list[Any]:
 	# البند 168: القوائم المحفوظة قبل الإصلاح تُقرأ مفصولة دون تعديل القاعدة.
 	result = []
 	for item in json.loads(content):
-		parts = album_parts(item) if isinstance(item, dict) and item.get('type') == 'album' else ()
+		parts = album_parts(item) if isinstance(item, dict) and item.get('type') == 'album' else []
 		if any(part.get('type') == 'text' for part in parts):
 			result.extend(regroup(parts))
 		else:
@@ -106,12 +108,12 @@ def stored_items(content):
 	return result
 
 
-def album_parts(item):
+def album_parts(item: dict[str, Any]) -> list[Any]:
 	# البند 89: الألبوم عنصر واحد يحمل أجزاءه بترتيبها، وكل جزء ملف مستقل.
 	return [part for part in item.get('parts') or [] if isinstance(part, dict)]
 
 
-def available(item, client=None) -> bool:
+def available(item: dict[str, Any] | str, client: Client | None = None) -> bool:
 	if isinstance(item, dict) and item.get('type') == 'album':
 		parts = album_parts(item)
 		return bool(parts) and all(available(part, client) for part in parts)

@@ -1,6 +1,8 @@
 import asyncio
 import uuid
+from collections.abc import Callable, Coroutine
 from functools import wraps
+from typing import Any
 
 from telethon import Button, types
 
@@ -9,14 +11,15 @@ from database import db, models
 from handlers.user import draft_downloads, list_albums, list_media, list_text, upload_limits
 from handlers.user.list_items import MAX_ITEM_CHARS, count_chars
 from utils import localization as i18n
+from utils.kinds import Client, Event
 from utils.ui import get_back_button, get_data, get_state, send_or_edit, set_state
 
-editing = set()
+editing: set[Any] = set()
 TEXT_WAIT = 15
 
-def protect(func):
+def protect(func: Callable[..., Any]) -> Callable[..., Any]:
 	@wraps(func)
-	async def run(event, client):
+	async def run(event: Event, client: Client) -> Any:
 		editing.add(event.sender_id)
 		try:
 			return await func(event,client)
@@ -24,7 +27,7 @@ def protect(func):
 			editing.discard(event.sender_id)
 	return run
 
-async def create_list_start(event, client):
+async def create_list_start(event: Event, client: Client) -> None:
 	user_id = event.sender_id
 	is_ready = event.data == b'lists_create_ready'
 	if is_ready and user_id != config.OWNER_ID:
@@ -40,18 +43,18 @@ async def create_list_start(event, client):
 	)
 
 
-def list_back(data):
+def list_back(data: dict[str, Any]) -> bytes:
 	if data.get('is_append'):
 		return f"list_manage_{data['list_id']}".encode()
 	return b'lists_ready' if data.get('is_ready') else b'lists_custom'
 
 @protect
-async def create_list_process(event, client):
+async def create_list_process(event: Event, client: Client) -> Any:
 	user_id = event.sender_id
 	state = get_state(user_id)
 
 	if not state or not state.startswith('list_ask_'):
-		return
+		return None
 
 	text = event.message.text or getattr(event.message, "message", "") or ""
 	data = get_data(user_id)
@@ -72,11 +75,12 @@ async def create_list_process(event, client):
 
 	else:
 		await add_content(event, client, data, text)
+	return None
 
 
-async def buffer_album_part(event, client, data, grouped):
+async def buffer_album_part(event: Event, client: Client, data: dict[str, Any], grouped: int) -> None:
 	key = list_albums.album_key(event, grouped)
-	entry = list_albums.bot_albums.get(key)
+	entry: Any = list_albums.bot_albums.get(key)
 	if entry and entry['data'] is not data:
 		list_albums.drop_album(key)
 		entry = None
@@ -91,7 +95,7 @@ async def buffer_album_part(event, client, data, grouped):
 		task.add_done_callback(lambda done: list_albums.release_album(key, done))
 	mid = getattr(event.message, 'id', None)
 	if mid in entry['ids'] or len(entry['parts']) >= list_albums.MAX_ALBUM_PARTS:
-		return
+		return None
 	upload_limits.reserve(event.sender_id, event.message, entry['task'])
 	if mid is not None:
 		entry['ids'].add(mid)
@@ -99,9 +103,10 @@ async def buffer_album_part(event, client, data, grouped):
 	await event.delete()
 	if first and get_data(event.sender_id) is data:
 		await show_count(event, client, data, 'media_added', draft_downloads.count(data, 1))
+	return None
 
 
-async def refused(event, client, data, grouped):
+async def refused(event: Event, client: Client, data: dict[str, Any], grouped: int | None) -> bool:
 	# البند 176: الرفض يظهر في شاشة الإضافة نفسها، ويبقى ظاهرًا لبقية أجزاء الألبوم نفسه.
 	if data.get('refused_group') != grouped or grouped is None:
 		data.pop('refusal', None)
@@ -115,7 +120,7 @@ async def refused(event, client, data, grouped):
 	return True
 
 
-async def settled_empty(task, data, text):
+async def settled_empty(task: asyncio.Task[Any], data: dict[str, Any], text: bool) -> bool:
 	"""صحيح إذا انتهى التنزيل دون إضافة شيء."""
 	await asyncio.sleep(0)
 	if text:
@@ -126,7 +131,7 @@ async def settled_empty(task, data, text):
 	return task.done() and not task.cancelled() and not task.result()
 
 
-async def add_media(event, client, data, album):
+async def add_media(event: Event, client: Client, data: dict[str, Any], album: bool) -> asyncio.Task[Any] | None:
 	task = draft_downloads.enqueue(event, data, list_media.download_album if album else list_media.download)
 	if task is None:
 		await show_count(event, client, data, 'failed', draft_downloads.count(data, 0))
@@ -136,20 +141,20 @@ async def add_media(event, client, data, album):
 	return task
 
 
-async def add_content(event, client, data, text):
+async def add_content(event: Event, client: Client, data: dict[str, Any], text: str) -> None:
 	uid = event.sender_id
 	media = event.message.media
 	grouped = getattr(event.message, 'grouped_id', None)
 	album = bool(getattr(event, 'parts', None))
 	attached = bool(media) and not isinstance(media, types.MessageMediaWebPage)
 	if attached and not album and await refused(event, client, data, grouped):
-		return
+		return None
 	if grouped is not None and not album:
 		return await buffer_album_part(event, client, data, grouped)
 	if album or attached:
 		task = await add_media(event, client, data, album)
 		if task is None:
-			return
+			return None
 		added, key = 1, 'media_added'
 	else:
 		task = None
@@ -170,9 +175,10 @@ async def add_content(event, client, data, text):
 		key = 'failed'
 	if get_data(uid) is data:
 		await show_count(event, client, data, key, draft_downloads.count(data, added))
+	return None
 
 
-async def show_count(event, client, data, key, count):
+async def show_count(event: Event, client: Client, data: dict[str, Any], key: str, count: int) -> None:
 	uid = event.sender_id
 	msg = i18n.text(uid, 'lists.' + key).replace('{count}', str(count))
 	if data.get('refusal'):
@@ -187,25 +193,25 @@ async def show_count(event, client, data, key, count):
 	await send_or_edit(event, client, msg, buttons)
 
 
-async def commit_list(write, data):
+async def commit_list(write: Coroutine[Any, Any, Any], data: dict[str, Any]) -> None:
 	await write
 	data.pop('drafts', None)
 
 @protect
-async def save_list(event, client):
+async def save_list(event: Event, client: Client) -> None:
 	user_id = event.sender_id
 	data = get_data(user_id)
 
 	from handlers.user.lists import view_custom_lists, view_ready_lists
 	if get_state(user_id) != 'list_ask_content' or event.data != data.get('save_button'):
 		await event.answer(i18n.text(user_id, 'lists.expired'))
-		return
+		return None
 	if data.get('is_ready') and user_id != config.OWNER_ID:
-		return
+		return None
 	await list_albums.flush_pending(user_id)
 	await draft_downloads.finish(data)
 	if get_data(user_id) is not data:
-		return
+		return None
 	if data.pop('failed', False):
 		return await show_count(event, client, data, 'incomplete', len(data['items']))
 	is_ready = False
@@ -215,7 +221,7 @@ async def save_list(event, client):
 		if data.get('is_append') and 'list_id' in data:
 			from handlers.user.lists import can_edit
 			if not can_edit(await models.get_list(data['list_id'], user_id), user_id):
-				return
+				return None
 			write = models.update_list(data['list_id'], user_id, data['name'], data['items'])
 		else:
 			write = models.add_list(user_id, data['name'], data['items'], is_ready=is_ready)
@@ -227,4 +233,5 @@ async def save_list(event, client):
 		await view_ready_lists(event, client)
 	else:
 		await view_custom_lists(event, client)
+	return None
 

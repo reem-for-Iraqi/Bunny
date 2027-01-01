@@ -2,7 +2,9 @@ import asyncio
 import logging
 import time
 from collections import OrderedDict
+from collections.abc import Callable
 from functools import partial
+from typing import Any
 
 from telethon import events, types
 from telethon.errors.rpcerrorlist import AuthKeyDuplicatedError
@@ -10,6 +12,7 @@ from telethon.errors.rpcerrorlist import AuthKeyDuplicatedError
 import config
 from database import models
 from managers import command_router, event_info, permissions, process_manager
+from utils.kinds import Client, Event
 
 handlers = process_manager.handlers
 in_flight = process_manager.in_flight
@@ -17,9 +20,9 @@ dispatch = process_manager.dispatch
 cancel_handlers = process_manager.cancel_handlers
 # البند 128: هذا الملف يملك ذاكرة الأحداث (seen) وألبومات الوارد الجارية (albums)،
 # ويُنظّفها بنفسه عند التجاوز؛ ولا يملك طوابير الكتم ولا مهام الحساب.
-seen = OrderedDict()
+seen: OrderedDict[Any, Any] = OrderedDict()
 
-def forget_account(uid: int):
+def forget_account(uid: int) -> None:
 	# R04: لا يكمل ألبوم مؤجل ولا حارس تكرار بعد إيقاف الجلسة أو إزالة الحساب.
 	for key in list(albums):
 		if key[0] == uid:
@@ -29,7 +32,7 @@ def forget_account(uid: int):
 			seen.pop(key, None)
 
 
-def duplicate(event, uid):
+def duplicate(event: Event, uid: int) -> bool:
 	# البند 139: حارس بالمعرّف للوارد والصادر معاً، فلا يُعاد معالجة الحدث نفسه بعد إعادة الاتصال.
 	mid = getattr(getattr(event, 'message', None), 'id', None)
 	if not mid:
@@ -44,13 +47,13 @@ def duplicate(event, uid):
 		seen.popitem(last=False)
 	return False
 
-async def user_message_handler(event, db_user_id):
+async def user_message_handler(event: Event, db_user_id: int) -> None:
 	if event_info.bot_id is not None and event.chat_id == event_info.bot_id:
 		return
 	with process_manager.track_handler(db_user_id):
 		await handle_session_event(event, db_user_id)
 
-async def handle_session_event(event, db_user_id):
+async def handle_session_event(event: Event, db_user_id: int) -> None:
 	try:
 		from managers import session_manager
 		if session_manager.clients.get(db_user_id) is not event.client or db_user_id in process_manager.blocked:
@@ -65,11 +68,11 @@ async def handle_session_event(event, db_user_id):
 		logging.error(f"Unhandled error in handler for user {db_user_id}: {type(e).__name__}")
 
 # Swap the shared dispatch table on policy changes, not inside sending loops.
-owner_hooks = {}
-member_hooks = {}
+owner_hooks: dict[Any, Any] = {}
+member_hooks: dict[Any, Any] = {}
 
 
-def refresh_hooks():
+def refresh_hooks() -> None:
 	from handlers.user.block_transfer import check_block_transfer
 	from handlers.user.monitor_notices import check_and_notify_monitored_message
 	from handlers.user.mute_incoming import process_mute_incoming
@@ -81,7 +84,7 @@ def refresh_hooks():
 		member_hooks['mute'] = partial(process_mute_incoming, reply_enabled=False)
 
 
-def mute_hook(uid: int, hooks: dict):
+def mute_hook(uid: int, hooks: dict) -> Callable[..., Any]:
 	# R04: منع mute_reply فردياً لا يوقف الحذف المصرّح؛ يُطفأ الرد وحده لهذا الحساب.
 	handler = hooks['mute']
 	if uid != config.OWNER_ID and not permissions.allowed(uid, 'mute_reply'):
@@ -90,17 +93,17 @@ def mute_hook(uid: int, hooks: dict):
 
 
 ALBUM_DELAY = 0.4
-albums = {}
-flushing = set()
+albums: dict[Any, Any] = {}
+flushing: set[Any] = set()
 
 
 class AlbumEvent:
 	# البند 89: ألبوم واحد يُعالَج كرسالة واحدة، وحذفه يحذف كل أجزائه.
-	def __init__(self, parts):
+	def __init__(self, parts: list[Any]) -> None:
 		self.parts = parts
 		self.message = parts[0].message
 
-	async def delete(self):
+	async def delete(self) -> None:
 		failure = None
 		for part in self.parts:
 			try:
@@ -111,11 +114,11 @@ class AlbumEvent:
 		if failure is not None:
 			raise failure
 
-	def __getattr__(self, name):
+	def __getattr__(self, name: str) -> Any:
 		return getattr(self.parts[0], name)
 
 
-async def buffer_album(event, db_user_id: int, grouped_id: int):
+async def buffer_album(event: Event, db_user_id: int, grouped_id: int) -> None:
 	key = (db_user_id, event.chat_id, grouped_id)
 	if key not in albums:
 		if len(albums) > 1024:
@@ -127,7 +130,7 @@ async def buffer_album(event, db_user_id: int, grouped_id: int):
 	albums[key].append(event)
 
 
-async def flush_album(key: tuple):
+async def flush_album(key: tuple) -> None:
 	await asyncio.sleep(ALBUM_DELAY)
 	parts = albums.pop(key, None)
 	if not parts:
@@ -143,7 +146,7 @@ async def flush_album(key: tuple):
 		await route_message(AlbumEvent(sorted(parts, key=lambda part: part.id or 0)), key[0], owner_hooks if key[0] == config.OWNER_ID else member_hooks)
 
 
-async def _handle_message(event, db_user_id: int):
+async def _handle_message(event: Event, db_user_id: int) -> None:
 	if event_info.bot_message(event):
 		return
 	if not owner_hooks:
@@ -157,7 +160,7 @@ async def _handle_message(event, db_user_id: int):
 	await route_message(event, db_user_id, hooks)
 
 
-async def route_message(event, db_user_id: int, hooks: dict):
+async def route_message(event: Event, db_user_id: int, hooks: dict) -> None:
 	chat_id = event.chat_id
 	inbound = event_info.classify(event)
 	if inbound.forwarded:
@@ -185,7 +188,7 @@ async def route_message(event, db_user_id: int, hooks: dict):
 		await process_interaction_reply(event, db_user_id)
 
 
-def register_user_client_handlers(client, db_user_id):
+def register_user_client_handlers(client: Client, db_user_id: int) -> None:
 	if getattr(client, '_bunny_bound', False):
 		return
 	handler = partial(user_message_handler, db_user_id=db_user_id)
@@ -200,13 +203,13 @@ def register_user_client_handlers(client, db_user_id):
 	client._bunny_bound = True
 
 
-async def deleted_handler(event, db_user_id: int):
+async def deleted_handler(event: Event, db_user_id: int) -> None:
 	# البند 98: حذف الرسالة الأصلية يُبطل مرجع الرد المخزَّن، فيرجع الإرسال إلى المنشن.
 	from handlers.user import reply_target
 	reply_target.forget(db_user_id, event.chat_id, getattr(event, 'deleted_ids', None))
 
 
-async def migration_handler(update, db_user_id: int):
+async def migration_handler(update: Any, db_user_id: int) -> None:
 	try:
 		from telethon import utils
 

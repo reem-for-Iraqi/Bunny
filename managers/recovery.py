@@ -5,29 +5,31 @@ import shutil
 import tempfile
 import time
 from pathlib import Path
+from typing import Any
 
 from database import archive, db, exclusions, restore
 from managers import backups, command_check, linking, list_notices, permissions, session_manager
 from utils import localization as i18n
 from utils import ui
+from utils.kinds import Client
 
-pending = {}
-restarting = set()
+pending: dict[Any, Any] = {}
+restarting: set[Any] = set()
 maintenance = False
 rescue = False
 
-def discard():
+def discard() -> None:
 	if pending:
 		try:
 			pending['folder'].cleanup()
 		finally:
 			pending.clear()
 
-def expire():
+def expire() -> None:
 	if pending and pending['expires'] <= time.monotonic() and not backups.lock.locked():
 		discard()
 
-async def preview(bot, item=None, message=None):
+async def preview(bot: Client, item: dict[str, Any] | None = None, message: Any = None) -> Any:
 	if backups.lock.locked():
 		raise RuntimeError('Busy')
 	async with backups.lock:
@@ -49,17 +51,17 @@ async def preview(bot, item=None, message=None):
 			folder.cleanup()
 			raise
 
-async def load_state():
+async def load_state() -> None:
 	await db.open_pool()
 	await permissions.load()
 	await i18n.load_preferences()
 
-async def resume():
+async def resume() -> None:
 	users = await db.fetchall('SELECT user_id FROM users WHERE is_approved=1 AND is_paused=0')
 	for user in users:
 		await session_manager.start_session(user[0])
 
-async def confirm(token):
+async def confirm(token: str) -> bool | None:
 	global maintenance
 	if backups.lock.locked() or not pending or pending['expires'] <= time.monotonic() or token != pending['token']:
 		raise ValueError('Expired')
@@ -73,7 +75,7 @@ async def confirm(token):
 		finally:
 			maintenance = False
 
-async def install():
+async def install() -> Any:
 	committed = False
 	try:
 		if not rescue:
@@ -100,7 +102,7 @@ async def install():
 class RestartRequired(RuntimeError):
 	"""Restore was committed but the service could not resume."""
 
-async def reopen(committed):
+async def reopen(committed: bool) -> None:
 	try:
 		if not committed and await db.archive_job(restore.reconcile) == 'blocked':
 			raise ValueError('Restore state not verified')
@@ -117,15 +119,15 @@ async def reopen(committed):
 			task.add_done_callback(restarting.discard)
 		raise
 
-async def restart(bot):
+async def restart(bot: Client) -> None:
 	await bot.disconnect()
 
-async def janitor():
+async def janitor() -> None:
 	while True:
 		await asyncio.sleep(60)
 		expire()
 
-def clean_staging():
+def clean_staging() -> None:
 	folder = backups.directory()
 	if folder.exists():
 		for path in (*folder.glob('bunny-save-????????'), *folder.glob('bunny-restore-????????')):

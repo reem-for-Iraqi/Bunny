@@ -1,16 +1,18 @@
 """مهمة حفظ النسخة الاحتياطية في الخلفية وعرض نتيجتها."""
 import asyncio
 import logging
+from typing import Any
 
 import config
 from handlers.owner import advanced_view
 from managers import backups
 from utils import ui
+from utils.kinds import Client
 
-jobs = set()
+jobs: set[Any] = set()
 
 
-async def backup_status(bot, text, finished=False):
+async def backup_status(bot: Client, text: str, finished: bool = False) -> bool:
 	uid = config.OWNER_ID
 	async with bot.gate(uid):
 		if ui.get_state(uid) != 'backup_progress':
@@ -24,8 +26,8 @@ async def backup_status(bot, text, finished=False):
 		return False
 
 
-async def background(bot):
-	async def verifying():
+async def background(bot: Client) -> None:
+	async def verifying() -> None:
 		try:
 			async with asyncio.timeout(3):
 				await backup_status(bot, advanced_view.label('verifying'))
@@ -54,7 +56,7 @@ async def background(bot):
 		await ui.send_notification(config.OWNER_ID, text, urgent=True)
 
 
-def launch(bot):
+def launch(bot: Client) -> bool:
 	if getattr(bot, "closing", False) is True:
 		return False
 	task = asyncio.create_task(background(bot))

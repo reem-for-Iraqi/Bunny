@@ -1,25 +1,28 @@
 import logging
 import time
 from collections import OrderedDict
+from typing import Any
 
 from telethon import TelegramClient, errors, events
 
-recent = OrderedDict()
-touched = {}
+from utils.kinds import Client
+
+recent: OrderedDict[Any, Any] = OrderedDict()
+touched: dict[Any, Any] = {}
 
 last_messages: dict[int, int] = {}
 # R15: مالك كل معرّف شاشة، بمفتاح (الحساب، المعرّف)، فلا يتسرّب مالك قديم إلى معرّف جديد.
 last_owners: dict[tuple, object] = {}
 
 
-def remember_owner(user_id, message_id, client):
+def remember_owner(user_id: int, message_id: int, client: Client) -> None:
 	last_owners[(user_id, message_id)] = client
 	if len(last_owners) > 4096:
 		last_owners.pop(next(iter(last_owners)))
 user_states: dict[int, str] = {}
 user_data: dict[int, dict] = {}
 
-def set_state(user_id: int, state: str, data: dict | None = None):
+def set_state(user_id: int, state: str | None, data: dict | None = None) -> None:
 	old = user_data.get(user_id)
 	if old and old is not data:
 		for task in old.get('downloads', ()):
@@ -40,13 +43,13 @@ def set_state(user_id: int, state: str, data: dict | None = None):
 	else:
 		user_data[user_id] = data
 
-def get_state(user_id: int) -> str:
+def get_state(user_id: int) -> str | None:
 	return user_states.get(user_id)
 
 def get_data(user_id: int) -> dict:
 	return user_data.get(user_id, {})
 
-async def send_or_edit(event: events.NewMessage.Event | events.CallbackQuery.Event, client: TelegramClient, text: str, buttons: list | None = None, force_new: bool = False, **kwargs):
+async def send_or_edit(event: events.NewMessage.Event | events.CallbackQuery.Event, client: TelegramClient, text: str, buttons: list | None = None, force_new: bool = False, **kwargs: Any) -> Any:
 	user_id = getattr(event, 'sender_id', None)
 	if not user_id:
 		user_id = event.chat_id
@@ -60,7 +63,7 @@ async def send_or_edit(event: events.NewMessage.Event | events.CallbackQuery.Eve
 				remember_owner(user_id, msg.id, client)
 				return msg
 		except errors.MessageNotModifiedError:
-			return
+			return None
 		except Exception:
 			pass
 
@@ -74,7 +77,7 @@ async def send_or_edit(event: events.NewMessage.Event | events.CallbackQuery.Eve
 	return msg
 
 
-async def remove_stale(client, user_id, message_id):
+async def remove_stale(client: Client, user_id: int, message_id: int) -> bool:
 	if not client:
 		return False
 	try:
@@ -84,7 +87,7 @@ async def remove_stale(client, user_id, message_id):
 		return False
 
 
-async def discard(message, what='Message'):
+async def discard(message: Any, what: str = 'Message') -> bool:
 	"""البند 201: حذف رسالة أمر أو إدخال. فشله تجميلي، فيُسجَّل ولا يوقف العمل."""
 	try:
 		await message.delete()
@@ -94,18 +97,18 @@ async def discard(message, what='Message'):
 		return False
 
 
-def get_back_button(text: str, data: bytes):
+def get_back_button(text: str, data: bytes) -> list[Any]:
 	from telethon import Button
 	return [Button.inline(text, data)]
 
-def styled_button(text: str, data: bytes, **style):
+def styled_button(text: str, data: bytes, **style: Any) -> Any:
 	from telethon import Button, types
 	button = Button.inline(text, data)
 	button.style = types.KeyboardButtonStyle(**style)
 	return button
 
 
-def contact_button(user_id, key):
+def contact_button(user_id: int, key: str) -> list[list[Any]]:
 	from telethon import Button
 
 	import config
@@ -116,7 +119,7 @@ def contact_button(user_id, key):
 		return []
 	return [[Button.url(i18n.text(user_id, key), f'tg://resolve?domain={name}')]]
 
-async def send_notification(user_id: int, text: str, *, urgent=False, topic=None, contact=False, rows=None, group=None, chat_id=None):
+async def send_notification(user_id: int, text: str, *, urgent: bool = False, topic: str | None = None, contact: bool = False, rows: list[list[str]] | None = None, group: str | None = None, chat_id: int | None = None) -> Any:
 	from telethon import Button
 
 	from managers import session_manager
@@ -131,7 +134,7 @@ async def send_notification(user_id: int, text: str, *, urgent=False, topic=None
 			if topic and not urgent:
 				now = time.monotonic()
 				if now < recent.get(key, 0):
-					return
+					return None
 				recent[key] = now + 60
 				recent.move_to_end(key)
 				if len(recent) > 512:

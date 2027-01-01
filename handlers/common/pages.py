@@ -3,13 +3,14 @@ from telethon import events
 
 from handlers.owner import advanced, advanced_view, members, restore_screen
 from handlers.user import lists, monitor, mute, paging
+from utils.kinds import Client, Event
 
 
-async def policy(event, client):
+async def policy(event: Event, client: Client) -> None:
 	await advanced.policy_panel(event, client, 'permissions')
 
 
-async def backups(event, client):
+async def backups(event: Event, client: Client) -> None:
 	if advanced_view.authorized(event):
 		await restore_screen.restore_panel(event, client, 'restore')
 
@@ -21,5 +22,5 @@ SCREENS = {
 }
 
 
-def register(bot):
+def register(bot: Client) -> None:
 	bot.add_event_handler(lambda e: paging.turn(e, bot, SCREENS), events.CallbackQuery(pattern=br'^page_[a-z]+(?:-[0-9]+)?_[0-9]{1,5}$'))

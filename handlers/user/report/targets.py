@@ -1,12 +1,15 @@
 """قراءة روابط البلاغ وتحديد محادثتها."""
 import re
+from typing import Any
 
 from telethon import types, utils
+
+from utils.kinds import Client
 
 LINK = re.compile(r'https://t\.me/(c/[0-9]{1,16}|[A-Za-z0-9_]{1,32})/([0-9]{1,10})')
 
 
-def parse_link(line):
+def parse_link(line: str) -> tuple[str, int] | None:
 	match = LINK.fullmatch(line)
 	if not match:
 		return None
@@ -17,11 +20,11 @@ def parse_link(line):
 	return name, message
 
 
-def link_of(name, message):
+def link_of(name: str, message: Any) -> str:
 	return f'https://t.me/{name}/{message}'
 
 
-def unique(text):
+def unique(text: str) -> list[str]:
 	lines = []
 	for line in (text or '').splitlines():
 		line = line.strip()
@@ -30,7 +33,7 @@ def unique(text):
 	return lines
 
 
-async def resolve_channel(user_client, name):
+async def resolve_channel(user_client: Client, name: str) -> Any:
 	target = types.PeerChannel(int(name[2:])) if name.startswith('c/') else '@' + name
 	try:
 		peer = await user_client.get_input_entity(target)

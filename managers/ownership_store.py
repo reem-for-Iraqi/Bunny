@@ -4,29 +4,30 @@ import json
 import logging
 import time
 from pathlib import Path
+from typing import Any
 from weakref import WeakValueDictionary
 
 import config
 from database import db, snapshots
 
 FIELDS = {'chat': int, 'hash': int, 'kind': str, 'name': str, 'at': int, 'acted': bool, 'complete': bool, 'hold': bool}
-users = {}
+users: dict[Any, Any] = {}
 # نتيجة آخر فحص في الذاكرة فقط، حتى لا يُعرض رابط قديم بعد إعادة التشغيل.
-views = {}
-gates = WeakValueDictionary()
+views: dict[Any, Any] = {}
+gates: WeakValueDictionary[Any, Any] = WeakValueDictionary()
 loaded = None
 writable = True
 
 
-def gate(key):
+def gate(key: int | str) -> asyncio.Lock:
 	return gates.setdefault(key, asyncio.Lock())
 
 
-def store_path():
+def store_path() -> Path:
 	return Path(config.TRANSFER_REMINDERS).resolve()
 
 
-def parse(raw):
+def parse(raw: str) -> dict[int, dict[str, Any]]:
 	result = {}
 	for uid, account in json.loads(raw)['users'].items():
 		items = account['items']
@@ -37,7 +38,7 @@ def parse(raw):
 	return result
 
 
-def read(path):
+def read(path: Path) -> dict[int, dict[str, Any]]:
 	try:
 		return parse(path.read_text(encoding='utf-8'))
 	except FileNotFoundError:
@@ -49,7 +50,7 @@ def read(path):
 		return {}
 
 
-async def ready():
+async def ready() -> None:
 	global loaded, writable
 	path = store_path()
 	if loaded == path:
@@ -70,7 +71,7 @@ async def ready():
 		loaded = path
 
 
-async def save():
+async def save() -> bool:
 	if not writable:
 		return False
 	async with gate('store'):

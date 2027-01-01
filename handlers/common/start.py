@@ -1,3 +1,5 @@
+from typing import Any
+
 from telethon import Button, events
 
 import config
@@ -8,15 +10,16 @@ from handlers.user.lists import list_label
 from managers import linking, notices, process_manager, session_manager
 from utils import localization as i18n
 from utils import ui
+from utils.kinds import Client, Event, Settings
 from utils.ui import contact_button, send_or_edit, set_state, styled_button
 
 
-def inline(user_id, key, data, **style):
+def inline(user_id: int, key: str, data: bytes, **style: Any) -> list[Any]:
 	text = i18n.text(user_id, key)
 	return [styled_button(text, data, **style) if style else Button.inline(text, data)]
 
 
-async def list_row(user_id, settings):
+async def list_row(user_id: int, settings: Settings) -> list[Any]:
 	row = await active_list.chosen(user_id, settings)
 	if not row:
 		return inline(user_id, 'start.lists_btn', b'user_lists')
@@ -24,7 +27,7 @@ async def list_row(user_id, settings):
 	return [Button.inline(text, b'user_lists')]
 
 
-async def session_rows(user_id, settings, linked):
+async def session_rows(user_id: int, settings: Settings, linked: str | None) -> list[list[Any]]:
 	if await pending(user_id):
 		return [inline(user_id, 'start.recheck', b'user_logout')]
 	if not linked:
@@ -37,12 +40,12 @@ async def session_rows(user_id, settings, linked):
 	return rows
 
 
-def owner_rows(user_id):
+def owner_rows(user_id: int) -> list[list[Any]]:
 	return [inline(user_id, 'start.manage_commands_btn', b'owner_commands'), inline(user_id, 'start.manage_members_btn', b'owner_members'),
 		inline(user_id, 'advanced.title', b'advanced_menu')]
 
 
-async def dashboard(user_id):
+async def dashboard(user_id: int) -> list[list[Any]]:
 	settings = await models.get_settings(user_id)
 	owner = user_id == config.OWNER_ID
 	linked = await models.get_session(user_id)
@@ -60,7 +63,7 @@ async def dashboard(user_id):
 	return rows
 
 
-async def start_handler(event, client):
+async def start_handler(event: Event, client: Client) -> None:
 	user_id = event.sender_id
 	set_state(user_id, None)
 	paging.reset(user_id)
@@ -74,13 +77,13 @@ async def start_handler(event, client):
 	text = i18n.text(user_id, 'start.owner_dashboard' if user_id == config.OWNER_ID else 'start.user_dashboard')
 	await send_or_edit(event, client, f'**{text}**', await dashboard(user_id), force_new=force_new)
 
-async def stop_all_handler(event, client):
+async def stop_all_handler(event: Event, client: Client) -> None:
 	user_id = event.sender_id
 	await event.answer()
 	await process_manager.stop(user_id)
 	await start_handler(event, client)
 
-async def toggle_script_handler(event, client):
+async def toggle_script_handler(event: Event, client: Client) -> None:
 	user_id = event.sender_id
 	settings = await models.get_settings(user_id)
 	session_str = await models.get_session(user_id)
@@ -103,15 +106,15 @@ async def toggle_script_handler(event, client):
 
 	await start_handler(event, client)
 
-async def refresh_handler(event, client):
+async def refresh_handler(event: Event, client: Client) -> None:
 	await event.answer()
 	await start_handler(event, client)
 
-async def close_notif_handler(event, client):
+async def close_notif_handler(event: Event, client: Client) -> None:
 	notices.forget(event.sender_id, getattr(event, 'message_id', None))
 	await ui.discard(event, 'Notice')
 
-def register_start_handler(bot):
+def register_start_handler(bot: Client) -> None:
 	bot.add_event_handler(lambda e: start_handler(e, bot), events.NewMessage(pattern=r'^/start(?:\s|$)'))
 	bot.add_event_handler(lambda e: start_handler(e, bot), events.CallbackQuery(data=b'main_menu'))
 	bot.add_event_handler(lambda e: stop_all_handler(e, bot), events.CallbackQuery(data=b'stop_all_processes'))

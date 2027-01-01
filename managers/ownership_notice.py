@@ -1,6 +1,7 @@
 """نص تذكير الملكية وأزراره وإرساله."""
 import logging
 from functools import partial
+from typing import Any
 
 from telethon import Button, errors, types
 
@@ -9,22 +10,22 @@ from utils import localization as i18n
 
 # حد الرسالة الواحدة. البقية تبقى محفوظة وتظهر بعد تأكيد ما قبلها.
 SHOWN = 10
-no_profile = set()
+no_profile: set[Any] = set()
 # وقائع ما زال احتواؤها جاريًا، فلا يُعرض عنها وصف غير نهائي.
-working = set()
+working: set[Any] = set()
 
 
-def title(item):
+def title(item: dict[str, Any]) -> str:
 	return ' '.join(item['name'].split())[:128]
 
 
-def chat_link(item, view):
+def chat_link(item: dict[str, Any], view: dict[str, Any] | None) -> str:
 	# الاسم العام من فحص حديث فقط. رابط المعرّف ثابت الوجهة.
 	name = view and view['link']
 	return f'https://t.me/{name}' if name else f"https://t.me/c/{item['chat']}/1"
 
 
-def former_button(item, view, label, profile):
+def former_button(item: dict[str, Any], view: dict[str, Any] | None, label: str, profile: bool) -> Any:
 	name = view and view['former']
 	if name:
 		return Button.url(label, 'https://t.me/' + name)
@@ -33,7 +34,7 @@ def former_button(item, view, label, profile):
 	return None
 
 
-def item_buttons(uid, token, item, prefix, links, profile):
+def item_buttons(uid: int, token: str, item: dict[str, Any], prefix: str, links: bool, profile: bool) -> list[list[Any]]:
 	view = ownership_store.views.get(uid, {}).get(token)
 	rows = []
 	if links:
@@ -47,7 +48,7 @@ def item_buttons(uid, token, item, prefix, links, profile):
 	return rows
 
 
-def item_ids(uid, token, item, links):
+def item_ids(uid: int, token: str, item: dict[str, Any], links: bool) -> list[str]:
 	view = ownership_store.views.get(uid, {}).get(token)
 	lines = []
 	if not links:
@@ -57,11 +58,11 @@ def item_ids(uid, token, item, links):
 	return lines
 
 
-def wording(uid, key, **values):
+def wording(uid: int, key: str, **values: Any) -> str:
 	return i18n.text(uid, 'block_transfer.' + key, **values)
 
 
-def single(uid, token, item, links):
+def single(uid: int, token: str, item: dict[str, Any], links: bool) -> str:
 	say = partial(wording, uid)
 	lines = ['\u26a0\ufe0f ' + say('alert'), say('moved', name=title(item))]
 	if item['acted']:
@@ -72,7 +73,7 @@ def single(uid, token, item, links):
 	return '\n\n'.join(lines + item_ids(uid, token, item, links) + [say('repeat')])
 
 
-def several(uid, shown, hidden, links):
+def several(uid: int, shown: list[tuple[str, dict[str, Any]]], hidden: int, links: bool) -> str:
 	say = partial(wording, uid)
 	blocks = ['\u26a0\ufe0f ' + say('alert'), say('moved_many')]
 	for number, (token, item) in enumerate(shown, 1):
@@ -88,7 +89,7 @@ def several(uid, shown, hidden, links):
 	return '\n\n'.join([*blocks, say('check_many'), say('repeat')])
 
 
-def render(uid, *, links=True, profile=True):
+def render(uid: int, *, links: bool = True, profile: bool = True) -> tuple[str, list[list[Any]]] | None:
 	items = [(token, item) for token, item in ownership_store.users[uid]['items'].items() if not item['hold'] and token not in working]
 	if not items:
 		return None
@@ -103,7 +104,7 @@ def render(uid, *, links=True, profile=True):
 	return text, rows
 
 
-async def post(uid, method, *args, **kwargs):
+async def post(uid: int, method: Any, *args: Any, **kwargs: Any) -> Any:
 	"""إرسال أو تحديث. إذا رفض تيليجرام زرًا يُستبدل بالمعرّف ويبقى زر التأكيد."""
 	for links, profile in ((True, True), (True, False), (False, False)):
 		if profile and uid in no_profile:
@@ -125,7 +126,7 @@ async def post(uid, method, *args, **kwargs):
 	return None
 
 
-async def erase(uid, message_id):
+async def erase(uid: int, message_id: int) -> None:
 	from managers import session_manager
 	bot = session_manager.bot_client
 	if not bot or not message_id:
@@ -136,7 +137,7 @@ async def erase(uid, message_id):
 		logging.warning('Ownership reminder cleanup failed: %s', type(exc).__name__)
 
 
-async def deliver(uid):
+async def deliver(uid: int) -> bool:
 	from managers import session_manager
 	async with ownership_store.gate(uid):
 		account = ownership_store.users.get(uid)
@@ -154,7 +155,7 @@ async def deliver(uid):
 	return True
 
 
-async def drop(uid):
+async def drop(uid: int) -> None:
 	account = ownership_store.users.pop(uid)
 	ownership_store.views.pop(uid, None)
 	await ownership_store.save()

@@ -1,3 +1,5 @@
+from typing import Any
+
 from telethon import Button, events
 
 from database import models
@@ -5,10 +7,11 @@ from handlers.user import paging
 from handlers.user.sending_task import MAX_INTERVAL, MIN_INTERVAL
 from managers import keep_online, permissions
 from utils import localization as i18n
+from utils.kinds import Client, Event, Settings
 from utils.ui import get_back_button, get_state, send_or_edit, set_state
 
 
-async def settings_dashboard(event, client):
+async def settings_dashboard(event: Event, client: Client) -> None:
 	user_id = event.sender_id
 	settings = await models.get_settings(user_id)
 	set_state(user_id, None)
@@ -48,21 +51,22 @@ async def settings_dashboard(event, client):
 	text = f"{i18n.text(user_id, 'settings.title')}\n" + i18n.text(user_id, 'settings.risk')
 	await send_or_edit(event, client, text, buttons)
 
-async def warnings(event, client):
+async def warnings(event: Event, client: Client) -> None:
 	uid = event.sender_id
 	rows = [get_back_button(i18n.text(uid, 'settings.back'), b'user_settings')]
 	text = i18n.text(uid, 'settings.warning') + '\n\n' + i18n.text(uid, 'settings.warning_note')
 	await send_or_edit(event, client, text, rows)
 
-async def toggle_list_repeat(event, client, settings):
+async def toggle_list_repeat(event: Event, client: Client, settings: Settings) -> Any:
 	uid = event.sender_id
 	if not await permissions.require(uid, 'repeat_list'):
 		return await event.answer()
 	await models.update_settings(uid, repeat_list=not settings.get('repeat_list', 0))
 	await settings_dashboard(event, client)
+	return None
 
 
-async def settings_toggle(event, client):
+async def settings_toggle(event: Event, client: Client) -> Any:
 	user_id = event.sender_id
 	data = event.data
 	settings = await models.get_settings(user_id)
@@ -98,8 +102,9 @@ async def settings_toggle(event, client):
 		else:
 			await keep_online.stop(user_id)
 		await settings_dashboard(event, client)
+	return None
 
-async def ask_interval(event, client):
+async def ask_interval(event: Event, client: Client) -> None:
 	user_id = event.sender_id
 	set_state(user_id, 'settings_interval')
 	await send_or_edit(
@@ -108,7 +113,7 @@ async def ask_interval(event, client):
 		buttons=[get_back_button(i18n.text(user_id, 'settings.back'), b'user_settings')]
 	)
 
-async def set_interval(event, client):
+async def set_interval(event: Event, client: Client) -> None:
 	user_id = event.sender_id
 	if get_state(user_id) != 'settings_interval':
 		return
@@ -126,7 +131,7 @@ async def set_interval(event, client):
 			buttons=[get_back_button(i18n.text(user_id, 'settings.back'), b'user_settings')]
 		)
 
-async def select_language(event, client):
+async def select_language(event: Event, client: Client) -> Any:
 	user_id = event.sender_id
 	set_state(user_id, None)
 	if event.data == b'language_menu':
@@ -136,13 +141,14 @@ async def select_language(event, client):
 		]
 		return await send_or_edit(event, client, i18n.text(user_id, 'settings.choose'), buttons)
 	if event.data not in (b'language_ar', b'language_en'):
-		return
+		return None
 	value = event.data[-2:].decode()
 	await models.update_settings(user_id, language=value)
 	i18n.remember(user_id, value)
 	await settings_dashboard(event, client)
+	return None
 
-def register_settings_handlers(bot):
+def register_settings_handlers(bot: Client) -> None:
 	bot.add_event_handler(lambda e: warnings(e, bot), events.CallbackQuery(data=b'settings_warnings'))
 	bot.add_event_handler(lambda e: select_language(e, bot), events.CallbackQuery(pattern=br'language_(menu|ar|en)$'))
 	bot.add_event_handler(lambda e: settings_dashboard(e, bot), events.CallbackQuery(data=b'user_settings'))

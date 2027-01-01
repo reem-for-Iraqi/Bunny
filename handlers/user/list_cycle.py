@@ -2,15 +2,17 @@
 import asyncio
 import random
 from collections import deque
+from typing import Any
 
 from database import models
 from handlers.user import list_items
 from managers import permissions
+from utils.kinds import Client, Settings
 
 
 class ListCycle(deque):
 	"""A private cursor over one snapshot. Refresh only at a cycle boundary."""
-	def __init__(self, items, ready=False, *, list_id=None, shuffle=False):
+	def __init__(self, items: list[Any] | str | tuple[Any, ...], ready: int = False, *, list_id: int | None = None, shuffle: int = False) -> None:
 		super().__init__()
 		self.list_id = list_id
 		self.ready = ready
@@ -20,7 +22,7 @@ class ListCycle(deque):
 		self.waiting = False
 		self.begin(shuffle)
 
-	def begin(self, shuffle):
+	def begin(self, shuffle: int) -> None:
 		order = list(self.source)
 		if shuffle and order:
 			random.shuffle(order)
@@ -31,7 +33,7 @@ class ListCycle(deque):
 						break
 		self.extend(order)
 
-	async def refresh(self, uid):
+	async def refresh(self, uid: int | None) -> bool:
 		version = models.list_version(self.list_id)
 		if self.version is not version:
 			row = await models.get_list(self.list_id, uid)
@@ -42,22 +44,23 @@ class ListCycle(deque):
 			self.ready = row['is_ready']
 		return not self.ready or permissions.allowed(uid, 'ready')
 
-	async def preferences(self, uid, settings=None):
+	async def preferences(self, uid: int | None, settings: Settings | None = None) -> dict[str, Any] | None:
 		if not self.list_id or not permissions.allowed(uid, 'repeat_list'):
 			return None
 		if settings is None:
 			settings = await models.get_settings(uid)
 		if settings and settings.get('repeat_list') and permissions.allowed(uid, 'repeat_list'):
 			return settings
+		return None
 
-	async def end_reply(self, uid, client):
+	async def end_reply(self, uid: int, client: Client) -> None:
 		list_items.drop_unavailable(self, client)
 		if not self and not asyncio.current_task().cancelling():
 			self.waiting = bool(await self.preferences(uid))
 			if not self.waiting:
 				self.finish()
 
-	async def prepare_reply(self, uid, client, settings=None):
+	async def prepare_reply(self, uid: int | None, client: Client, settings: Settings | None = None) -> bool:
 		# A reply cycle starts only on the next eligible incoming event.
 		if self.waiting:
 			self.waiting = False
@@ -66,7 +69,7 @@ class ListCycle(deque):
 		list_items.drop_unavailable(self, client)
 		return bool(self)
 
-	async def advance(self, uid, client, settings=None):
+	async def advance(self, uid: int | None, client: Client, settings: Settings | None = None) -> bool:
 		settings = await self.preferences(uid, settings)
 		if not settings or not await self.refresh(uid):
 			return False
@@ -76,7 +79,7 @@ class ListCycle(deque):
 		self.begin(settings['random_send'])
 		return bool(self)
 
-	def finish(self):
+	def finish(self) -> None:
 		self.waiting = False
 		self.clear()
 		self.source = ()

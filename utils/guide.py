@@ -3,6 +3,7 @@ import re
 from functools import lru_cache
 from html import escape, unescape
 from pathlib import Path
+from typing import Any
 
 from database import db, models
 from utils import localization as i18n
@@ -31,12 +32,12 @@ TITLES = {
 COMMANDS = {'stop': 'stop_keyword', 'delexclude': 'delete_exclude_keyword', 'delme': 'delete_me_keyword'}
 
 
-def label(lang, key):
+def label(lang: str, key: str) -> str:
 	group, name = key.split('.')
 	return i18n.messages[lang][group][name].rstrip(':')
 
 
-def directory(lang, owner):
+def directory(lang: str, owner: int) -> dict[str, tuple[str, tuple[Any, ...]]]:
 	result = {}
 	for group, (key, features) in GROUPS.items():
 		visible = tuple(slug for slug in features if owner or slug not in OWNER)
@@ -46,19 +47,19 @@ def directory(lang, owner):
 
 
 @lru_cache(maxsize=48)
-def source(lang, slug):
+def source(lang: str, slug: str) -> str:
 	markdown = (ROOT / lang / (slug + '.md')).read_text(encoding='utf-8')
 	body = markdown.split('\n# ', 1)[1].split('\n', 1)[1]
 	body = re.split(r'^## (?:اقرأ أيضًا|Related guides)\s*$', body, flags=re.M)[0]
 	return re.sub(r'\[([^\]]+)\]\([\w-]+\.md\)', r'\1', body).strip()
 
 
-def steps(lang, slug):
+def steps(lang: str, slug: str) -> list[str]:
 	return re.findall(r'^\d+\. (.+)$', source(lang, slug), re.M)
 
 
 @lru_cache(maxsize=2)
-def bodies(lang):
+def bodies(lang: str) -> dict[str, str]:
 	if lang not in ('ar', 'en'):
 		raise ValueError('Unknown language')
 	result = {key: source(lang, key) for key in ('exclude', 'mine')}
@@ -74,7 +75,7 @@ def bodies(lang):
 	return result
 
 
-def originals(lang):
+def originals(lang: str) -> dict[str, tuple[str, str]]:
 	texts = bodies(lang).copy()
 	settings = i18n.messages[lang]['settings']
 	texts['language'] = '\n'.join(settings[k] for k in ('choose', 'arabic', 'english'))
@@ -83,14 +84,14 @@ def originals(lang):
 	return {slug: (label(lang, TITLES.get(slug, 'settings.' + slug)), texts[slug]) for slug in PARENT}
 
 
-async def pages(lang, owner):
+async def pages(lang: str, owner: int) -> dict[str, tuple[str, str]]:
 	rows = await db.fetchall('SELECT page, body FROM guide_overrides WHERE language=?', (lang,))
-	changes = dict(rows)
+	changes: dict[Any, Any] = dict(rows)
 	return {slug: (title, changes.get(slug, body))
 		for slug, (title, body) in originals(lang).items() if owner or slug in PUBLIC}
 
 
-async def save(lang, slug, body):
+async def save(lang: str, slug: str, body: str | None) -> None:
 	if slug not in originals(lang):
 		raise ValueError('Unknown section')
 	if body is None:
@@ -100,10 +101,10 @@ async def save(lang, slug, body):
 			'ON CONFLICT(language,page) DO UPDATE SET body=excluded.body', (lang, slug, body))
 
 
-def render_line(line, commands):
-	def code(text):
+def render_line(line: str, commands: dict[str, Any]) -> str:
+	def code(text: str) -> str:
 		name, space, suffix = text.partition(' ')
-		value = commands.get(COMMANDS.get(name)) or name
+		value = commands.get(COMMANDS.get(name, '')) or name
 		return '<code>' + escape(value + space + suffix) + '</code>'
 
 	tag = 'p'
@@ -118,12 +119,12 @@ def render_line(line, commands):
 	return f'<{tag}>{html}</{tag}>'
 
 
-def content(body, commands):
+def content(body: str, commands: dict[str, Any]) -> str:
 	return '\n'.join(render_line(line.strip(), commands) for line in body.splitlines()
 		if line.strip() and line != '> [!WARNING]')
 
 
-def document(groups, sections, commands, labels):
+def document(groups: dict[str, tuple[str, tuple[Any, ...]]], sections: dict[str, tuple[str, str]], commands: dict[str, Any], labels: dict[str, str]) -> str:
 	title = escape(labels['title'])
 	index = escape(labels['index'])
 	blocks = [f'<a name="top"></a><h1>{title}</h1>']
@@ -140,7 +141,7 @@ def document(groups, sections, commands, labels):
 	return '\n'.join(blocks)
 
 
-async def render(lang, owner, labels, draft=None):
+async def render(lang: str, owner: int, labels: dict[str, str], draft: tuple[str, str | None] | None = None) -> str:
 	sections = await pages(lang, owner)
 	if draft:
 		slug, body = draft

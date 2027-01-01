@@ -1,17 +1,18 @@
 """قراءة اسم القائمة وأسطرها مع تنسيقها."""
 import unicodedata
+from typing import Any
 
 from handlers.user.list_items import ENTITY_TYPES, utf16_len
 
 
-def list_name(text):
+def list_name(text: str) -> str | None:
 	name = text.strip()
 	if 1 <= len(name) <= 50 and any(unicodedata.category(c)[0] in 'LNPS' for c in name):
 		return name
 	return None
 
 
-def entity_dict(entity, offset, length):
+def entity_dict(entity: Any, offset: int, length: int) -> dict[str, Any] | None:
 	# البند 164: نحفظ نوع الكيان وإزاحته داخل نص العنصر بوحدات UTF-16، كما يفهمها تيليجرام.
 	name = type(entity).__name__.removeprefix('MessageEntity').lower()
 	if name not in ENTITY_TYPES or offset < 0 or length <= 0:
@@ -25,7 +26,7 @@ def entity_dict(entity, offset, length):
 	return entry
 
 
-def lines_with_entities(message):
+def lines_with_entities(message: Any) -> list[dict[str, Any]] | None:
 	text = getattr(message, 'message', None)
 	if text is None:
 		return None
@@ -53,5 +54,5 @@ def lines_with_entities(message):
 	return result
 
 
-def lines(text):
+def lines(text: str) -> list[dict[str, str]]:
 	return [{"type": "text", "content": line.strip()} for line in text.splitlines() if line.strip()]

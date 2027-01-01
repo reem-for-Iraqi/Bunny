@@ -1,7 +1,11 @@
 import asyncio
 import os
 import signal
+from collections.abc import Coroutine
 from pathlib import Path
+from typing import Any
+
+from utils.kinds import Client
 
 if __name__ == '__main__':
 	from utils.setup_env import configure
@@ -31,7 +35,7 @@ from utils import logger
 from utils.logger import setup_logging
 
 
-def recovery_mode():
+def recovery_mode() -> bool:
 	path = Path(config.DB_PATH)
 	if path.exists():
 		if not path.is_file() or not path.stat().st_size:
@@ -41,7 +45,7 @@ def recovery_mode():
 		return True
 	raise SystemExit('Missing database. Restore the original database or explicitly initialize a new one with prepare.py.')
 
-async def main():
+async def main() -> None:
 	os.umask(0o077)
 	recovery.rescue = recovery_mode()
 	if recovery.rescue:
@@ -84,7 +88,7 @@ async def main():
 		guard.stop()
 		await shutdown(bot, jobs)
 
-async def serve(bot):
+async def serve(bot: Client) -> None:
 	loop = asyncio.get_running_loop()
 	service = asyncio.current_task()
 	if os.name != 'nt':
@@ -97,7 +101,7 @@ async def serve(bot):
 		if os.name != 'nt':
 			loop.remove_signal_handler(signal.SIGTERM)
 
-async def shutdown(bot, jobs, *, grace=15, budget=35):
+async def shutdown(bot: Client, jobs: list[asyncio.Task[Any]], *, grace: float = 15, budget: float = 35) -> None:
 	bot.closing = True
 	clock = asyncio.get_running_loop().time
 	started = clock()
@@ -122,21 +126,21 @@ async def shutdown(bot, jobs, *, grace=15, budget=35):
 		event_info.bot_id = None
 		await phase('database', db.close_pool(), started + budget)
 
-async def phase(name, work, deadline):
+async def phase(name: str, work: Coroutine[Any, Any, Any], deadline: float) -> None:
 	try:
 		async with asyncio.timeout_at(deadline):
 			await work
 	except Exception as exc:
 		logging.error('Shutdown %s: %s', name, type(exc).__name__)
 
-async def cleanup_sessions():
+async def cleanup_sessions() -> None:
 	from handlers.user import draft_downloads
 	await draft_downloads.stop_all()
 	await asyncio.gather(linking.close(), list_notices.close(),
 		*(session_manager.stop_session(uid) for uid in session_manager.tracked_users()),
 		return_exceptions=True)
 
-async def drain(bot, jobs, grace, deadline):
+async def drain(bot: Client, jobs: list[asyncio.Task[Any]], grace: float, deadline: float) -> set[asyncio.Task[Any]]:
 	for task in jobs:
 		task.cancel()
 	pending = set(backup_job.jobs) | set(bot.active.values())
@@ -153,7 +157,7 @@ async def drain(bot, jobs, grace, deadline):
 		logging.warning('Shutdown waiting for %d protected jobs', len(late))
 	return late
 
-def register(bot):
+def register(bot: Client) -> None:
 	register_start_handler(bot)
 	guide.register(bot)
 	register_auth_handlers(bot)
@@ -170,7 +174,7 @@ def register(bot):
 	redo.register(bot)
 	pages.register(bot)
 
-def run(first_install):
+def run(first_install: bool) -> None:
 	try:
 		from database import restore
 		from utils.install_storage import prepare_storage

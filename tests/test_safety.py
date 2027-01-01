@@ -151,9 +151,9 @@ class Safety(Case):
 		self.assertNotIn('drafts', data)
 
 	async def test_restricted_form_does_not_accept_fake_start(self):
-		from managers import permissions
+		from managers import button_features
 		from utils import ui
 		ui.set_state(2, 'monitor_add')
 		self.addCleanup(ui.set_state, 2, None)
-		self.assertEqual(permissions.bot_feature(Record(sender_id=2, raw_text='/starter')), 'monitor')
-		self.assertIsNone(permissions.bot_feature(Record(sender_id=2, raw_text='/start key')))
+		self.assertEqual(button_features.bot_feature(Record(sender_id=2, raw_text='/starter')), 'monitor')
+		self.assertIsNone(button_features.bot_feature(Record(sender_id=2, raw_text='/start key')))

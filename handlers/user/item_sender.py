@@ -1,5 +1,7 @@
 """إرسال عنصر واحد من القائمة."""
 import logging
+from collections.abc import Callable
+from typing import Any
 
 from telethon import errors, types
 from telethon.tl.types import MessageEntityMentionName
@@ -8,9 +10,10 @@ from database import media
 from handlers.user import list_cycle, list_items
 from handlers.user.media_attributes import upload_options
 from managers import limits, media_cache
+from utils.kinds import Client
 
 
-async def send_from(items, client, chat_id, prefix="", suffix="", reply_to=None, mention_id=None, valid=None) -> bool:
+async def send_from(items: Any, client: Client, chat_id: int, prefix: str = "", suffix: str = "", reply_to: int | None = None, mention_id: int | None = None, valid: Callable[..., Any] | None = None) -> bool:
 	# البند 126: استهلاك عنصر واحد من طابور وإرساله خطوة واحدة يشاركها رد الكتم والرد التفاعلي.
 	if not items:
 		return False
@@ -29,7 +32,7 @@ class MentionUnavailable(Exception):
 	pass
 
 
-async def resolve_name(client, mention_id, entities=None):
+async def resolve_name(client: Client, mention_id: int, entities: dict[int, str] | None = None) -> str:
 	# البند 100: الاسم يُجلب مرة واحدة لكل عملية إرسال؛ التجديد مرة واحدة يقع عند خطأ الكيان في try_item.
 	if entities is not None and mention_id in entities:
 		return entities[mention_id]
@@ -50,7 +53,7 @@ async def resolve_name(client, mention_id, entities=None):
 	return name
 
 
-async def send_item(client, chat_id, item, prefix="", suffix="", reply_to=None, mention_id=None, valid=None, entities=None):
+async def send_item(client: Client, chat_id: int, item: dict[str, Any] | str, prefix: str = "", suffix: str = "", reply_to: int | None = None, mention_id: int | None = None, valid: Any = None, entities: dict[int, str] | None = None) -> Any:
 	parsed = list_items.parse_item(item)
 	mention_text = ""
 	parse_mode = None
@@ -60,26 +63,27 @@ async def send_item(client, chat_id, item, prefix="", suffix="", reply_to=None, 
 		length = len(name.encode('utf-16-le')) // 2
 
 		# Only the generated name is formatted. The user's text stays literal.
-		def parse_mode(text):
+		def parse_mode(text: str) -> tuple[str, list[Any]]:
 			return text, [MessageEntityMentionName(0, length, mention_id)]
 
 	if valid and not valid():
-		return
+		return None
 	content = parsed.get("content", "")
 	final_msg = f"{mention_text}{prefix}{content}{suffix}"
 
 	if parsed['type'] == 'album':
 		return await send_album(client, chat_id, parsed, mention_text, prefix, suffix, reply_to, parse_mode, valid)
 	if parsed['type'] not in ('media', 'voice', 'sticker'):
-		entities = list_items.build_entities(parsed, mention_text, prefix, content, suffix, mention_id)
-		if entities:
-			return await client.send_message(chat_id, final_msg, reply_to=reply_to, formatting_entities=entities)
+		formatting = list_items.build_entities(parsed, mention_text, prefix, content, suffix, mention_id)
+		if formatting:
+			return await client.send_message(chat_id, final_msg, reply_to=reply_to, formatting_entities=formatting)
 		return await client.send_message(chat_id, final_msg, reply_to=reply_to, parse_mode=parse_mode)
-	options = dict(reply_to=reply_to)
+	options: dict[str, Any] = dict(reply_to=reply_to)
 	if parsed['type'] != 'sticker':
 		caption = parsed.get('caption', '')
 		options.update(parse_mode=parse_mode, caption=f"{mention_text}{prefix}{caption}{suffix}".strip() or None)
 	await send_media(client, chat_id, parsed, options, valid)
+	return None
 
 
 STALE = (errors.FileReferenceExpiredError, errors.FileReferenceInvalidError, errors.FileReferenceEmptyError)
@@ -96,14 +100,14 @@ REJECTED = (
 )
 
 
-async def send_album(client, chat_id, item, mention_text, prefix, suffix, reply_to, parse_mode, valid):
+async def send_album(client: Client, chat_id: int, item: dict[str, Any], mention_text: str, prefix: str, suffix: str, reply_to: int | None, parse_mode: Callable[..., Any] | None, valid: Callable[..., Any] | None) -> Any:
 	parts = list_items.album_parts(item)
 	if not parts:
-		return
+		return None
 	if len(parts) == 1:
 		return await send_item(client, chat_id, parts[0], prefix, suffix, reply_to=reply_to)
 	if valid and not valid():
-		return
+		return None
 	files, captions = [], []
 	for index, part in enumerate(parts):
 		files.append(media.resolve(part['file_path']))
@@ -117,7 +121,7 @@ async def send_album(client, chat_id, item, mention_text, prefix, suffix, reply_
 	return await client.send_file(chat_id, files, caption=captions, reply_to=reply_to, parse_mode=parse_mode)
 
 
-async def send_media(client, chat_id, item, options, valid):
+async def send_media(client: Client, chat_id: int, item: dict[str, Any], options: dict[str, Any], valid: Any) -> Any:
 	path = media.resolve(item['file_path'])
 	key, handle = media_cache.lookup(client, path)
 	if handle:
@@ -126,7 +130,7 @@ async def send_media(client, chat_id, item, options, valid):
 		except STALE:
 			media_cache.forget(key)
 			if valid and not valid():
-				return
+				return None
 			if not list_items.available(item):
 				raise
 	upload = upload_options(item)
@@ -140,3 +144,4 @@ async def send_media(client, chat_id, item, options, valid):
 		upload['attributes'][-1].stickerset = types.InputStickerSetEmpty()
 		message = await client.send_file(chat_id, str(path), **upload, **options)
 	media_cache.remember(key, message)
+	return None

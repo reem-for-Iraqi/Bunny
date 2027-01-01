@@ -10,6 +10,7 @@ import time
 import uuid
 from contextlib import ExitStack, closing
 from pathlib import Path
+from typing import Any
 
 import config
 from database import archive, media, migration, snapshots
@@ -17,17 +18,17 @@ from database import archive, media, migration, snapshots
 SAFE = re.compile(r"^media/[0-9]+/[A-Za-z0-9._-]+$")
 
 
-def marker_path():
+def marker_path() -> Path:
 	# R09: السجل الدائم لعملية الاستعادة، لا المرحلة وحدها.
 	return Path(config.DB_PATH).resolve().parent / "restore.pending"
 
 
-def legacy_path():
+def legacy_path() -> Path:
 	# R09: علامة النسخة القديمة تُقرأ بتحفّظ ولا تُمحى كدليل نجاح.
 	return Path(config.DB_PATH).resolve().parent / "restore.intent"
 
 
-def file_kinds(stage, files):
+def file_kinds(stage: Path, files: dict[str, Path]) -> list[dict[str, str]]:
 	# R09: تمييز الملف القائم المطابق والبديل الفارغ والملف الجديد قبل أي تغيير.
 	manifest = []
 	for name, target in files.items():
@@ -44,7 +45,7 @@ def file_kinds(stage, files):
 	return manifest
 
 
-def write_marker(phase, digest=None, mode=None, *, before=None, after=None, files=None):
+def write_marker(phase: str, digest: str | None = None, mode: str | None = None, *, before: str | None = None, after: str | None = None, files: list[dict[str, str]] | None = None) -> None:
 	# R09: هوية العملية وبصمة الأرشيف والوضع والهوية قبل/بعد وبيان محدود للملفات المتأثرة، بلا أسرار ولا محتوى قاعدة.
 	path = marker_path()
 	path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
@@ -62,7 +63,7 @@ def write_marker(phase, digest=None, mode=None, *, before=None, after=None, file
 	snapshots.atomic(path, json.dumps(payload).encode())
 
 
-def identity(conn):
+def identity(conn: sqlite3.Connection) -> str:
 	# Stable across SQLite backup, page layout changes and WAL checkpoints.
 	h = hashlib.sha256()
 	for line in conn.iterdump():
@@ -70,7 +71,7 @@ def identity(conn):
 	return h.hexdigest()
 
 
-def manifest_entry(entry):
+def manifest_entry(entry: dict[str, str]) -> Path:
 	name = entry['name']
 	if not SAFE.fullmatch(name) or entry['kind'] not in ('new', 'placeholder', 'identical'):
 		raise ValueError('Invalid restore entry')
@@ -81,7 +82,7 @@ def manifest_entry(entry):
 	return target
 
 
-def settle_files(entries, committed):
+def settle_files(entries: list[dict[str, str]], committed: bool) -> None:
 	# Validate the entire manifest before mutating any file.
 	actions = []
 	for entry in entries:
@@ -103,7 +104,7 @@ def settle_files(entries, committed):
 			target.touch(exist_ok=False)
 
 
-def reconcile():
+def reconcile() -> str:
 	value = read_marker()
 	if value is None:
 		return 'none'
@@ -116,7 +117,7 @@ def reconcile():
 		return 'blocked'
 
 
-def checked_entries(value):
+def checked_entries(value: dict[str, Any]) -> list[dict[str, str]]:
 	"""قائمة ملفات السجل بعد التحقق من اكتمال دليله."""
 	if legacy_path().exists() or not isinstance(value, dict) or not value.get('id'):
 		raise ValueError('Unverifiable journal')
@@ -130,7 +131,7 @@ def checked_entries(value):
 	return entries
 
 
-def database_state():
+def database_state() -> tuple[str | None, set[str] | None]:
 	dest = Path(config.DB_PATH).resolve()
 	if not dest.is_file():
 		return None, None
@@ -139,7 +140,7 @@ def database_state():
 		return identity(conn), set(archive.media_files(conn))
 
 
-def reconcile_record(value):
+def reconcile_record(value: dict[str, Any]) -> str:
 	entries = checked_entries(value)
 	current, names = database_state()
 	before, phase = value.get('before'), value['phase']
@@ -156,7 +157,7 @@ def reconcile_record(value):
 	return 'rolled_back'
 
 
-def read_marker():
+def read_marker() -> dict[str, Any] | None:
 	for path in (marker_path(), legacy_path()):
 		try:
 			value = json.loads(path.read_text())
@@ -168,7 +169,7 @@ def read_marker():
 	return None
 
 
-def prepare_target(target, staged, rollback):
+def prepare_target(target: Path, staged: Path, rollback: Any) -> None:
 	if not target.exists():
 		return
 	if target.is_file() and target.stat().st_size == 0:
@@ -178,7 +179,7 @@ def prepare_target(target, staged, rollback):
 	elif archive.digest(target) != archive.digest(staged):
 		raise ValueError('Media conflict')
 
-def install_files(stage, files, rollback):
+def install_files(stage: Path, files: dict[str, Path], rollback: Any) -> None:
 	for name, target in files.items():
 		prepare_target(target, stage / name, rollback)
 	for name, target in files.items():
@@ -198,7 +199,7 @@ def install_files(stage, files, rollback):
 				out.close()
 				temp.unlink(missing_ok=True)
 
-def preserve_access(source, current):
+def preserve_access(source: sqlite3.Connection, current: sqlite3.Connection) -> None:
 	source.row_factory = sqlite3.Row
 	migration.ensure_permissions(source)
 	source.execute('DELETE FROM restricted_features')
@@ -225,15 +226,15 @@ def preserve_access(source, current):
 		current.execute('SELECT user_id,session_string,logout_pending FROM sessions'))
 	source.commit()
 
-def committed():
-	value = read_marker()
+def committed() -> None:
+	value: Any = read_marker()
 	value['phase'] = 'committed'
 	snapshots.atomic(marker_path(), json.dumps(value).encode())
 	if reconcile() != 'finished':
 		raise ValueError('Restore requires reconciliation')
 
 
-def apply(path, digest, recovery=False):
+def apply(path: Path, digest: str, recovery: bool = False) -> bool | None:
 	if read_marker() is not None and reconcile() == 'blocked':
 		raise ValueError('Pending restore')
 	if archive.digest(path) != digest:
@@ -255,7 +256,7 @@ def apply(path, digest, recovery=False):
 				if dest.exists():
 					rollback.pop_all()
 			committed()
-			return
+			return None
 		with closing(sqlite3.connect(dest)) as current:
 			migration.check(current)
 			snapshots.save(snapshots.folder(), snapshots.serialize(current), time.time_ns())

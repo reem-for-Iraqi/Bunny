@@ -2,6 +2,7 @@
 import re
 from html import escape
 from pathlib import Path
+from typing import Any
 
 ROOT = Path(__file__).resolve().parent
 GUIDE = ROOT / 'guide'
@@ -18,20 +19,20 @@ LANGUAGES = {
 LINK = re.compile(r'\[([^\]]+)\]\(([a-z_]+)\.md\)')
 
 
-def read(path):
+def read(path: Path) -> str:
     return path.read_text(encoding='utf-8')
 
 
-def inline(text):
+def inline(text: str) -> str:
     text = re.sub(r'`([^`]+)`', r'<code dir="auto">\1</code>', escape(text))
     return LINK.sub(r'<a href="#\2">\1</a>', text)
 
 
-def item(key, label, arrow):
+def item(key: str, label: str, arrow: str) -> str:
     return f'<a class="item" href="#{key}">{inline(label)}<span>{arrow}</span></a>'
 
 
-def block(lines, arrow):
+def block(lines: list[str], arrow: str) -> str:
     first = lines[0]
     if first.startswith('> [!WARNING]'):
         return '<aside>' + inline(' '.join(s.removeprefix('> ') for s in lines[1:])) + '</aside>'
@@ -50,7 +51,7 @@ def block(lines, arrow):
     return '<p>' + inline(' '.join(lines)) + '</p>'
 
 
-def article(folder, key, group, labels):
+def article(folder: Path, key: str, group: str, labels: dict[str, Any]) -> str:
     page = read(folder / f'{key}.md').strip()
     parts = page.split('\n\n')
     body = '\n'.join(block(p.splitlines(), labels['arrow']) for p in parts if '](README.md)' not in p)
@@ -58,7 +59,7 @@ def article(folder, key, group, labels):
             f'<div class="tag">{escape(group)}</div>\n{body}\n</article>')
 
 
-def render(lang):
+def render(lang: str) -> str:
     folder = GUIDE / lang
     labels = LANGUAGES[lang]
     intro, *groups = read(folder / 'README.md').split('\n## ')
@@ -77,7 +78,7 @@ def render(lang):
     return re.sub(r'\{\{(\w+)\}\}', lambda m: fields[m[1]], read(ROOT / 'guide.template.html'))
 
 
-def output(lang):
+def output(lang: str) -> Path:
     return GUIDE / f'Bunny_Guide_{lang.upper()}.html'
 
 

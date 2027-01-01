@@ -2,6 +2,7 @@ import asyncio
 import logging
 from contextlib import aclosing
 from dataclasses import dataclass, replace
+from typing import Any
 
 from telethon import types
 
@@ -10,6 +11,7 @@ from handlers.user import confirmation, redo
 from handlers.user.delete import scan
 from managers import limits, permissions, process_manager
 from utils import localization as i18n
+from utils.kinds import Client, Event
 from utils.ui import discard, send_notification
 
 from .checks import get_chat_info, has_delete_permission, resolve_message_group
@@ -32,18 +34,18 @@ class Scope:
 	topic: int | None = None
 	from_user: object = None
 
-	def messages(self, client, chat_id):
+	def messages(self, client: Client, chat_id: int) -> Any:
 		return scan.messages_in_range(client, chat_id, self.low, self.high, self.cmd_id, self.own, self.topic, self.from_user)
 
-	def whole(self):
+	def whole(self) -> bool:
 		return self.count is None and not self.low and self.from_user is None
 
-	def rest(self, progress):
+	def rest(self, progress: Any) -> "Scope":
 		high = self.high if progress.lowest is None else progress.lowest
 		return replace(self, high=high, count=self.count if self.count is None else max(0, self.count - progress.units))
 
 
-async def edge_bounds(client, chat_id, edges, cmd_id):
+async def edge_bounds(client: Client, chat_id: int, edges: tuple[int, int], cmd_id: int | None) -> tuple[int, int]:
 	start, end = sorted(edges)
 	low, high = start, end + 1
 	if start != cmd_id:
@@ -55,7 +57,7 @@ async def edge_bounds(client, chat_id, edges, cmd_id):
 	return low, high
 
 
-def scope_source(event, chat, own, target_id):
+def scope_source(event: Event, chat: Any, own: bool, target_id: int | None) -> tuple[int | None, int | str | None]:
 	"""الموضوع والمرسل اللذان يقيدان القراءة."""
 	if getattr(chat, 'forum', False):
 		topic = scan.message_topic(event.message)
@@ -67,7 +69,7 @@ def scope_source(event, chat, own, target_id):
 	return None, target_id or None
 
 
-async def build_scope(event, chat, count, cmd_id, own, edges, start, target_id):
+async def build_scope(event: Event, chat: Any, count: int | None, cmd_id: int | None, own: bool, edges: tuple[int, int] | None, start: int | None, target_id: int | None) -> Scope:
 	low, high = 0, cmd_id or 0
 	if start:
 		# قرار المالك 31 ديسمبر 2026: الرسالة المردود عليها تُحذف أيضاً، فالحدّ شامل لها.
@@ -78,7 +80,7 @@ async def build_scope(event, chat, count, cmd_id, own, edges, start, target_id):
 	return Scope(count, own, low, high, cmd_id, topic, from_user)
 
 
-async def admit(event, chat, own, cmd_id):
+async def admit(event: Event, chat: Any, own: bool, cmd_id: int | None) -> None:
 	if not cmd_id:
 		return
 	if not await has_delete_permission(event.client, chat, event.chat_id, own):
@@ -86,7 +88,7 @@ async def admit(event, chat, own, cmd_id):
 	await discard(event, 'Command message')
 
 
-async def full_allowed(client, chat_id, user_id, scope):
+async def full_allowed(client: Client, chat_id: int, user_id: int, scope: Scope) -> bool:
 	if scope.count is None or scope.own:
 		return True
 	if await scan.history_state(client, chat_id, scope.count, scope.high, scope.cmd_id, scope.topic) == 'smaller':
@@ -95,12 +97,12 @@ async def full_allowed(client, chat_id, user_id, scope):
 	return await permissions.require(user_id, 'delete_all')
 
 
-async def whole_total(client, chat_id, topic):
+async def whole_total(client: Client, chat_id: int, topic: int | None) -> int:
 	options = {'reply_to': topic} if topic is not None else {}
 	return (await client.get_messages(chat_id, limit=0, **options)).total
 
 
-async def measure(client, chat_id, scope):
+async def measure(client: Client, chat_id: int, scope: Scope) -> tuple[int, int, str | None]:
 	"""عدد ما سيُحذف ودقته، وعدد المستثنى ضمن النطاق نفسه."""
 	async with exclusions.shared(chat_id) as entry:
 		_, ids, groups = entry
@@ -123,7 +125,7 @@ async def measure(client, chat_id, scope):
 	return found, kept, None
 
 
-async def confirmed(client, chat_id, user_id, name, scope):
+async def confirmed(client: Client, chat_id: int, user_id: int, name: str, scope: Scope) -> bool:
 	"""البند 183: سؤال داخل المحادثة قبل أي حذف يشمل رسائل الآخرين."""
 	if scope.own:
 		return True
@@ -135,34 +137,34 @@ async def confirmed(client, chat_id, user_id, name, scope):
 	return await confirmation.in_chat(user_id, client, chat_id, text, scope.topic)
 
 
-def redo_rows(user_id, chat_id, scope, stop, ask=False):
+def redo_rows(user_id: int, chat_id: int, scope: Scope, stop: Any, ask: bool = False) -> list[list[Any]]:
 	# الإعادة تحمل الصلاحيات نفسها التي بدأ بها العمل، وتُفحص كلها من جديد.
 	features = process_manager.features_by_task.get(asyncio.current_task()) or ('delete_all',)
 
-	async def again(client):
+	async def again(client: Client) -> None:
 		work = resume(client, chat_id, user_id, scope, features[1:], ask)
 		await process_manager.start(user_id, chat_id, 'delete', work, feature=features[0])
 	return redo.buttons(user_id, chat_id, again, stop.seconds)
 
 
-def label(client_chat, chat_id):
+def label(client_chat: Any, chat_id: int) -> str:
 	return getattr(client_chat, 'title', None) or str(chat_id)
 
 
-def begin(name, chat_id):
+def begin(name: str, chat_id: int) -> Any:
 	progress = Progress(name, chat_id)
 	asyncio.current_task().delete_progress = progress
 	return progress
 
 
-async def execute(client, chat, chat_id, user_id, scope, progress):
-	def again(state):
+async def execute(client: Client, chat: Any, chat_id: int, user_id: int, scope: Scope, progress: Any) -> None:
+	def again(state: Any) -> list[list[Any]]:
 		return redo_rows(user_id, chat_id, scope.rest(state), state.stop)
 	async with aclosing(scope.messages(client, chat_id)) as messages:
 		await execute_delete_units(client, chat, chat_id, user_id, progress, messages, scope.count, scope.own, again)
 
 
-async def resume(client, chat_id, user_id, scope, features=(), ask=False):
+async def resume(client: Client, chat_id: int, user_id: int, scope: Scope, features: tuple[str, ...] = (), ask: bool = False) -> None:
 	# البند 182: الإعادة تكمل النطاق نفسه ولا تسأل مرة ثانية، إلا إذا وقع التوقف قبل جواب السؤال الأول.
 	for name in features:
 		process_manager.tag(name)
@@ -182,15 +184,15 @@ async def resume(client, chat_id, user_id, scope, features=(), ask=False):
 		await send_notification(user_id, i18n.text(user_id, 'delete.failed'), group='delete')
 
 
-async def waiting(user_id, chat_id, scope, progress, stop, ask=True):
+async def waiting(user_id: int, chat_id: int, scope: Scope | None, progress: Any, stop: Any, ask: bool = True) -> None:
 	# انتظار طويل قبل أول حذف: إشعار واحد بالمدة، ومعه زر الإعادة إن اكتمل النطاق.
 	progress.halt(stop)
 	progress.sent = True
-	extra = {'rows': redo_rows(user_id, chat_id, scope, stop, ask)} if scope else {}
+	extra: dict[str, Any] = {'rows': redo_rows(user_id, chat_id, scope, stop, ask)} if scope else {}
 	await send_notification(user_id, progress.summary(user_id=user_id), group='delete', chat_id=chat_id, **extra)
 
 
-async def approve(client, chat_id, user_id, name, scope):
+async def approve(client: Client, chat_id: int, user_id: int, name: str, scope: Scope) -> bool:
 	# لم يبدأ شيء بعد، فإيقاف السؤال لا يحتاج تقريرًا.
 	task = asyncio.current_task()
 	task.stop_reported = True
@@ -199,11 +201,11 @@ async def approve(client, chat_id, user_id, name, scope):
 	return approved
 
 
-async def agreed(client, chat_id, user_id, name, scope):
+async def agreed(client: Client, chat_id: int, user_id: int, name: str, scope: Scope) -> bool:
 	return await full_allowed(client, chat_id, user_id, scope) and await approve(client, chat_id, user_id, name, scope)
 
 
-async def run_delete(event, user_id, count, cmd_id, own=False, edges=None, start=None, target_id=None):
+async def run_delete(event: Event, user_id: int, count: int | None, cmd_id: int | None, own: bool = False, edges: tuple[Any, ...] | None = None, start: int | None = None, target_id: int | None = None) -> Any:
 	chat_id, client = event.chat_id, event.client
 	progress = begin(label(getattr(event, 'chat', None), chat_id), chat_id)
 	scope, ask = None, True
@@ -227,11 +229,11 @@ async def run_delete(event, user_id, count, cmd_id, own=False, edges=None, start
 		logging.warning("History unavailable: %s", type(e).__name__)
 		await send_notification(user_id, i18n.text(user_id, 'delete.album') if edges else i18n.text(user_id, 'delete.failed'), group='delete')
 
-async def handle_delete_messages(event, db_user_id, count=None, cmd_msg_id=None, start=None):
+async def handle_delete_messages(event: Event, db_user_id: int, count: int | None = None, cmd_msg_id: int | None = None, start: int | None = None) -> None:
 	await run_delete(event, db_user_id, count, cmd_msg_id, start=start)
 
-async def handle_delete_range(event, db_user_id, start_id, end_id, cmd_msg_id=None, target_id=None):
+async def handle_delete_range(event: Event, db_user_id: int, start_id: int | None, end_id: int, cmd_msg_id: int | None = None, target_id: int | None = None) -> None:
 	await run_delete(event, db_user_id, None, cmd_msg_id, edges=(start_id, end_id), target_id=target_id)
 
-async def handle_delete_my_messages(event, db_user_id, count=None, cmd_msg_id=None, start=None):
+async def handle_delete_my_messages(event: Event, db_user_id: int, count: int | None = None, cmd_msg_id: int | None = None, start: None = None) -> None:
 	await run_delete(event, db_user_id, count, cmd_msg_id, own=True, start=start)

@@ -18,6 +18,7 @@ from managers import (
 	access,
 	alerts,
 	backups,
+	button_features,
 	client_events,
 	command_router,
 	event_info,
@@ -343,7 +344,7 @@ class Policy(Case):
 			for state, data, feature in (('list_ask_name', {}, 'create_list'), ('list_ask_content', {}, 'create_list'), ('list_ask_content', dict(is_append=True), None),
 					('monitor_add', {}, 'monitor'), ('settings_interval', {}, None), (None, {}, None)):
 				ui.set_state(2, state, data)
-				self.assertEqual(permissions.state_feature(2, state), feature, (state, data))
+				self.assertEqual(button_features.state_feature(2, state), feature, (state, data))
 
 	async def test_central_range_ban_keeps_the_owner_range(self):
 		from handlers.user.delete.commands import forget, range_starts, remember

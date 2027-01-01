@@ -5,17 +5,18 @@ import time
 from collections import OrderedDict
 from logging.handlers import QueueHandler, QueueListener, RotatingFileHandler
 from pathlib import Path
+from typing import Any
 
 import config
 
-listener = None
+listener: Any = None
 
 class Filter(logging.Filter):
-	def __init__(self):
+	def __init__(self) -> None:
 		super().__init__()
-		self.times = OrderedDict()
+		self.times: OrderedDict[Any, Any] = OrderedDict()
 
-	def filter(self, record):
+	def filter(self, record: Any) -> bool:
 		now = time.monotonic()
 		key = record.name, record.pathname, record.lineno, record.levelno, hash(str(record.msg)), record.exc_info and record.exc_info[0]
 		if self.times.get(key, 0) > now:
@@ -38,7 +39,7 @@ class Filter(logging.Filter):
 class Background(QueueHandler):
 	dropped = 0
 
-	def enqueue(self, record):
+	def enqueue(self, record: Any) -> None:
 		# البند 158: عدّاد واحد للسجلات الساقطة بدل سجل لكل إسقاط.
 		if Background.dropped:
 			count, Background.dropped = Background.dropped, 0
@@ -53,7 +54,7 @@ class Background(QueueHandler):
 		except queue.Full:
 			Background.dropped += 1
 
-def close():
+def close() -> None:
 	global listener
 	if listener:
 		logging.getLogger().removeHandler(listener.input)
@@ -64,10 +65,13 @@ def close():
 		listener = None
 
 class Sink(QueueListener):
-	def enqueue_sentinel(self):
+	queue: Any
+	_sentinel: Any
+
+	def enqueue_sentinel(self) -> None:
 		self.queue.put(self._sentinel)
 
-def setup_logging():
+def setup_logging() -> None:
 	global listener
 	close()
 	Path(config.LOG_FILE).parent.mkdir(parents=True,exist_ok=True)
@@ -75,7 +79,7 @@ def setup_logging():
 	stream = logging.StreamHandler()
 	for handler in (file, stream):
 		handler.setFormatter(logging.Formatter('%(asctime)s | %(levelname)s | %(module)s:%(lineno)d | %(message)s'))
-	buffer = queue.Queue(2048)
+	buffer: queue.Queue[Any] = queue.Queue(2048)
 	listener = Sink(buffer, file, stream)
 	listener.input = Background(buffer)
 	listener.input.addFilter(Filter())

@@ -3,7 +3,7 @@ import os
 from utils.setup_env import numeric_id
 
 
-def load_env():
+def load_env() -> None:
 	try:
 		with open(".env", encoding="utf-8") as f:
 			for line in f:

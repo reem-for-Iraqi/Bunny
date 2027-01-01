@@ -1,10 +1,11 @@
 from handlers.user import active_list
 from handlers.user.sending_task import start_sending_task
+from utils.kinds import Event, Settings
 from utils.setup_env import numeric_id
 from utils.ui import discard
 
 
-async def process_mention_command(event, db_user_id, clean_text, text, mention_kw, settings):
+async def process_mention_command(event: Event, db_user_id: int, clean_text: str, text: str, mention_kw: str, settings: Settings) -> bool:
 	if clean_text == mention_kw or clean_text.startswith(f"{mention_kw} "):
 		await discard(event, 'Mention command')
 		active = await active_list.sendable(db_user_id, settings)

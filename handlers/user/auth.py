@@ -1,34 +1,37 @@
 import asyncio
 import logging
 import re
+import sqlite3
+from typing import Any
 
 from telethon import errors, events
 
 from database import db, models
 from managers import linking, session_link, session_manager
 from utils import localization as i18n
+from utils.kinds import Client, Event
 from utils.ui import discard, get_back_button, get_state, send_notification, send_or_edit, set_state
 
 states = ('auth_phone', 'auth_code', 'auth_password')
 ERASE_DELAYS = (1, 2, 4)
-erasing = set()
+erasing: set[Any] = set()
 
-async def screen(event, client, text, back='lists.cancel'):
+async def screen(event: Event, client: Client, text: str, back: str = 'lists.cancel') -> None:
 	await send_or_edit(
 		event, client, text,
 		buttons=[get_back_button(i18n.text(event.sender_id, back), b'main_menu')],
 		parse_mode=None
 	)
 
-async def linked(user_id):
+async def linked(user_id: int) -> sqlite3.Row | None:
 	return await db.fetchone("SELECT 1 FROM sessions WHERE user_id = ?", (user_id,))
 
-async def finish(event, client, text):
+async def finish(event: Event, client: Client, text: str) -> None:
 	set_state(event.sender_id, None)
 	await linking.cancel(event.sender_id)
 	await screen(event, client, text, 'settings.return')
 
-async def auth_start(event, client):
+async def auth_start(event: Event, client: Client) -> None:
 	user_id = event.sender_id
 	await event.answer()
 	await linking.cancel(user_id)
@@ -37,8 +40,9 @@ async def auth_start(event, client):
 		return await screen(event, client, i18n.text(user_id, 'auth.already'), 'settings.return')
 	set_state(user_id, 'auth_phone')
 	await screen(event, client, i18n.text(user_id, 'auth.ask_phone'))
+	return None
 
-async def erase_later(event):
+async def erase_later(event: Event) -> None:
 	# البند 189: ثلاث إعادات صامتة، ثم تنبيه واحد لأن كلمة المرور ما زالت ظاهرة. الربط لا ينتظرها.
 	for delay in ERASE_DELAYS:
 		await asyncio.sleep(delay)
@@ -46,7 +50,7 @@ async def erase_later(event):
 			return
 	await send_notification(event.sender_id, i18n.text(event.sender_id, 'auth.erase_failed'), urgent=True)
 
-async def auth_input(event, client):
+async def auth_input(event: Event, client: Client) -> None:
 	user_id = event.sender_id
 	state = get_state(user_id)
 	value = event.raw_text or ''
@@ -72,7 +76,7 @@ async def auth_input(event, client):
 		await finish(event, client, i18n.text(user_id, 'errors.auth_generic', error=type(exc).__name__))
 	raise events.StopPropagation
 
-async def send_phone(event, client, value):
+async def send_phone(event: Event, client: Client, value: str) -> None:
 	user_id = event.sender_id
 	phone = re.sub(r'[\s()-]', '', value)
 	if not re.fullmatch(r'[+]\d{7,15}', phone):
@@ -89,8 +93,9 @@ async def send_phone(event, client, value):
 	attempt.update(phone=phone, hash=sent.phone_code_hash)
 	set_state(user_id, 'auth_code')
 	await screen(event, client, i18n.text(user_id, 'auth.ask_code'))
+	return None
 
-async def send_code(event, client, value):
+async def send_code(event: Event, client: Client, value: str) -> Any:
 	user_id = event.sender_id
 	code = ''.join(str(int(digit)) for digit in re.findall(r'\d', value))
 	if not 4 <= len(code) <= 8:
@@ -107,8 +112,9 @@ async def send_code(event, client, value):
 	except errors.PhoneCodeExpiredError:
 		return await finish(event, client, i18n.text(user_id, 'auth.code_expired'))
 	await complete(event, client, attempt)
+	return None
 
-async def send_password(event, client, value):
+async def send_password(event: Event, client: Client, value: str) -> None:
 	user_id = event.sender_id
 	if not value:
 		return await screen(event, client, i18n.text(user_id, 'auth.ask_two_step'))
@@ -119,8 +125,9 @@ async def send_password(event, client, value):
 	except errors.PasswordHashInvalidError:
 		return await screen(event, client, i18n.text(user_id, 'errors.auth_two_step_invalid'))
 	await complete(event, client, attempt)
+	return None
 
-async def complete(event, client, attempt):
+async def complete(event: Event, client: Client, attempt: dict[str, Any]) -> None:
 	user_id = event.sender_id
 	user_client = attempt['client']
 	saved = False
@@ -155,8 +162,9 @@ async def complete(event, client, attempt):
 		logging.warning('Session start failed: %s', type(exc).__name__)
 	key = 'auth.success' if ready else 'auth.linked_not_ready'
 	await screen(event, client, i18n.text(user_id, key), 'settings.return')
+	return None
 
-async def logout_handler(event, client):
+async def logout_handler(event: Event, client: Client) -> None:
 	from handlers.common.start import start_handler
 	try:
 		done = await session_manager.logout_client(event.sender_id)
@@ -166,10 +174,10 @@ async def logout_handler(event, client):
 	await send_notification(event.sender_id, text, urgent=not done, group='account')
 	await start_handler(event, client)
 
-async def pending(user_id):
+async def pending(user_id: int) -> sqlite3.Row | None:
 	return await db.fetchone("SELECT 1 FROM sessions WHERE user_id = ? AND logout_pending = 1", (user_id,))
 
-def register_auth_handlers(bot):
+def register_auth_handlers(bot: Client) -> None:
 	bot.add_event_handler(lambda e: auth_start(e, bot), events.CallbackQuery(data=b'user_auth'))
 	bot.add_event_handler(lambda e: logout_handler(e, bot), events.CallbackQuery(data=b'user_logout'))
 	bot.add_event_handler(lambda e: auth_input(e, bot), events.NewMessage(func=lambda e: get_state(e.sender_id) in states))

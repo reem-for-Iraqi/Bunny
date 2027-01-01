@@ -1,23 +1,26 @@
 import json
 import logging
+import sqlite3
 import time
+from collections.abc import Callable, Iterator
 from pathlib import Path
+from typing import Any
 
 
-def resolve(value):
+def resolve(value: str) -> Path:
 	path = Path(str(value).replace('\\', '/')).resolve()
 	root = Path('data/media').resolve()
 	if not path.is_relative_to(root):
 		raise ValueError('Invalid media path')
 	return path
 
-def paths(content):
+def paths(content: str) -> Iterator[Any]:
 	# R11: مرور واحد على العناصر البسيطة وأجزاء الألبوم المتداخلة، مع رفض الأجزاء المشوّهة بأمان.
 	for item in json.loads(content):
 		yield from item_paths(item)
 
 
-def item_paths(item):
+def item_paths(item: dict[str, Any] | str) -> Iterator[Any]:
 	if not isinstance(item, dict):
 		return
 	if item.get('file_path'):
@@ -27,10 +30,10 @@ def item_paths(item):
 		for part in parts:
 			yield from item_paths(part)
 
-def drop_lists(conn, user_id, list_id=None):
+def drop_lists(conn: sqlite3.Connection, user_id: int, list_id: int | None = None) -> tuple[set[Path], dict[str, tuple[Any, ...]]]:
 	sql = "SELECT * FROM lists WHERE user_id = ?"
 	rows = conn.execute(sql, (user_id,)).fetchall()
-	files = set()
+	files: set[Any] = set()
 	notify = {}
 	for row in rows:
 		key = row['list_id']
@@ -50,7 +53,7 @@ def drop_lists(conn, user_id, list_id=None):
 
 ORPHAN_AGE = 24 * 3600
 
-def sweep(connect, pending_restore):
+def sweep(connect: Callable[..., Any], pending_restore: Callable[..., Any]) -> int:
 	"""البند 178: حذف ملفات لا تشير إليها أي قائمة. أي قراءة غير مكتملة تمنع الحذف كله."""
 	from contextlib import closing
 	if pending_restore():
@@ -72,7 +75,7 @@ def sweep(connect, pending_restore):
 			removed += 1
 	return removed
 
-def cleanup(files, user_id):
+def cleanup(files: Any, user_id: int) -> None:
 	from managers import media_cache
 	media_cache.discard_files(files)
 	root = Path('data/media').resolve()

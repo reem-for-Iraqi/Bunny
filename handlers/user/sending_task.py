@@ -1,11 +1,13 @@
 import asyncio
 import logging
+from typing import Any
 
 from telethon import errors
 
 from handlers.user import item_sender, list_cycle, list_items, reply_target
 from managers import limits, process_manager
 from utils import localization as i18n
+from utils.kinds import Client, Event, Settings
 from utils.ui import send_notification
 
 # البند 196: حدّا السرعة بالملي ثانية، ويُطبّقان أيضًا على قيمة محفوظة قبل اعتمادهما.
@@ -16,7 +18,7 @@ MAX_TIMEOUTS = 3
 UNKNOWN = 'unknown'
 
 
-async def try_item(client, chat_id, item, *args, **kwargs):
+async def try_item(client: Client, chat_id: int, item: dict[str, str] | str, *args: Any, **kwargs: Any) -> bool | str:
 	# البند 105: العنصر الأطول من الحد يُتخطى وحده ولا يوقف بقية القائمة، ولا يُقصّ نصّه.
 	if list_items.too_long(item):
 		logging.warning('Item skipped: too long')
@@ -43,7 +45,7 @@ async def try_item(client, chat_id, item, *args, **kwargs):
 	return True
 
 
-async def resolve_candidate(client, user_id, chat_id, candidate, fallback_mention_id):
+async def resolve_candidate(client: Client, user_id: int, chat_id: int, candidate: int | None, fallback_mention_id: int) -> tuple[int | None, int | None]:
 	# R17: حلّ المرجع في دالة واحدة، وفشله يرجع إلى المنشن بلا كسر الحلقة.
 	if candidate is None:
 		return None, fallback_mention_id
@@ -54,15 +56,15 @@ async def resolve_candidate(client, user_id, chat_id, candidate, fallback_mentio
 
 
 class ReplyContext:
-	def __init__(self, reply, mention, fallback):
+	def __init__(self, reply: int | None, mention: int | None, fallback: int | None) -> None:
 		self.origin = self.reply = reply
 		self.explicit = self.mention = mention
 		self.fallback = fallback
-		self.validated = None
-		self.entities = {}
+		self.validated: int | None = None
+		self.entities: dict[Any, Any] = {}
 		self.timeouts = 0
 
-	async def resolve(self, client, uid, chat):
+	async def resolve(self, client: Client, uid: int, chat: Any) -> None:
 		if not self.fallback:
 			return
 		candidate = reply_target.candidate(uid, chat, self.fallback, self.reply, self.origin)
@@ -72,7 +74,7 @@ class ReplyContext:
 			self.mention = self.explicit or mention
 
 
-async def deliver_item(client, chat, uid, item, prefix, suffix, context):
+async def deliver_item(client: Client, chat: Any, uid: int, item: dict[str, str] | str, prefix: str, suffix: str, context: Any) -> bool | str | None:
 	# البند 172: الانتظار المطلوب صامت ثم يُعاد العنصر نفسه. ما فوق الحد أو فقد الإذن يوقف بسبب.
 	while True:
 		await context.resolve(client, uid, chat)
@@ -87,7 +89,7 @@ async def deliver_item(client, chat, uid, item, prefix, suffix, context):
 			raise limits.Stopped('rights') from exc
 
 
-def note_outcome(client, context, outcome):
+def note_outcome(client: Client, context: ReplyContext, outcome: bool | str) -> None:
 	if outcome != UNKNOWN:
 		context.timeouts = 0
 		return
@@ -98,7 +100,7 @@ def note_outcome(client, context, outcome):
 		raise limits.Stopped('timeout')
 
 
-async def send_round(client, chat, uid, cycle, prefix, suffix, context, interval):
+async def send_round(client: Client, chat: Any, uid: int, cycle: Any, prefix: str, suffix: str, context: Any, interval: float) -> bool:
 	accepted = []
 	while cycle:
 		item = cycle.popleft()
@@ -117,7 +119,7 @@ async def send_round(client, chat, uid, cycle, prefix, suffix, context, interval
 	return bool(accepted)
 
 
-async def task_loop(client, chat_id, user_id, items, prefix, suffix, loop_forever, reply_to, mention_id, fallback_mention_id, is_random, interval, list_id=None):
+async def task_loop(client: Client, chat_id: int, user_id: int, items: list[Any], prefix: str, suffix: str, loop_forever: bool, reply_to: int | None, mention_id: int | None, fallback_mention_id: int | None, is_random: int, interval: float, list_id: int | None = None) -> None:
 	context = ReplyContext(reply_to, mention_id, fallback_mention_id)
 	try:
 		cycle = list_cycle.ListCycle(items, list_id=list_id, shuffle=is_random)
@@ -138,7 +140,7 @@ async def task_loop(client, chat_id, user_id, items, prefix, suffix, loop_foreve
 		logging.error("Send failed: %s", type(e).__name__)
 
 
-async def start_sending_task(event, reply_to, user_id, settings, items, prefix="", suffix="", loop_forever=False, mention_id=None, fallback_mention_id=None, use_list=True):
+async def start_sending_task(event: Event, reply_to: int | None, user_id: int, settings: Settings, items: list[Any], prefix: str = "", suffix: str = "", loop_forever: bool = False, mention_id: int | None = None, fallback_mention_id: int | None = None, use_list: bool = True) -> None:
 	if not items:
 		return
 	interval = min(MAX_INTERVAL, max(MIN_INTERVAL, settings['interval_ms'])) / 1000.0

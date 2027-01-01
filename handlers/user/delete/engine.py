@@ -1,19 +1,22 @@
 import asyncio
 import logging
+from collections.abc import AsyncGenerator, Callable
 from contextlib import aclosing
+from typing import Any
 
 from telethon.errors import ChatAdminRequiredError, MessageDeleteForbiddenError
 
 import config
 from database import exclusions
 from managers import limits
+from utils.kinds import Client
 from utils.ui import send_notification
 
 from .checks import has_delete_permission
 
 
-async def batches(messages, count):
-	batch = []
+async def batches(messages: Any, count: int | None) -> AsyncGenerator[Any, None]:
+	batch: list[Any] = []
 	used = 0
 	size = 0
 	previous = None
@@ -37,7 +40,7 @@ async def batches(messages, count):
 	if batch:
 		yield batch
 
-async def send_batch(client, chat, chat_id, batch, entry, progress, own):
+async def send_batch(client: Client, chat: Any, chat_id: int, batch: list[tuple[int | None, list[Any]]], entry: Any, progress: Any, own: bool) -> bool:
 	excluded = 0
 	while True:
 		if not await has_delete_permission(client, chat, chat_id, own):
@@ -73,7 +76,7 @@ async def send_batch(client, chat, chat_id, batch, entry, progress, own):
 			logging.warning("Deletion not confirmed: %s", type(exc).__name__)
 			return True
 
-async def execute_delete_units(client, chat, chat_id, user_id, progress, messages, count, own, again=None):
+async def execute_delete_units(client: Client, chat: Any, chat_id: int, user_id: int, progress: Any, messages: Any, count: int | None, own: bool, again: Callable[..., Any] | None = None) -> None:
 	progress.attach(client, chat)
 	try:
 		async with exclusions.shared(chat_id) as entry, aclosing(batches(messages, count)) as stream:

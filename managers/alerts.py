@@ -1,20 +1,21 @@
 import time
+from typing import Any
 
 import config
 from utils import localization as i18n
 from utils.ui import send_notification
 
-next_alert = {}
-affected_accounts = {}
-messages = {}
+next_alert: dict[Any, Any] = {}
+affected_accounts: dict[Any, Any] = {}
+messages: dict[Any, Any] = {}
 
 
-def text_for(owner, key, count):
+def text_for(owner: int, key: str, count: int) -> str:
 	# البند 154: التجميع يبقى 900 ثانية، والعدّاد يظهر في الرسالة نفسها عند تعدد الحسابات.
 	base = i18n.text(owner, key)
 	return base if count < 2 else base + chr(10) + i18n.text(owner, 'alerts.count', count=count)
 
-async def critical(key, affected):
+async def critical(key: str, affected: int | None) -> None:
 	owner = config.OWNER_ID
 	if not owner or owner == affected:
 		return

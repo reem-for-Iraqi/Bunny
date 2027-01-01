@@ -1,18 +1,20 @@
 """البندان 181 و182: زر «إعادة العملية» تحت إشعار التوقف. يعمل مرة واحدة ولصاحبه."""
 import secrets
 import time
+from typing import Any
 
 from telethon import Button, events
 
 from managers import limits, notices, process_manager
 from utils import localization as i18n
+from utils.kinds import Client, Event
 from utils.ui import discard
 
 LIMIT = 512
-records = {}
+records: dict[Any, Any] = {}
 
 
-def buttons(uid, chat_id, run, seconds=0):
+def buttons(uid: int, chat_id: int, run: Any, seconds: int = 0) -> list[list[Any]]:
 	token = secrets.token_hex(12)
 	records[token] = dict(uid=uid, chat_id=chat_id, run=run, ready=time.monotonic() + seconds)
 	if len(records) > LIMIT:
@@ -20,7 +22,7 @@ def buttons(uid, chat_id, run, seconds=0):
 	return [[Button.inline(i18n.text(uid, 'tasks.redo'), f'redo_{token}'.encode())]]
 
 
-async def blocker(uid, record):
+async def blocker(uid: int, record: dict[str, Any]) -> tuple[str | None, str | None]:
 	"""سبب عدم البدء الآن، والزر يبقى صالحًا بعده."""
 	from managers import session_manager
 	left = record['ready'] - time.monotonic()
@@ -33,7 +35,7 @@ async def blocker(uid, record):
 	return client, i18n.text(uid, busy) if busy else None
 
 
-async def press(event):
+async def press(event: Event) -> Any:
 	uid = event.sender_id
 	token = event.data.decode().split('_')[1]
 	record = records.get(token)
@@ -48,7 +50,8 @@ async def press(event):
 	notices.forget(uid, getattr(event, 'message_id', None))
 	await discard(event, 'Redo notice')
 	await record['run'](client)
+	return None
 
 
-def register(bot):
+def register(bot: Client) -> None:
 	bot.add_event_handler(press, events.CallbackQuery(pattern=br'^redo_[0-9a-f]{24}$'))

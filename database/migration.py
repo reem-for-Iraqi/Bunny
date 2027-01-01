@@ -4,29 +4,30 @@ import logging
 import sqlite3
 from contextlib import closing
 from pathlib import Path
+from typing import Any
 
 import config
 from database import snapshots, vault
 from database.schema import definitions, tables
 
 
-def columns(conn, table):
+def columns(conn: sqlite3.Connection, table: str) -> list[str]:
 	return [row[1] for row in conn.execute(f"PRAGMA table_info({table})")]
 
-def needs_update(conn):
+def needs_update(conn: sqlite3.Connection) -> bool:
 	for name, body in tables.items():
 		current = columns(conn, name)
 		if any(key not in current for key, _ in definitions(body)):
 			return True
 	return any(value and not value.startswith(vault.prefix) for value, in conn.execute("SELECT session_string FROM sessions"))
 
-def check(conn):
+def check(conn: sqlite3.Connection) -> None:
 	if conn.execute("PRAGMA integrity_check").fetchone()[0] != 'ok':
 		raise ValueError("SQLite integrity check failed")
 	for uid, value in conn.execute("SELECT user_id, session_string FROM sessions"):
 		vault.decrypt(uid, value)
 
-def fingerprint(conn, original):
+def fingerprint(conn: sqlite3.Connection, original: dict[str, list[str]]) -> bytes:
 	result = hashlib.sha256()
 	for name, fields in original.items():
 		if not fields:
@@ -40,7 +41,7 @@ def fingerprint(conn, original):
 			result.update(repr((name, values)).encode())
 	return result.digest()
 
-def upgrade(conn):
+def upgrade(conn: sqlite3.Connection) -> None:
 	original = {name: columns(conn, name) for name in tables}
 	before = fingerprint(conn, original)
 	for name, body in tables.items():
@@ -57,7 +58,7 @@ def upgrade(conn):
 	if before != fingerprint(conn, original):
 		raise ValueError("Migration changed existing records")
 
-def backup(conn):
+def backup(conn: sqlite3.Connection) -> None:
 	with closing(sqlite3.connect(':memory:')) as trial:
 		trial.deserialize(snapshots.before_upgrade())
 		original = {name: columns(conn, name) for name in tables}
@@ -68,11 +69,11 @@ def backup(conn):
 			upgrade(trial)
 			ensure_mutes(trial)
 
-def ensure_permissions(conn):
+def ensure_permissions(conn: sqlite3.Connection) -> None:
 	# Optional table so backups created before permissions remain readable.
 	conn.execute('CREATE TABLE IF NOT EXISTS restricted_features (feature TEXT PRIMARY KEY NOT NULL)')
 
-def ensure_mutes(conn):
+def ensure_mutes(conn: sqlite3.Connection) -> None:
 	# البند 7: صفوف الكتم والمراقبة التي لا يقابل db_user_id فيها صفاً في users تُستبعد من القاعدة الجديدة فقط،
 	# بعد أن يتحقق backup() من نسخة الرجوع. لا تُمس القاعدة الأصلية ولا يُنشأ ملف عزل.
 	conn.execute('DELETE FROM muted_users WHERE db_user_id NOT IN (SELECT user_id FROM users)')
@@ -84,20 +85,20 @@ def ensure_mutes(conn):
 	ensure_indexes(conn)
 
 
-def ensure_indexes(conn):
+def ensure_indexes(conn: sqlite3.Connection) -> None:
 	conn.execute('CREATE UNIQUE INDEX IF NOT EXISTS unique_mute ON muted_users(db_user_id,chat_id,target_user_id)')
 	conn.execute('CREATE UNIQUE INDEX IF NOT EXISTS unique_monitor ON monitored_users(db_user_id,target_id)')
 	# البند 138: فهرس القوائم الخاصة منفصل عن فهرس المراقبة، وأُضيف بعد قياس خطة الاستعلام.
 	conn.execute('CREATE INDEX IF NOT EXISTS lists_owner ON lists(user_id,is_ready)')
 
-def counts(conn):
+def counts(conn: sqlite3.Connection) -> dict[str, Any]:
 	# البند 11: أعداد للمقارنة المحلية فقط، بلا أسرار.
-	def total(table):
+	def total(table: str) -> int | None:
 		try:
 			return conn.execute(f'SELECT COUNT(*) FROM {table}').fetchone()[0]
 		except sqlite3.Error:
 			return None
-	items = 0
+	items: Any = 0
 	missing = 0
 	from database.media import paths
 	try:
@@ -109,13 +110,14 @@ def counts(conn):
 				missing += 1
 	except sqlite3.Error:
 		items = None
-	media = 0
+	media: int | None = 0
 	folder = Path(config.DB_PATH).resolve().parent.parent / 'data' / 'media'
 	if folder.is_dir():
 		media = sum(1 for path in folder.rglob('*') if path.is_file())
 	else:
 		media = None
-	decrypted = failed = 0
+	decrypted: Any = 0
+	failed: Any = 0
 	try:
 		for uid, value in conn.execute('SELECT user_id, session_string FROM sessions'):
 			try:
@@ -128,7 +130,7 @@ def counts(conn):
 	return {'sessions': total('sessions'), 'lists': total('lists'), 'items': items,
 		'media': media, 'missing': missing, 'decrypted': decrypted, 'failed': failed}
 
-def report(before, after):
+def report(before: dict[str, Any] | None, after: dict[str, Any]) -> None:
 	path = Path(config.DB_PATH).resolve().parent / '.upgrade-report.json'
 	value = {'before': before, 'after': after}
 	try:
@@ -136,14 +138,14 @@ def report(before, after):
 	except OSError:
 		logging.error('تعذّر حفظ تقرير الترقية')
 
-def clear_active_lists(conn):
+def clear_active_lists(conn: sqlite3.Connection) -> None:
 	# البند 9: إفراغ حقل القائمة النشطة وحده عند ثبوت غياب القائمة، وتسجيل العدد محلياً.
 	cleared = conn.execute('''UPDATE settings SET active_list_id = NULL
 		WHERE active_list_id IS NOT NULL AND active_list_id NOT IN (SELECT list_id FROM lists)''').rowcount
 	if cleared:
 		logging.info('Active list references cleared: %s', cleared)
 
-def migrate_tables(conn):
+def migrate_tables(conn: sqlite3.Connection) -> None:
 	update = needs_update(conn)
 	existing = conn.execute("SELECT 1 FROM sqlite_master WHERE type='table'").fetchone()
 	# R10: كل فهرس مطلوب يُفحص وحده، فوجود الفهرين الفريدين لا يعني وجود lists_owner.
@@ -167,7 +169,7 @@ def migrate_tables(conn):
 		# R10: ترقية فهرس فقط لا تُعيد التنظيف المدمّر.
 		ensure_indexes(conn)
 
-def initialize(conn):
+def initialize(conn: sqlite3.Connection) -> None:
 	vault.cipher()
 	if columns(conn,'sessions'):
 		check(conn)

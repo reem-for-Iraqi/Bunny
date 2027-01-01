@@ -1,5 +1,6 @@
 """JSON-safe Telegram document metadata for new list entries."""
 from base64 import b64decode, b64encode
+from typing import Any
 
 from telethon import types as t
 
@@ -12,7 +13,7 @@ ATTRIBUTES = {
 }
 
 
-def describe(message):
+def describe(message: Any) -> dict[str, dict[str, Any]]:
 	doc = message.document
 	if not isinstance(doc, t.Document):
 		return {}
@@ -34,7 +35,7 @@ def describe(message):
 	return {'document': info}
 
 
-def sticker(item, info):
+def sticker(item: dict[str, Any], info: dict[str, Any]) -> Any:
 	group = t.InputStickerSetEmpty()
 	if info.get('pack'):
 		group = t.InputStickerSetID(*info['pack'])
@@ -43,9 +44,9 @@ def sticker(item, info):
 	return t.DocumentAttributeSticker(alt=item.get('alt', ''), stickerset=group)
 
 
-def upload_options(item):
+def upload_options(item: dict[str, Any]) -> dict[str, Any]:
 	info = item.get('document', {})
-	options = {}
+	options: dict[str, Any] = {}
 	attrs = []
 	for key, cls in ATTRIBUTES.items():
 		if key in info:

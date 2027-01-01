@@ -4,17 +4,19 @@ import logging
 import secrets
 import time
 from datetime import UTC
+from typing import Any
 
 from database import models
 from handlers.user import mute_order
 from managers import permissions, process_manager
+from utils.kinds import Event
 
-confirm = {}
+confirm: dict[Any, Any] = {}
 # R06: تأكيد المجهولة مؤقّت ومحدود، وكل تأكيد مربوط برمز فريد لحالته.
 CONFIRM_TTL = 600
 
 
-def take_confirm(token):
+def take_confirm(token: str) -> dict[str, Any] | None:
 	# R06: الاستهلاك ذرّي بالرمز نفسه؛ الرمز القديم أو المنتهي لا يُرجع شيئاً.
 	record = confirm.pop(token, None)
 	if not record or record['expires'] < time.monotonic():
@@ -22,14 +24,14 @@ def take_confirm(token):
 	return record
 
 
-def clear_confirms(user_id, chat_id=None, target_id=None):
+def clear_confirms(user_id: int, chat_id: int | None = None, target_id: int | None = None) -> None:
 	# R06: التنظيف يخص الحساب (أو حالته بعينها) ولا يمسّ تأكيدات غيره.
 	for token in [key for key, record in confirm.items()
 			if record['user_id'] == user_id and (chat_id is None or (record['chat_id'], record['target_id']) == (chat_id, target_id))]:
 		confirm.pop(token, None)
 
 
-def pending_question(uid, chat, target, command):
+def pending_question(uid: int, chat: Any, target: int | None, command: tuple[str, str] | None) -> bool:
 	now = time.monotonic()
 	for token, record in list(confirm.items()):
 		if record['expires'] < now:
@@ -42,7 +44,7 @@ def pending_question(uid, chat, target, command):
 	return len(confirm) >= 512
 
 
-async def ask_group(db_user_id, event, target_id, command=None):
+async def ask_group(db_user_id: int, event: Event, target_id: int | None, command: tuple[str, str] | None = None) -> bool:
 	# البند 86: هوية مجموعة قد تكون عدة مشرفين، فلا حذف قبل موافقة صريحة، وتنبيه واحد لكل حالة.
 	# R06: تنبيه واحد لكل حالة، ولا يُعاد السؤال لكل رسالة بعد قبول الكتم.
 	if pending_question(db_user_id, event.chat_id, target_id, command):
@@ -72,7 +74,7 @@ async def ask_group(db_user_id, event, target_id, command=None):
 	return True
 
 
-async def accept_mute(record):
+async def accept_mute(record: dict[str, Any]) -> None:
 	from datetime import datetime
 
 	from managers import access, session_manager

@@ -1,14 +1,16 @@
 import asyncio
 import logging
+from typing import Any
 
 from telethon import Button, errors, types, utils
 
 from handlers.user.transfer_delete import enabled, search
 from managers.ownership_check import public_name
 from utils import localization as i18n
+from utils.kinds import Client
 
 
-async def lookup(client, msg, owner, match):
+async def lookup(client: Client, msg: Any, owner: int, match: Any) -> tuple[Any, tuple[int, Any]] | None:
 	try:
 		async with asyncio.timeout(4):
 			return await search(client, msg, owner, match)
@@ -16,7 +18,7 @@ async def lookup(client, msg, owner, match):
 		logging.debug('Previous owner unavailable: %s', type(exc).__name__)
 	return None
 
-async def contact(client, uid, user, owner=None):
+async def contact(client: Client, uid: int, user: Any, owner: int | None = None) -> tuple[str, Any]:
 	label = i18n.text(owner, 'block_transfer.contact')
 	text = i18n.text(owner, 'block_transfer.previous', uid=uid)
 	if not isinstance(user, types.User) or user.min or user.id != uid:
@@ -36,13 +38,13 @@ async def contact(client, uid, user, owner=None):
 	profile = types.InputInlineButtonTypeUserProfile(types.InputUser(uid, 0))
 	return text, types.KeyboardInlineButton(label, profile)
 
-async def notify(bot, client, owner, name, result):
+async def notify(bot: Client, client: Client, owner: int, name: int | str, result: Any) -> Any:
 	if not result:
-		return
+		return None
 	try:
-		info, button = await contact(client, *result, owner=owner)
+		info, button = await contact(client, result[0], result[1], owner=owner)
 		if not await enabled(owner):
-			return
+			return None
 		text = i18n.text(owner, 'block_transfer.rejected', name=name) + '\n' + info
 		close = [[Button.inline(i18n.text(owner, 'delete.close_btn'), b'close_notif')]]
 		if button:

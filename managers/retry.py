@@ -1,5 +1,7 @@
 """البند 150: سياسة إعادة محاولة واحدة للمسارات — القراءة تُعاد بتأخير متدرج، والإرسال لا يُعاد، والحذف يحتفظ بتصنيف البنود 115 و116."""
 import asyncio
+from collections.abc import Callable
+from typing import Any
 
 from telethon import errors
 
@@ -10,12 +12,12 @@ WAITS = (0, .2, .5, 1)
 WAIT_ERRORS = (*TRANSIENT, errors.FloodWaitError, errors.FloodPremiumWaitError)
 
 
-def pause(delay, exc):
+def pause(delay: float, exc: BaseException) -> float:
 	# انتظار FloodWait يحترم المدة التي طلبها الخادم، فلا تُقصَّر إلى الفاصل المعتاد.
 	return max(delay, getattr(exc, "seconds", 0))
 
 
-async def read(call, delays=DELAYS, transient=TRANSIENT, wait=None):
+async def read(call: Any, delays: tuple[float, ...] = DELAYS, transient: tuple[Any, ...] = TRANSIENT, wait: Callable[..., Any] | None = None) -> Any:
 	# قراءة فقط: عدد محاولات محدود وفواصل معلَنة، ولا تُغلَّف كتابة أو إرسال أو تسجيل دخول.
 	last = None
 	for index, delay in enumerate(delays):
@@ -27,3 +29,4 @@ async def read(call, delays=DELAYS, transient=TRANSIENT, wait=None):
 			last = exc
 			if index == len(delays) - 1:
 				raise
+	return None

@@ -20,27 +20,27 @@ FIELDS = (
 )
 
 
-def hidden(prompt):
+def hidden(prompt: str) -> str:
     with warnings.catch_warnings():
         warnings.simplefilter('error', getpass.GetPassWarning)
         return getpass.getpass(prompt)
 
 
-def contact_username(value):
+def contact_username(value: str | None) -> str:
     name = (value or '').strip().removeprefix('@').strip()
     if name.lower() != 'your_admin_username' and re.fullmatch(r'[A-Za-z][A-Za-z0-9_]{0,31}', name):
         return name
     return ''
 
 
-def numeric_id(value, *, signed=False):
+def numeric_id(value: str, *, signed: bool = False) -> int:
     number = int(value)
     if not number or not (-(1 << 63) if signed else 1) <= number < 1 << 63:
         raise ValueError('Invalid ID / الآيدي اللي أدخلته غير صحيح، تأكد منه وحاول مرة ثانية.')
     return number
 
 
-def valid(key, value, pattern):
+def valid(key: str, value: str, pattern: str) -> bool:
     if key == 'OWNER_ID':
         try:
             numeric_id(value)
@@ -51,7 +51,7 @@ def valid(key, value, pattern):
     return bool(re.fullmatch(pattern, value)) and (key != 'API_ID' or int(value) <= 2147483647)
 
 
-def collect(ar, missing):
+def collect(ar: bool, missing: set[str]) -> dict[str, str]:
     values = {}
     for key, arabic, english, pattern, secret in FIELDS:
         if key not in missing:
@@ -71,7 +71,7 @@ def collect(ar, missing):
     return values
 
 
-def backup_password(ar):
+def backup_password(ar: bool) -> str:
     while True:
         password = hidden('كلمة مرور النسخ الاحتياطي (اختيارية): ' if ar else 'Backup password (optional): ')
         # Keep the exact same value with both Compose interpolation and config.load_env.
@@ -85,7 +85,7 @@ def backup_password(ar):
         return password
 
 
-def save(values, original=None):
+def save(values: dict[str, str], original: bytes | None = None) -> None:
     # Publish a complete owner-only file without replacing a concurrent writer.
     fd, name = tempfile.mkstemp(dir='.', prefix='.env.')
     try:
@@ -112,7 +112,7 @@ def save(values, original=None):
         Path(name).unlink(missing_ok=True)
 
 
-def missing_fields(original):
+def missing_fields(original: bytes | None) -> set[str]:
     fields = dict(os.environ)
     if original is not None:
         for line in original.decode('utf-8').splitlines():
@@ -128,7 +128,7 @@ def missing_fields(original):
     return missing
 
 
-def configure(*, automatic=False):
+def configure(*, automatic: bool = False) -> bool:
     if os.path.lexists(ENV) and (not ENV.is_file() or ENV.is_symlink()):
         raise SystemExit('Invalid .env path / مسار الإعدادات غير صالح')
     original = ENV.read_bytes() if ENV.exists() else None
@@ -145,7 +145,7 @@ def configure(*, automatic=False):
     return interactive(automatic, original, missing)
 
 
-def interactive(automatic, original, missing):
+def interactive(automatic: bool, original: bytes | None, missing: set[str]) -> bool:
     if not sys.stdin.isatty() or not sys.stderr.isatty():
         raise SystemExit('Run python utils/setup_env.py in a terminal / شغّل معالج الإعداد من الطرفية')
     try:

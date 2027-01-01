@@ -10,7 +10,7 @@ from handlers.owner import advanced, advanced_view
 from handlers.user import item_sender, lists, mute_incoming
 from handlers.user.delete import commands
 from handlers.user.interaction_reply import InteractionState
-from managers import access, client_events, command_router, keep_online, session_manager
+from managers import access, button_features, client_events, command_router, keep_online, session_manager
 from managers import permissions as policy
 from managers import process_manager as pm
 from tests.support import Case
@@ -48,7 +48,7 @@ class Permissions(Case):
 		from handlers.user import settings
 		await models.update_settings(2, repeat_list=True)
 		event = Record(sender_id=2, data=b'settings_repeat_list', answer=AsyncMock())
-		self.assertEqual(policy.bot_feature(event), 'repeat_list')
+		self.assertEqual(button_features.bot_feature(event), 'repeat_list')
 		await policy.set_member(2, 'repeat_list', True)
 		self.assertTrue(policy.allowed(2, 'repeat'))
 		with patch.object(settings, 'send_or_edit', AsyncMock()) as screen:

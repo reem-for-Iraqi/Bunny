@@ -1,6 +1,7 @@
 import logging
 import secrets
 import time
+from typing import Any
 
 from telethon import Button, events, types
 
@@ -9,11 +10,12 @@ from database import models
 from handlers.owner import member_accounts
 from handlers.user import paging
 from utils import localization as i18n
+from utils.kinds import Client, Event, Row
 from utils.setup_env import numeric_id
 from utils.ui import get_back_button, get_data, get_state, send_or_edit, set_state, styled_button
 
 
-async def members_dashboard(event, client):
+async def members_dashboard(event: Event, client: Client) -> None:
 	user_id = event.sender_id
 	if user_id != config.OWNER_ID:
 		return
@@ -39,7 +41,7 @@ async def members_dashboard(event, client):
 	text, buttons = paging.layout(user_id, 'members', i18n.text(user_id, 'start.manage_members_btn'), buttons, after=after)
 	await send_or_edit(event, client, text, buttons)
 
-async def add_member_start(event, client):
+async def add_member_start(event: Event, client: Client) -> None:
 	user_id = event.sender_id
 	if user_id != config.OWNER_ID:
 		return
@@ -52,13 +54,13 @@ async def add_member_start(event, client):
 	)
 
 
-async def member_error(event, client, key):
+async def member_error(event: Event, client: Client, key: str) -> None:
 	uid = event.sender_id
 	set_state(uid, None)
 	await send_or_edit(event, client, i18n.text(uid, key), buttons=[get_back_button(i18n.text(uid, 'settings.back'), b'member_add')])
 
 
-async def add_member(event, client, text):
+async def add_member(event: Event, client: Client, text: str) -> None:
 	entity = await member_accounts.lookup_target(client, numeric_id(text) if text.lstrip('-').isdigit() else text)
 	if entity is None:
 		return await member_error(event, client, 'owner.lookup_error')
@@ -71,9 +73,10 @@ async def add_member(event, client, text):
 	from managers import session_manager
 	await session_manager.start_session(entity.id)
 	await members_dashboard(event, client)
+	return None
 
 
-async def add_member_process(event, client):
+async def add_member_process(event: Event, client: Client) -> None:
 	user_id = event.sender_id
 	if user_id != config.OWNER_ID or get_state(user_id) != 'member_add':
 		return
@@ -86,7 +89,7 @@ async def add_member_process(event, client):
 		await member_error(event, client, 'owner.lookup_error')
 
 
-async def confirm_purge(event, client, target, token):
+async def confirm_purge(event: Event, client: Client, target: int, token: str | None) -> Any:
 	uid = event.sender_id
 	data = get_data(uid)
 	if (get_state(uid) != 'member_purge' or not token or token != data.get('token')
@@ -101,9 +104,10 @@ async def confirm_purge(event, client, target, token):
 		return await send_or_edit(event, client, i18n.text(uid, 'owner.purge_pending'),
 			[get_back_button(i18n.text(uid, 'settings.return'), b'owner_members')])
 	await members_dashboard(event, client)
+	return None
 
 
-async def member_permissions(event, client, target):
+async def member_permissions(event: Event, client: Client, target: int) -> None:
 	# البند 22: تعديل صلاحيات العضو من صفحته، بأسماء البوت وترتيبها وترجماتها.
 	uid = event.sender_id
 	if uid != config.OWNER_ID:
@@ -121,7 +125,7 @@ async def member_permissions(event, client, target):
 	await send_or_edit(event, client, text, buttons, parse_mode=None)
 
 
-async def perm_action(event, client, target, tokens):
+async def perm_action(event: Event, client: Client, target: int, tokens: list[str]) -> Any:
 	# R17: تبديل صلاحية واحدة ثم إعادة عرض الصلاحيات.
 	from managers import permissions
 	feature = '_'.join(tokens)
@@ -130,27 +134,27 @@ async def perm_action(event, client, target, tokens):
 	return await member_permissions(event, client, target)
 
 
-async def reset_action(event, client, target):
+async def reset_action(event: Event, client: Client, target: int) -> Any:
 	# البند 24 وR03: التصفير إجراء مقصود وحده، ويُعاد فيه فحص الهدف وحالة القيود الحالية.
 	from managers import permissions
 	from utils import ui
 	uid = event.sender_id
 	if get_state(uid) != 'members_dashboard' or target not in get_data(uid)['resettable']:
-		return
+		return None
 	if getattr(event, 'message_id', None) != ui.last_messages.get(uid):
-		return
+		return None
 	set_state(uid, None)
 	if any(key[0] == target for key in permissions.member_restricted):
 		await permissions.clear_member(target)
 	return await members_dashboard(event, client)
 
 
-def manageable(row, target):
+def manageable(row: Row, target: int) -> bool:
 	# R17: شرط واحد مقروء للهدف الصالح، بدل ثلاث شروط في مكان واحد.
 	return bool(row and row['is_approved'] and target != config.OWNER_ID)
 
 
-async def member_card(event, client, target, row):
+async def member_card(event: Event, client: Client, target: int, row: Row) -> Any:
 	# R17: بطاقة العضو في دالة واحدة، فهي عرض لا يمسّ القيود.
 	# R03: الرجوع والصفحة تصفّح فقط، ولا يمسّان القيود إطلاقاً.
 	toggle = (i18n.text(event.sender_id, 'owner.resume'), 'resume') if row['is_paused'] else (i18n.text(event.sender_id, 'owner.pause'), 'pause')
@@ -164,7 +168,7 @@ async def member_card(event, client, target, row):
 	return await send_or_edit(event, client, f"{row['username'] or ''} · {target}", buttons, parse_mode=None)
 
 
-async def ask_purge(event, client, target):
+async def ask_purge(event: Event, client: Client, target: int) -> Any:
 	uid = event.sender_id
 	token = secrets.token_hex(12)
 	set_state(uid, 'member_purge', dict(target=target, token=token, expires=time.monotonic()+60))
@@ -173,7 +177,7 @@ async def ask_purge(event, client, target):
 	return await send_or_edit(event, client, i18n.text(uid, 'owner.question', target=target), buttons)
 
 
-async def change_access(event, client, target, action):
+async def change_access(event: Event, client: Client, target: int, action: str) -> None:
 	from database import db
 	from managers import session_manager
 	if action == 'resume':
@@ -186,7 +190,7 @@ async def change_access(event, client, target, action):
 	await members_dashboard(event, client)
 
 
-async def member_action(event, client, target, action, tokens, row):
+async def member_action(event: Event, client: Client, target: int, action: str, tokens: list[str], row: Row) -> Any:
 	set_state(event.sender_id, None)
 	if action == 'perms':
 		return await member_permissions(event, client, target)
@@ -199,9 +203,9 @@ async def member_action(event, client, target, action, tokens, row):
 	return await change_access(event, client, target, action)
 
 
-async def member_manage(event, client):
+async def member_manage(event: Event, client: Client) -> Any:
 	if event.sender_id != config.OWNER_ID:
-		return
+		return None
 	_, action, number, *tokens = event.data.decode().split('_')
 	target = int(number)
 	row = await models.get_user(target)
@@ -214,7 +218,7 @@ async def member_manage(event, client):
 		return await reset_action(event, client, target)
 	return await member_action(event, client, target, action, tokens, row)
 
-def register_owner_handlers(bot):
+def register_owner_handlers(bot: Client) -> None:
 	bot.add_event_handler(lambda e: members_dashboard(e, bot), events.CallbackQuery(data=b'owner_members'))
 	bot.add_event_handler(lambda e: add_member_start(e, bot), events.CallbackQuery(data=b'member_add'))
 	bot.add_event_handler(lambda e: member_manage(e, bot), events.CallbackQuery(pattern=b'^member_(?:(?:show|reset|perms|remove|pause|resume|purge)_[0-9]+|perm_[0-9]+_[a-z_]+|confirm_[0-9]+(?:_[0-9a-f]{24})?)$'))

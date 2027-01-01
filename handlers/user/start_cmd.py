@@ -3,15 +3,16 @@ import re
 from handlers.user import active_list, reply_target
 from handlers.user.sending_task import start_sending_task
 from managers import keywords, process_manager
+from utils.kinds import Event, Settings
 from utils.ui import discard
 
 
-def matches(lower, start_kw, prefix_sym, suffix_sym):
+def matches(lower: str, start_kw: str, prefix_sym: str, suffix_sym: str) -> bool:
 	# البند 104: مطابقة موحدة لحالة الأحرف في الاكتشاف والاستخراج معاً.
 	return lower == start_kw.lower() or lower.startswith((f"{start_kw}{prefix_sym}".lower(), f"{start_kw}{suffix_sym}".lower()))
 
 
-def split_affixes(remainder, prefix_sym, suffix_sym):
+def split_affixes(remainder: str, prefix_sym: str, suffix_sym: str) -> tuple[str, str]:
 	if prefix_sym and remainder[:len(prefix_sym)].lower() == prefix_sym.lower():
 		body = remainder[len(prefix_sym):]
 		# البند 148: اللاحقة تُبحث بعد استهلاك البادئة كاملة؛ البند 103: الرابط والهروب لا يُقرآن فاصلين.
@@ -24,7 +25,7 @@ def split_affixes(remainder, prefix_sym, suffix_sym):
 	return "", ""
 
 
-def affixes(text, start_kw, prefix_sym, suffix_sym):
+def affixes(text: str, start_kw: str, prefix_sym: str, suffix_sym: str) -> tuple[str, str]:
 	# R13: البحث على النص الأصلي نفسه بمطابقة حالة الأحرف، فلا يُقصّ بمؤشر من نص مُطبَّع مختلف الحجم.
 	found = re.search(re.escape(start_kw), text, re.IGNORECASE)
 	prefix, suffix = split_affixes(text[found.end():] if found else "", prefix_sym, suffix_sym)
@@ -35,7 +36,7 @@ def affixes(text, start_kw, prefix_sym, suffix_sym):
 	return prefix, suffix
 
 
-async def process_start_command(event, db_user_id, clean_text, text, start_kw, prefix_sym, suffix_sym, settings):
+async def process_start_command(event: Event, db_user_id: int, clean_text: str, text: str, start_kw: str, prefix_sym: str, suffix_sym: str, settings: Settings) -> bool:
 	if not matches(clean_text.lower(), start_kw, prefix_sym, suffix_sym):
 		return False
 	reply_to, target_user_id, known = await reply_target.command_target(event)

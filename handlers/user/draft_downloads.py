@@ -1,16 +1,19 @@
 """Bounded download queue. Only the editor commits completed slots to SQLite."""
 import asyncio
 import logging
+from collections.abc import Callable
+from typing import Any
 
 from utils import ui
+from utils.kinds import Event
 
 PER_DRAFT = 64
 TOTAL = 256
 slots = asyncio.Semaphore(4)
-active = set()
+active: set[Any] = set()
 
 
-def enqueue(event, data, download, prepare=None):
+def enqueue(event: Event, data: dict[str, Any], download: Any, prepare: Callable[..., Any] | None = None) -> asyncio.Task[Any] | None:
 	if len(active) >= TOTAL or len(data.get('downloads', ())) >= PER_DRAFT:
 		return None
 	pending = data.setdefault('downloads', set())
@@ -26,19 +29,19 @@ def enqueue(event, data, download, prepare=None):
 	return task
 
 
-async def fill(event, data, index, download, prepare=None):
+async def fill(event: Event, data: dict[str, Any], index: int, download: Any, prepare: Callable[..., Any] | None = None) -> bool | None:
 	try:
 		if prepare:
 			event = await prepare()
 			if ui.get_data(event.sender_id) is not data:
-				return
+				return None
 		async with data['parallel'], slots:
 			items = await download(event, data)
 	except Exception as exc:
 		logging.warning('List download failed: %s', type(exc).__name__)
 		items = []
 	if ui.get_data(event.sender_id) is not data:
-		return
+		return None
 	# Text attachments can expand into many lines. Never shift another worker's slot.
 	if not items:
 		data['failed'] = True
@@ -52,7 +55,7 @@ async def fill(event, data, index, download, prepare=None):
 	return bool(items)
 
 
-def count(data, added):
+def count(data: dict[str, Any], added: int) -> int:
 	before = data.get('added', 0)
 	data['added'] = before + added
 	if before // 10 != data['added'] // 10 or not data.get('downloads'):
@@ -60,7 +63,7 @@ def count(data, added):
 	return len(data['items']) + data.get('correction', 0)
 
 
-async def finish(data):
+async def finish(data: dict[str, Any]) -> None:
 	if data.get('downloads'):
 		await asyncio.wait(tuple(data['downloads']))
 	if 'downloads' in data:
@@ -73,7 +76,7 @@ async def finish(data):
 		data.pop('correction', None)
 
 
-async def stop_all():
+async def stop_all() -> None:
 	for uid, data in list(ui.user_data.items()):
 		if 'downloads' in data:
 			ui.set_state(uid, None)

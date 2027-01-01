@@ -1,9 +1,10 @@
 from handlers.user import reply_target
 from handlers.user.sending_task import start_sending_task
+from utils.kinds import Event, Settings
 from utils.ui import discard
 
 
-async def process_repeat_command(event, db_user_id, clean_text, text, repeat_kw, settings):
+async def process_repeat_command(event: Event, db_user_id: int, clean_text: str, text: str, repeat_kw: str, settings: Settings) -> bool:
 	if clean_text == repeat_kw or clean_text.startswith(f"{repeat_kw} "):
 		reply_to, target_user_id, known = await reply_target.command_target(event)
 		if not known:

@@ -1,4 +1,5 @@
 import logging
+from typing import Any
 
 from telethon import errors
 
@@ -9,10 +10,11 @@ from handlers.user.mute_incoming import unmuted
 from handlers.user.mute_order import mark_muted
 from managers import event_info
 from utils import localization as i18n
+from utils.kinds import Event
 from utils.ui import discard, send_notification
 
 
-async def missing_right(event):
+async def missing_right(event: Event) -> bool:
 	"""صحيح فقط عند ثبوت غياب صلاحية الحذف. تعذّر القراءة لا يُعرض كغياب صلاحية."""
 	if getattr(event, 'is_private', False) is True:
 		return False
@@ -26,11 +28,11 @@ async def missing_right(event):
 		return False
 
 
-def display(entity, default):
+def display(entity: Any, default: str) -> str:
 	return getattr(entity, 'first_name', '') or getattr(entity, 'title', default)
 
 
-async def find_target(event, muting):
+async def find_target(event: Event, muting: bool) -> tuple[Any, int | None, str | None]:
 	"""يعيد رسالة الهدف ومعرّفه، أو مفتاح سبب الفشل."""
 	if not reply_target(event):
 		return None, None, 'no_reply'
@@ -47,7 +49,7 @@ async def find_target(event, muting):
 	return message, target, None
 
 
-async def process_mute_command(event, db_user_id, clean_text, mute_kw, unmute_kw):
+async def process_mute_command(event: Event, db_user_id: int, clean_text: str, mute_kw: str, unmute_kw: str) -> bool:
 	if clean_text not in (mute_kw, unmute_kw):
 		return False
 	muting = clean_text == mute_kw

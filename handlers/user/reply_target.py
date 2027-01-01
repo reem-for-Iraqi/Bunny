@@ -1,39 +1,43 @@
 """Resolve a reply only within the original chat and for a known sender."""
+from typing import Any
+
 from telethon import types
 
+from utils.kinds import Client, Event
 
-async def lookup(call):
+
+async def lookup(call: Any) -> Any:
 	# البند 150: سياسة الانتظار والإعادة مشتركة في managers.retry بدل نسخة خاصة هنا.
 	from managers import retry
 	return await retry.read(call)
 
-async def sender(event):
+async def sender(event: Event) -> int | None:
 	try:
 		message = await lookup(event.get_reply_message)
 		return getattr(message, 'sender_id', None)
 	except Exception:
 		return None
 
-async def command_target(event):
+async def command_target(event: Event) -> tuple[int | None, int | None, bool]:
 	"""مرجع الرد وصاحبه. المرجع دون صاحب معروف يوقف الأمر."""
 	reply_to = event.message.reply_to_msg_id
 	target = await sender(event) if reply_to else None
 	return reply_to, target, not reply_to or bool(target)
 
-restored = {}
+restored: dict[Any, Any] = {}
 # البند 98: رسالة الرد تُبنى من بيانات الحدث، فلا جلب لكل إرسال؛ وحدث الحذف يُبطل المرجع.
-known = {}
-deleted = {}
+known: dict[Any, Any] = {}
+deleted: dict[Any, Any] = {}
 
 
-def candidate(account, chat, uid, current, original):
+def candidate(account: int, chat: Any, uid: int, current: int | None, original: int | None) -> int | None:
 	target = current or original
 	if (account, chat, target) in deleted:
 		return anchor(account, chat, uid)
 	return current or anchor(account, chat, uid) or original
 
 
-def remember(account, chat, message_id, uid):
+def remember(account: int, chat: Any, message_id: int | None, uid: int | None) -> None:
 	# R12: الحالة لكل حساب وُلدت فيه، فلا تتشاركها الحسابات على المحادثة نفسها.
 	if chat and message_id and uid:
 		deleted.pop((account, chat, message_id), None)
@@ -42,7 +46,7 @@ def remember(account, chat, message_id, uid):
 			known.pop(next(iter(known)))
 
 
-def forget(account, chat, message_ids):
+def forget(account: int, chat: Any, message_ids: Any) -> None:
 	for message_id in message_ids or ():
 		deleted[account, chat, message_id] = True
 		if len(deleted) > 4096:
@@ -53,17 +57,17 @@ def forget(account, chat, message_ids):
 			known.pop(key, None)
 
 
-fresh = {}
+fresh: dict[Any, Any] = {}
 
 
-def drop_account(account):
+def drop_account(account: int) -> None:
 	# R16: إيقاف الحساب أو إزالته يُفرغ حالته المرجعية، فلا يبقى مرجع قديم بعد إعادة التشغيل.
 	for store in (known, fresh, restored, deleted):
 		for key in [k for k in store if k[0] == account]:
 			store.pop(key, None)
 
 
-def arrived(account, chat, uid, message_id=None):
+def arrived(account: int, chat: Any, uid: int | None, message_id: int | None = None) -> None:
 	# البند 99 مع R12: وصول رسالة موثّقة من الهدف يحدّث المرجع ويسمح بمحاولة رد واحدة تالية.
 	if uid:
 		fresh[(account, chat, uid)] = message_id
@@ -71,16 +75,16 @@ def arrived(account, chat, uid, message_id=None):
 			fresh.pop(next(iter(fresh)))
 
 
-def retry(account, chat, uid):
+def retry(account: int, chat: Any, uid: int) -> bool:
 	# R12: تبقى المحاولة قائمة بعد السقوط إلى المنشن، ويُستخدم أحدث مرجع موثّق عند توفره.
 	return (account, chat, uid) in restored
 
 
-def anchor(account, chat, uid):
+def anchor(account: int, chat: Any, uid: int) -> int | None:
 	return fresh.get((account, chat, uid))
 
 
-async def resolve(client, account, chat, message_id, uid):
+async def resolve(client: Client, account: int | None, chat: Any, message_id: int, uid: int) -> tuple[int | None, int | None]:
 	# البند 98: مرجع معروف من الحدث يكفي بلا جلب؛ الجلب يبقى فقط للتأكد من بقاء الرسالة.
 	if (account, chat, message_id, uid) in known:
 		restored.pop((account, chat, uid), None)

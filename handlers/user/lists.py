@@ -1,5 +1,7 @@
 import logging
+import sqlite3
 from collections import Counter
+from typing import Any
 
 from telethon import Button, events
 
@@ -11,17 +13,18 @@ from handlers.user.list_items import stored_items
 from handlers.user.mute_incoming import clear_queues
 from managers import list_notices, permissions, process_manager
 from utils import localization as i18n
+from utils.kinds import Client, Event, Row
 from utils.ui import get_back_button, get_state, send_or_edit, set_state
 
 
-def can_edit(row, user_id):
+def can_edit(row: sqlite3.Row | None, user_id: int) -> bool:
 	return bool(row and row['user_id'] == user_id and (not row['is_ready'] or user_id == config.OWNER_ID))
 
-def list_label(row):
+def list_label(row: Row) -> str:
 	return f"#{row['list_id']} · {row['name']}"
 
 
-async def lists_dashboard(event, client):
+async def lists_dashboard(event: Event, client: Client) -> None:
 	user_id = event.sender_id
 	paging.reset(user_id)
 	set_state(user_id, None)
@@ -43,14 +46,14 @@ async def lists_dashboard(event, client):
 	]
 	await send_or_edit(event, client, title_text, buttons, parse_mode=None)
 
-def list_buttons(user_id, rows, action):
+def list_buttons(user_id: int, rows: list[Any], action: str) -> list[list[Any]]:
 	names = Counter(row['name'] for row in rows)
 	buttons = []
 	for row in sorted(rows, key=lambda row: row['list_id'], reverse=True):
 		name = row['name']
 		if names[name] > 1:
 			try:
-				count = len(stored_items(row['content']))
+				count: int | str = len(stored_items(row['content']))
 			except (ValueError, TypeError):
 				count = '?'
 			total = i18n.text(user_id, 'lists.count', count=count)
@@ -59,7 +62,7 @@ def list_buttons(user_id, rows, action):
 	return buttons
 
 
-async def view_ready_lists(event, client):
+async def view_ready_lists(event: Event, client: Client) -> None:
 	user_id = event.sender_id
 	set_state(user_id, None)
 	rows = await models.get_lists(user_id, include_ready=True)
@@ -71,7 +74,7 @@ async def view_ready_lists(event, client):
 	await send_or_edit(event, client, text, buttons)
 
 
-async def view_custom_lists(event, client):
+async def view_custom_lists(event: Event, client: Client) -> None:
 	user_id = event.sender_id
 	set_state(user_id, None)
 	rows = await models.get_lists(user_id, include_ready=False)
@@ -81,15 +84,19 @@ async def view_custom_lists(event, client):
 	await send_or_edit(event, client, text, buttons)
 
 
-async def manage_list(event, client):
-	user_id = event.sender_id
+async def pressed_list(event: Event) -> tuple[int, Row, bool]:
 	list_id = int(event.data.decode('utf-8').split('_')[2])
+	row = await models.get_list(list_id, event.sender_id)
+	return list_id, row, can_edit(row, event.sender_id)
 
-	list_data = await models.get_list(list_id, user_id)
-	if not can_edit(list_data, user_id):
+
+async def manage_list(event: Event, client: Client) -> None:
+	user_id = event.sender_id
+	list_id, list_data, editable = await pressed_list(event)
+	if not editable:
 		return
 	set_state(user_id, None)
-	is_ready = list_data['is_ready'] if list_data else False
+	is_ready = list_data['is_ready']
 	back_action = b'lists_ready' if is_ready else b'lists_custom'
 
 	buttons = [
@@ -101,14 +108,10 @@ async def manage_list(event, client):
 	title = i18n.text(user_id, 'lists.title') + '\n' + list_label(list_data)
 	await send_or_edit(event, client, title, buttons, parse_mode=None)
 
-async def append_to_list_start(event, client):
+async def append_to_list_start(event: Event, client: Client) -> None:
 	user_id = event.sender_id
-	list_id = int(event.data.decode('utf-8').split('_')[2])
-
-	list_data = await models.get_list(list_id, user_id)
-	if not can_edit(list_data, user_id):
-		return
-	if not list_data:
+	list_id, list_data, editable = await pressed_list(event)
+	if not editable:
 		return
 
 	try:
@@ -136,7 +139,7 @@ async def append_to_list_start(event, client):
 		buttons=[get_back_button(i18n.text(user_id, 'lists.cancel'), back_action)]
 	)
 
-async def select_list(event, client):
+async def select_list(event: Event, client: Client) -> Any:
 	user_id = event.sender_id
 	list_id = int(event.data.decode().split('_')[2])
 	row = await models.get_list(list_id, user_id)
@@ -150,8 +153,9 @@ async def select_list(event, client):
 		if settings['active_list_id']:
 			await clear_queues(user_id, settings['active_list_id'])
 	await lists_dashboard(event, client)
+	return None
 
-async def delete_list(event, client):
+async def delete_list(event: Event, client: Client) -> None:
 	user_id = event.sender_id
 	list_id = int(event.data.decode().split('_')[2])
 	row = await models.get_list(list_id, user_id)
@@ -169,7 +173,7 @@ async def delete_list(event, client):
 	else:
 		await view_custom_lists(event, client)
 
-def register_lists_handlers(bot):
+def register_lists_handlers(bot: Client) -> None:
 	bot.add_event_handler(lambda e: lists_dashboard(e, bot), events.CallbackQuery(data=b'user_lists'))
 	bot.add_event_handler(lambda e: view_ready_lists(e, bot), events.CallbackQuery(data=b'lists_ready'))
 	bot.add_event_handler(lambda e: view_custom_lists(e, bot), events.CallbackQuery(data=b'lists_custom'))

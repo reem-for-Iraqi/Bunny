@@ -5,6 +5,7 @@ from telethon import errors
 from telethon.tl.functions.account import UpdateStatusRequest
 
 import config
+from utils.kinds import Client
 
 MARGIN = 4
 # البند 87: الفحص الدوري لسجلات الكتم مرة كل 24 ساعة.
@@ -14,7 +15,7 @@ _tasks: dict[int, asyncio.Task] = {}
 _recheck_tasks: dict[int, asyncio.Task] = {}
 _last_recheck: dict[int, float] = {}
 
-async def maybe_recheck_mutes(user_id: int, client, now=None):
+async def maybe_recheck_mutes(user_id: int, client: Client, now: float | None = None) -> int:
 	# البند 87: فحص يومي لمحادثات الكتم وحدها، لا يمس بقية المحادثات.
 	import time
 	now = time.monotonic() if now is None else now
@@ -26,7 +27,7 @@ async def maybe_recheck_mutes(user_id: int, client, now=None):
 	return await recheck_muted_chats(user_id, client)
 
 
-async def _keep_online_loop(user_id: int):
+async def _keep_online_loop(user_id: int) -> None:
 	from managers import session_manager
 	interval = config.KEEP_ONLINE_INTERVAL_MINUTES * 60
 	try:
@@ -46,7 +47,7 @@ async def _keep_online_loop(user_id: int):
 	except asyncio.CancelledError:
 		pass
 
-def start_recheck(user_id: int):
+def start_recheck(user_id: int) -> None:
 	# R05: فحص سجلات الكتم مستقل عن تفضيل keep_online، وبمخطّط واحد لكل حساب.
 	task = _recheck_tasks.get(user_id)
 	if task is not None and not task.done():
@@ -54,7 +55,7 @@ def start_recheck(user_id: int):
 	_recheck_tasks[user_id] = asyncio.create_task(_recheck_loop(user_id))
 
 
-async def _recheck_loop(user_id: int):
+async def _recheck_loop(user_id: int) -> None:
 	from managers import session_manager
 	try:
 		while True:
@@ -70,26 +71,26 @@ async def _recheck_loop(user_id: int):
 		pass
 
 
-def stop_recheck(user_id: int):
+def stop_recheck(user_id: int) -> None:
 	task = _recheck_tasks.pop(user_id, None)
 	if task and not task.done():
 		task.cancel()
 
 
-def cancel_members():
+def cancel_members() -> None:
 	for uid in list(_tasks):
 		if uid != config.OWNER_ID:
 			_tasks.pop(uid).cancel()
 
 
-async def resume_members():
+async def resume_members() -> None:
 	from database import db
 	rows = await db.fetchall('SELECT user_id FROM settings JOIN users USING(user_id) WHERE keep_online=1 AND is_active=1 AND is_approved=1 AND is_paused=0')
 	for uid, in rows:
 		await resume_member(uid)
 
 
-async def resume_member(uid: int):
+async def resume_member(uid: int) -> None:
 	# R04: رفع المنع الفردي يعيد التشغيل لعضو واحد، وبشروط الأهلية نفسها.
 	from database import db
 	from managers import permissions, process_manager, session_manager
@@ -100,7 +101,7 @@ async def resume_member(uid: int):
 		start(uid)
 
 
-def start(user_id: int):
+def start(user_id: int) -> None:
 	from managers import permissions
 	if not permissions.allowed(user_id, 'online'):
 		return
@@ -108,7 +109,7 @@ def start(user_id: int):
 		return
 	_tasks[user_id] = asyncio.create_task(_keep_online_loop(user_id))
 
-async def stop(user_id: int):
+async def stop(user_id: int) -> None:
 	task = _tasks.pop(user_id, None)
 	if task and not task.done():
 		task.cancel()

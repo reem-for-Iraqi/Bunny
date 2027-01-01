@@ -1,14 +1,15 @@
 """ترتيب ردود الكتم ولحظة بدء كل كتم."""
 import asyncio
+from typing import Any
 
-since = {}
+since: dict[Any, Any] = {}
 # R06: ترتيب الردود يتبع وصول الرسائل، ويُسجَّل قبل أول انتظار متغيّر (الحذف المؤجّل).
-sequence = {}
-numbers = {}
+sequence: dict[Any, Any] = {}
+numbers: dict[Any, Any] = {}
 counter = 0
 
 
-def reserve(ticket, key):
+def reserve(ticket: Any, key: tuple[Any, ...]) -> int:
 	# رقم متزايد لكل رسالة، ويُحفظ الدور لكل (حساب، محادثة، شخص).
 	global counter
 	counter += 1
@@ -18,7 +19,7 @@ def reserve(ticket, key):
 	return counter
 
 
-async def turn(key, number):
+async def turn(key: tuple[int, int, int], number: int) -> None:
 	# يُسلَّم الدور بالترتيب: الأقدم يمر أولاً، والباقي ينتظر إشارة الخروج.
 	while True:
 		state = sequence.get(key)
@@ -30,7 +31,7 @@ async def turn(key, number):
 		await waiter.wait()
 
 
-def release(key, number):
+def release(key: tuple[Any, ...], number: int) -> None:
 	# التحرير يقع دائماً، حتى لو لم يُرسل رد، فلا ينتظر أحد إلى الأبد.
 	state = sequence.get(key)
 	if state is None:
@@ -45,7 +46,7 @@ def release(key, number):
 		sequence.pop(key, None)
 
 
-def drop_sequence(user_id):
+def drop_sequence(user_id: int) -> None:
 	# R06: إيقاف الحساب أو سحب صلاحيته يُفرغ أدوار الرد ويوقظ المنتظرين، فلا يبقى أحد معلّقاً.
 	for ticket, (uid, _) in list(numbers.items()):
 		if uid == user_id:
@@ -57,20 +58,20 @@ def drop_sequence(user_id):
 			sequence.pop(key, None)
 
 
-def mark_muted(db_user_id, chat_id, target_id, when, message_id=None):
+def mark_muted(db_user_id: int, chat_id: int, target_id: int | None, when: Any, message_id: int | None = None) -> None:
 	# البند 84: الكتم يسري من لحظة التنفيذ وحدها؛ ما سبقها من رسائل أو تعديلات أو تفاعل لا يُمسّ.
 	# R06: يُحفظ مع الوقت ترتيب الرسالة داخل المحادثة، للفصل داخل الثانية نفسها.
 	if target_id:
 		since[(db_user_id, chat_id, target_id)] = (when, message_id)
 
 
-def drop_since(user_id, chat_id=None, target_id=None):
+def drop_since(user_id: int, chat_id: int | None = None, target_id: int | None = None) -> None:
 	for key in list(since):
 		if key[0] == user_id and (chat_id is None or key[1:] == (chat_id, target_id)):
 			since.pop(key, None)
 
 
-def before_start(start, date, mid):
+def before_start(start: Any, date: Any, mid: int | None) -> bool:
 	# R17: رسالة سابقة للحظة الكتم لا تُحذف، وفي الثانية نفسها يحكم ترتيب المعرّف داخل المحادثة.
 	if start is None or date is None:
 		return False
