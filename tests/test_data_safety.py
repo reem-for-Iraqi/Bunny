@@ -479,11 +479,13 @@ class Restore(test_recovery.Archives):
 				self.assertEqual(restore.reconcile(), expected)
 			self.assertEqual(fresh.exists(), mode == 'merge')
 
-	async def test_marker_that_cannot_be_deleted_is_not_fatal(self):
-		restore.write_marker('files')
-		with patch.object(Path, 'unlink', side_effect=PermissionError):
-			clear_marker()
-		self.assertIsNotNone(restore.read_marker())
+	async def test_marker_that_cannot_be_deleted_keeps_the_bot_stopped(self):
+		with patch.object(config, 'DB_PATH', str(self.root / 'absent.db')):
+			restore.write_marker('files', 'a' * 64, 'recovery', after='b' * 64, files=[self.entry(self.path, 'identical')])
+			with patch.object(Path, 'unlink', side_effect=PermissionError):
+				self.assertEqual(restore.reconcile(), 'blocked')
+			self.assertIsNotNone(restore.read_marker())
+			self.assertEqual(restore.reconcile(), 'rolled_back')
 
 	async def test_archive_with_broken_relations_or_old_schema_is_refused(self):
 		with closing(sqlite3.connect(':memory:')) as conn:

@@ -7,6 +7,7 @@ import os
 import time
 from pathlib import Path
 import config
+from database import db
 
 # البوت لا يحذف ما تجاوز 48 ساعة. الهامش يغطي فرق الساعات.
 BOT_LIMIT = 47 * 3600
@@ -14,7 +15,7 @@ BOT_LIMIT = 47 * 3600
 LIMIT = 256
 SAVE_DELAY = 1
 entries: dict[int, dict[str, dict]] = {}
-state: dict[str, asyncio.Task | None] = {'writer': None}
+state: dict = {'writer': None, 'dirty': False}
 
 
 def store_path():
@@ -54,19 +55,23 @@ def write(raw):
 
 async def save():
 	try:
-		await asyncio.to_thread(write, json.dumps(entries))
+		# الإلغاء ينتظر اكتمال الكتابة، فلا يبقى خيط يكتب بعد الإغلاق.
+		await db.complete(write, json.dumps(entries))
 	except OSError as exc:
 		logging.warning('Notice state not saved: %s', type(exc).__name__)
 
 
 async def save_later():
-	await asyncio.sleep(SAVE_DELAY)
+	while state['dirty']:
+		await asyncio.sleep(SAVE_DELAY)
+		state['dirty'] = False
+		await save()
 	state['writer'] = None
-	await save()
 
 
 def changed():
 	# الإشعارات المتقاربة كتابة واحدة.
+	state['dirty'] = True
 	if state['writer'] is None:
 		state['writer'] = asyncio.create_task(save_later())
 
