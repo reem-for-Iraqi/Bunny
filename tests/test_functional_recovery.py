@@ -8,7 +8,8 @@ from unittest.mock import AsyncMock, patch
 
 from database import db, models, vault
 from handlers.owner import advanced, advanced_view
-from managers import alerts, backups, client_events, health, permissions, recovery, session_link
+from handlers.user import client_events
+from managers import alerts, backups, health, permissions, recovery, session_link
 from managers import session_manager as sessions
 from tests.support import Case
 from tests.test_backup_flow import Channel

@@ -15,9 +15,9 @@ from telethon import Button, errors, functions, types
 import config
 from database import db, media, models, restore
 from handlers.common import pages
-from handlers.user import auth, block_transfer, monitor_notices, paging, transfer_checks
+from handlers.user import auth, block_transfer, client_events, monitor_notices, paging, transfer_checks
 from handlers.user import transfer_catchup as catchup
-from managers import button_features, client_events, notices, permissions, session_link, startup, watchdog
+from managers import button_features, notices, permissions, session_link, startup, watchdog
 from managers import process_manager as jobs
 from managers import session_manager as sessions
 from tests import probe_transfer

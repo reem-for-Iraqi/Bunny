@@ -113,9 +113,9 @@ class Health(Case):
 	async def test_idle_drafts_and_expired_entries_are_cleaned(self):
 		clock = Clock()
 		self.enterContext(patch.multiple(ui, user_states={}, user_data={}, touched={}, recent={}))
-		from handlers.user import list_editor
+		from handlers.user import client_events, list_editor
 		with patch.object(health, 'time', clock), patch.object(list_editor, 'editing', {5}), \
-				patch.object(health.client_events, 'seen', {'old': clock.now, 'live': clock.now + 1}) as seen:
+				patch.object(client_events, 'seen', {'old': clock.now, 'live': clock.now + 1}) as seen:
 			for uid, state, age in ((2, 'list_ask_name', 900), (3, 'list_ask_content', 899), (4, 'auth_code', 5000), (5, 'list_ask_content', 5000)):
 				ui.set_state(uid, state)
 				ui.touched[uid] = clock.now - age

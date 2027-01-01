@@ -10,10 +10,10 @@ from unittest.mock import AsyncMock, Mock, patch
 from telethon import errors, types
 
 from database import models
+from handlers.user import client_events as router
 from handlers.user import interaction_reply, item_sender, kick_all, list_cycle, list_items, mention_cmd, mute_incoming, sending_task, start_cmd
 from handlers.user.delete import commands, engine
 from handlers.user.delete.progress import Progress
-from managers import client_events as router
 from managers import event_info, permissions, session_manager
 from managers import process_manager as jobs
 from tests.support import Case

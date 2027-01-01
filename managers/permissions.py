@@ -8,6 +8,7 @@ from typing import Any
 
 import config
 from database import db
+from managers import features
 from utils import localization as i18n
 from utils import ui
 
@@ -102,7 +103,6 @@ async def list_allowed(uid: int, row: dict[Any, Any]) -> bool:
 
 async def load() -> None:
 	global loaded_store
-	from managers import client_events
 	async with changes:
 		rows = await db.fetchall('SELECT feature FROM restricted_features')
 		try:
@@ -117,7 +117,7 @@ async def load() -> None:
 		restricted.update(row[0] for row in rows)
 		member_restricted.clear()
 		member_restricted.update(individual)
-	client_events.refresh_hooks()
+	features.use().refresh_hooks()
 
 
 async def toggle(feature: str) -> None:
@@ -178,21 +178,17 @@ async def _apply_member(uid: int, feature: str, restricted_state: bool) -> None:
 	if feature == 'online':
 		await keep_online.stop(uid)
 	elif feature == 'delete_range':
-		from handlers.user.delete.commands import forget, range_starts
-		for key in list(range_starts):
-			if key[0] == uid:
-				forget(key)
+		features.use().forget_ranges(uid)
 	if feature in ('mute', 'mute_reply', 'ready'):
-		from handlers.user import mute_incoming
-		mute_incoming.revoke(feature, only=uid)
+		features.use().revoke_mutes(feature, only=uid)
 
 
 async def _apply(feature: str) -> None:
-	from managers import client_events, keep_online, process_manager
+	from managers import keep_online, process_manager
 	if feature in restricted:
 		await db.execute('DELETE FROM restricted_features WHERE feature=?', (feature,))
 		restricted.remove(feature)
-		client_events.refresh_hooks()
+		features.use().refresh_hooks()
 		if feature == 'online':
 			await keep_online.resume_members()
 		elif feature == 'transfer':
@@ -201,17 +197,13 @@ async def _apply(feature: str) -> None:
 		return
 	await db.execute('INSERT OR IGNORE INTO restricted_features(feature) VALUES (?)', (feature,))
 	restricted.add(feature)
-	client_events.refresh_hooks()
+	features.use().refresh_hooks()
 	process_manager.cancel_feature(feature)
 	if feature == 'online':
 		keep_online.cancel_members()
 	elif feature == 'delete_range':
-		from handlers.user.delete.commands import forget, range_starts
-		for key in list(range_starts):
-			if key[0] != config.OWNER_ID:
-				forget(key)
+		features.use().forget_ranges(None)
 	elif feature in ('mute', 'mute_reply', 'ready'):
-		from handlers.user import mute_incoming
-		mute_incoming.revoke(feature)
+		features.use().revoke_mutes(feature)
 
 

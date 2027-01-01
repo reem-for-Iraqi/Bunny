@@ -467,7 +467,7 @@ class PolicyAndGuide(ScreenCase):
 		self.assertEqual([r['name'] for r in await models.get_lists(2)], ['kept'])
 
 	async def test_f20_readded_member_inherits_policy(self):
-		with patch('managers.client_events.refresh_hooks'):
+		with patch('handlers.user.client_events.refresh_hooks'):
 			await permissions.toggle('create_list')
 			await members.member_manage(event(1, b'member_remove_2'), self.bot)
 			await models.add_user(2)

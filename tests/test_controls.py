@@ -6,9 +6,9 @@ from telethon import events
 
 from database import db, models
 from handlers.owner import member_accounts, members
-from handlers.user import interaction_reply, item_sender, kick_all, list_items, mute_incoming, sending_task
+from handlers.user import client_events, interaction_reply, item_sender, kick_all, list_items, mute_incoming, sending_task
 from handlers.user.delete import commands
-from managers import access, client_events, session_manager
+from managers import access, session_manager
 from managers import process_manager as manager
 from tests.support import Case
 
@@ -243,7 +243,7 @@ class Controls(Case):
 		from managers import keep_online, session_manager
 		self.enterContext(patch.object(keep_online, '_recheck_tasks', {}))
 		self.enterContext(patch.object(session_manager, 'clients', {2: object()}))
-		from managers import client_events
+		from handlers.user import client_events
 		self.enterContext(patch.object(client_events, 'register_user_client_handlers', Mock()))
 		client = AsyncMock()
 		with patch.object(session_manager.models, 'allowed', AsyncMock(return_value=True)), patch.object(session_manager, 'read_settings', AsyncMock(return_value=dict(is_active=1, keep_online=0))), patch.object(keep_online, 'start') as start_online, patch.object(keep_online, 'start_recheck') as start_recheck:
@@ -265,7 +265,7 @@ class Controls(Case):
 
 		from telethon import types
 
-		from managers import client_events
+		from handlers.user import client_events
 		await models.add_muted_user(2, -123, 'قديم', 5, 'عضو')
 		message = types.MessageService(id=1, peer_id=types.PeerChat(123), date=datetime.datetime(2026, 1, 1),
 			action=types.MessageActionChatMigrateTo(channel_id=1002))

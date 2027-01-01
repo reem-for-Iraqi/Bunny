@@ -9,11 +9,28 @@ from telethon import errors, types
 
 import config
 from database import exclusions, models
-from handlers.user import interaction_reply, kick_all, list_items, mention_cmd, monitor, monitor_notices, mute, mute_cmd, mute_confirm, mute_incoming, mute_order, reply_target, sending_task, stop_cmd
+from handlers.user import (
+	client_events,
+	command_router,
+	interaction_reply,
+	kick_all,
+	list_items,
+	mention_cmd,
+	monitor,
+	monitor_notices,
+	mute,
+	mute_cmd,
+	mute_confirm,
+	mute_incoming,
+	mute_order,
+	reply_target,
+	sending_task,
+	stop_cmd,
+)
 from handlers.user.delete import checks, commands, engine, replies, scan
 from handlers.user.delete import progress as reports
 from handlers.user.delete import tasks as deletion
-from managers import client_events, command_router, event_info, permissions
+from managers import event_info, permissions
 from managers import process_manager as jobs
 from managers import session_manager as sessions
 from tests import test_functional_ui as screens

@@ -6,9 +6,9 @@ from telethon import types
 
 from database import models
 from handlers.owner import commands as owner
-from handlers.user import interaction_reply, settings, stop_cmd
+from handlers.user import client_events, interaction_reply, settings, stop_cmd
 from handlers.user.delete import commands, replies
-from managers import client_events, event_info, keywords
+from managers import event_info, keywords
 from managers import process_manager as manager
 from tests.support import Case
 from utils import localization as i18n
@@ -144,7 +144,8 @@ class Commands(Case):
 			commands_read.assert_not_awaited()
 
 	async def test_inline_bot_message_dispatches_like_member(self):
-		from managers import client_events, event_info
+		from handlers.user import client_events
+		from managers import event_info
 		with patch.object(event_info, 'bot_id', 99), patch.object(models, 'get_commands', AsyncMock(return_value={})) as commands_read:
 			e = event('start', 7)
 			e.message.via_bot_id = 123

@@ -13,14 +13,12 @@ from telethon import errors, events, functions, types
 import config
 import main
 from database import db, models
-from handlers.user import kick_all, mute_incoming, reply_target
+from handlers.user import client_events, command_router, kick_all, mute_incoming, reply_target
 from managers import (
 	access,
 	alerts,
 	backups,
 	button_features,
-	client_events,
-	command_router,
 	event_info,
 	health,
 	keep_online,

@@ -8,7 +8,7 @@ from pathlib import Path
 from typing import Any
 
 from database import archive, db, exclusions, restore
-from managers import backups, command_check, linking, list_notices, permissions, session_manager
+from managers import backups, command_check, features, linking, list_notices, permissions, session_manager
 from utils import localization as i18n
 from utils import ui
 from utils.kinds import Client
@@ -81,8 +81,7 @@ async def install() -> Any:
 		if not rescue:
 			await asyncio.gather(*(session_manager.stop_session(uid) for uid in session_manager.tracked_users()))
 			await list_notices.close()
-			from handlers.user import draft_downloads
-			await draft_downloads.stop_all()
+			await features.use().stop_drafts()
 			for uid in list(ui.user_states):
 				ui.set_state(uid, None)
 			exclusions.cache.clear()

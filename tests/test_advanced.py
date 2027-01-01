@@ -3,7 +3,8 @@ from types import SimpleNamespace as Record
 from unittest.mock import AsyncMock, patch
 
 from handlers.owner import advanced, advanced_view
-from managers import client_events, health
+from handlers.user import client_events
+from managers import health
 from managers import process_manager as pm
 from tests.support import Case
 

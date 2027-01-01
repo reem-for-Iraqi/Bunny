@@ -11,7 +11,8 @@ from telethon.errors.rpcerrorlist import AuthKeyDuplicatedError
 
 import config
 from database import models
-from managers import command_router, event_info, permissions, process_manager
+from handlers.user import command_router
+from managers import event_info, permissions, process_manager
 from utils.kinds import Client, Event
 
 handlers = process_manager.handlers

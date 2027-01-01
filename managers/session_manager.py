@@ -7,7 +7,7 @@ from weakref import WeakValueDictionary
 from telethon import functions
 
 from database import db, models, vault
-from managers import keep_online, linking, ownership, process_manager, session_link
+from managers import features, keep_online, linking, ownership, process_manager, session_link
 from managers.alerts import critical
 from utils import localization as i18n
 from utils.kinds import Client
@@ -67,20 +67,12 @@ def cleanup(user_id: int, task: asyncio.Task[Any]) -> None:
 		logging.error("Session stopped: %s", reason)
 
 async def clear_tasks(user_id: int) -> None:
-	from handlers.user import list_albums, reply_target
-	from handlers.user.delete.commands import forget, range_starts
-	from handlers.user.mute_incoming import clear_queues
-	from managers.client_events import cancel_handlers, forget_account
-	forget_account(user_id)
-	list_albums.drop_account(user_id)
-	# R16: حالة مرجع الرد تتبع الحساب، فتُفرغ معه.
-	reply_target.drop_account(user_id)
+	used = features.use()
+	used.forget_account(user_id)
 	keep_online.stop_recheck(user_id)
 	session_link.ready.pop(user_id, None)
-	await asyncio.gather(cancel_handlers(user_id), keep_online.stop(user_id), clear_queues(user_id), process_manager.stop(user_id))
-	for key in list(range_starts):
-		if key[0] == user_id:
-			forget(key)
+	await asyncio.gather(process_manager.cancel_handlers(user_id), keep_online.stop(user_id), used.clear_queues(user_id), process_manager.stop(user_id))
+	used.forget_ranges(user_id)
 
 async def read_settings(user_id: int) -> dict[str, Any] | None:
 	for delay in (0, 1, 2, 4):
@@ -114,7 +106,6 @@ async def retry_stalled() -> None:
 				logging.warning('Session retry deferred: %s', type(exc).__name__)
 
 async def activate(client: Client, user_id: int) -> bool | None:
-	from managers.client_events import register_user_client_handlers
 	await client.connect()
 	await client(functions.updates.GetStateRequest())
 	if not await models.allowed(user_id) or user_id in process_manager.blocked:
@@ -122,14 +113,13 @@ async def activate(client: Client, user_id: int) -> bool | None:
 	settings = await read_settings(user_id)
 	if not settings or not settings["is_active"]:
 		return None
-	register_user_client_handlers(client, user_id)
+	features.use().attach(client, user_id)
 	clients[user_id] = client
 	session_link.mark_ready(user_id)
 	keep_online.start_recheck(user_id)
 	if settings['keep_online']:
 		keep_online.start(user_id)
-	from handlers.user import transfer_catchup
-	transfer_catchup.start(client, user_id)
+	features.use().catch_up(client, user_id)
 	return True
 
 

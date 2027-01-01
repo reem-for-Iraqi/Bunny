@@ -7,7 +7,7 @@ from pathlib import Path
 
 # Aggregate coverage locked at the value measured on 1 January 2027 (item 94).
 # The scope is fixed in .github/workflows/ci.yml; the lock is exact counts, never rounded.
-COVERAGE = {'lines': 10133, 'statements': 10157, 'branches': 3164, 'branch_total': 3222}
+COVERAGE = {'lines': 10211, 'statements': 10235, 'branches': 3172, 'branch_total': 3230}
 
 # Item 202: one limit for every function, with no exceptions.
 COMPLEXITY = 10

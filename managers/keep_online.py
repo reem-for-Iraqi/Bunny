@@ -5,6 +5,7 @@ from telethon import errors
 from telethon.tl.functions.account import UpdateStatusRequest
 
 import config
+from managers import features
 from utils.kinds import Client
 
 MARGIN = 4
@@ -23,8 +24,7 @@ async def maybe_recheck_mutes(user_id: int, client: Client, now: float | None = 
 	if last is not None and now - last < MUTE_RECHECK_SECONDS:
 		return 0
 	_last_recheck[user_id] = now
-	from handlers.user.mute import recheck_muted_chats
-	return await recheck_muted_chats(user_id, client)
+	return await features.use().recheck_mutes(user_id, client)
 
 
 async def _keep_online_loop(user_id: int) -> None:

@@ -8,9 +8,9 @@ from telethon import errors, functions
 from database import db, models
 from handlers.common import start
 from handlers.owner import member_accounts
-from handlers.user import auth, item_sender, mute, mute_cmd
+from handlers.user import auth, client_events, item_sender, mute, mute_cmd
 from handlers.user import mute_incoming as incoming
-from managers import client_events, linking, session_link
+from managers import linking, session_link
 from managers import process_manager as jobs
 from managers import session_manager as sessions
 from tests.support import Case

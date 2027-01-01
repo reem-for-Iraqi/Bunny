@@ -6,10 +6,10 @@ from unittest.mock import AsyncMock, Mock, patch
 from telethon import errors, events
 
 from database import models
-from handlers.user import confirmation, mute_cmd, redo
+from handlers.user import command_router, confirmation, mute_cmd, redo
 from handlers.user.delete import scan, scopes
 from handlers.user.delete import tasks as deletion
-from managers import access, command_router, limits, permissions, session_manager
+from managers import access, limits, permissions, session_manager
 from managers import process_manager as jobs
 from tests.support import Case
 from tests.test_chat_actions import CHAT, ME, OTHER, Actions, Chat, message

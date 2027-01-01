@@ -4,9 +4,14 @@ import re
 from utils import ui
 from utils.kinds import Event
 
+# خطوات البلاغ. ميزة البلاغ تستخدم الأسماء نفسها.
+REPORT_LINKS = 'report_links'
+REPORT_REASON = 'report_reason'
+REPORT_COMMENT = 'report_comment'
+REPORT_STATES = (REPORT_LINKS, REPORT_REASON, REPORT_COMMENT)
+
 
 def state_feature(uid: int, state: str | None) -> str | None:
-	from handlers.user.report import REPORT_STATES
 	if state in REPORT_STATES:
 		return 'report'
 	if state == 'monitor_add':

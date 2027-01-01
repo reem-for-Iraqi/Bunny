@@ -45,7 +45,7 @@ from handlers.user.delete import commands as delete
 from handlers.user.delete import exclusions as exclude
 from handlers.user.delete import progress as deletion
 from handlers.user.report import flow
-from managers import client_events, limits, permissions
+from managers import limits, permissions
 from managers import process_manager as jobs
 from managers import session_manager as sessions
 from tests.support import Case, clear_marker
@@ -708,7 +708,7 @@ class Deletion(Case):
 		command = Record(chat_id=1, message=Record(id=9, reply_to_msg_id=None, reply_to=None), client='c')
 		key = 2, 1
 		self.addCleanup(delete.forget, key)
-		with patch.object(delete, 'discard', AsyncMock()), patch.object(delete, 'send_notification', AsyncMock()) as notice, patch.object(client_events, 'dispatch', AsyncMock()) as dispatch, \
+		with patch.object(delete, 'discard', AsyncMock()), patch.object(delete, 'send_notification', AsyncMock()) as notice, patch.object(jobs, 'dispatch', AsyncMock()) as dispatch, \
 				patch.object(delete, '_start_delete_task', AsyncMock(return_value=True)) as begin:
 			self.assertIs(await delete.run_delete(command, 2, 'other', words, 'x'), False)
 			self.assertIs(await delete.run_delete(command, 2, 'other', ('', '', '', '', ''), 'x'), False)

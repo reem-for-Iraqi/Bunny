@@ -15,6 +15,7 @@ import logging
 
 import config
 from database import db
+from handlers import wiring
 from handlers.common import guide, pages
 from handlers.common.start import register_start_handler
 from handlers.owner import advanced, backup_job
@@ -29,7 +30,7 @@ from handlers.user.monitor import register_monitor_handlers
 from handlers.user.mute import register_mute_handlers
 from handlers.user.report.handlers import register_report_handlers
 from handlers.user.settings import register_settings_handlers
-from managers import backups, command_check, event_info, health, linking, list_notices, notices, ownership, profile, recovery, session_manager, startup, watchdog
+from managers import backups, command_check, event_info, features, health, linking, list_notices, notices, ownership, profile, recovery, session_manager, startup, watchdog
 from managers.access import OrderedBot as TelegramClient
 from managers.access import register_access
 from utils import logger
@@ -48,6 +49,7 @@ def recovery_mode() -> bool:
 
 async def main() -> None:
 	os.umask(0o077)
+	features.bind(wiring)
 	recovery.rescue = recovery_mode()
 	if recovery.rescue:
 		setup_logging()

@@ -7,7 +7,10 @@ from unittest.mock import patch
 
 import config
 from database import db, exclusions, models, restore, vault
-from managers import notices, process_manager
+from handlers import wiring
+from managers import features, notices, process_manager
+
+features.bind(wiring)
 
 
 def clear_marker():

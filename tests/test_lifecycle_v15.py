@@ -142,7 +142,7 @@ class Lifecycle(Case):
 		self.assertIsNotNone(await models.get_list(1,1))
 
 	async def test_pending_handler(self):
-		from managers import client_events
+		from handlers.user import client_events
 		entered = asyncio.Event()
 		finished = asyncio.Event()
 		async def watch(event, uid):

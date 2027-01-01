@@ -7,10 +7,10 @@ from telethon import events
 import config
 from database import db, models
 from handlers.owner import advanced, advanced_view
-from handlers.user import item_sender, lists, mute_incoming
+from handlers.user import client_events, command_router, item_sender, lists, mute_incoming
 from handlers.user.delete import commands
 from handlers.user.interaction_reply import InteractionState
-from managers import access, button_features, client_events, command_router, keep_online, session_manager
+from managers import access, button_features, keep_online, session_manager
 from managers import permissions as policy
 from managers import process_manager as pm
 from tests.support import Case
@@ -269,8 +269,7 @@ class Permissions(Case):
 
 	async def test_member_mute_reply_denial_keeps_deletion(self):
 		# R04: سحب mute_reply فردياً يترك الحذف المصرّح ويعطّل الرد وحده.
-		from handlers.user import mute_incoming
-		from managers import client_events
+		from handlers.user import client_events, mute_incoming
 		from managers import permissions as policy
 		self.enterContext(patch.object(policy, 'member_restricted', {(2, 'mute_reply')}))
 		hooks = {'mute': mute_incoming.process_mute_incoming}
@@ -301,7 +300,7 @@ class Permissions(Case):
 		# R04: ألبوم مجمّع أثناء الخروج لا يُكمل ولا يُوجَّه بعد إيقاف الجلسة.
 		self.enterContext(patch.object(client_events, 'albums', {(2, 5): [object()], (3, 5): [object()]}))
 		self.enterContext(patch.object(client_events, 'seen', {(2, 5, 1): 0.0, (3, 5, 1): 0.0}))
-		with patch.object(client_events, 'cancel_handlers', AsyncMock()), patch.object(keep_online, 'stop', AsyncMock()), patch.object(pm, 'stop', AsyncMock()), patch.object(mute_incoming, 'clear_queues', AsyncMock()):
+		with patch.object(pm, 'cancel_handlers', AsyncMock()), patch.object(keep_online, 'stop', AsyncMock()), patch.object(pm, 'stop', AsyncMock()), patch.object(mute_incoming, 'clear_queues', AsyncMock()):
 			await session_manager.clear_tasks(2)
 		self.assertNotIn((2, 5), client_events.albums)
 		self.assertIn((3, 5), client_events.albums)

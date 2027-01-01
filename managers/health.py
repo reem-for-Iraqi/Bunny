@@ -9,7 +9,7 @@ import psutil
 
 import config
 from database import db
-from managers import backups, client_events, process_manager, session_link
+from managers import backups, features, process_manager, session_link
 from managers import session_manager as sessions
 from managers.alerts import critical
 from utils import localization as i18n
@@ -94,12 +94,12 @@ def sizes() -> float:
 	return round(sum(f.stat().st_size for p in folders for f in p.rglob('*') if f.is_file() and not f.is_symlink())/1048576, 1)
 
 def cleanup() -> None:
-	from handlers.user.list_editor import editing
+	editing = features.use().editors()
 	now = time.monotonic()
 	for key, stamp in list(ui.touched.items()):
 		if key not in editing and now-stamp >= 900 and ui.get_state(key) in ('list_ask_name','list_ask_content'):
 			ui.set_state(key, None)
-	for mapping in (ui.recent,client_events.seen):
+	for mapping in (ui.recent, features.use().recent_events()):
 		for key, expiry in list(mapping.items()):
 			if expiry <= now:
 				mapping.pop(key,None)

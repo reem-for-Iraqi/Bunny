@@ -8,8 +8,9 @@ from telethon import Button, errors, types
 import config
 from database import db, models
 from handlers.user import block_transfer as transfers
+from handlers.user import client_events
 from handlers.user.report import REPORT_COMMENT, flow
-from managers import client_events, event_info, process_manager, session_link
+from managers import event_info, process_manager, session_link
 from managers import session_manager as sessions
 from tests.support import Case
 from utils import localization as i18n

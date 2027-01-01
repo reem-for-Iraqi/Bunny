@@ -4,7 +4,7 @@ from typing import Any, NamedTuple
 
 from handlers.user import confirmation
 from handlers.user.delete import replies
-from managers import client_events, permissions, process_manager
+from managers import permissions, process_manager
 from managers.keywords import parse_count_arg
 from utils import localization as i18n
 from utils.kinds import Event
@@ -140,7 +140,7 @@ async def exclude_reply(event: Event, db_user_id: int) -> None:
 	async def exclude() -> None:
 		await discard(event, 'Command message')
 		await handle_toggle_exclude(event, db_user_id, replies.reply_target(event))
-	await client_events.dispatch(db_user_id, 'exclude', exclude)
+	await process_manager.dispatch(db_user_id, 'exclude', exclude)
 
 
 async def delete_from_reply(event: Event, db_user_id: int, feature: str) -> None:

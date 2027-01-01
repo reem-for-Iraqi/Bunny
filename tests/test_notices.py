@@ -288,7 +288,7 @@ class Conflicts(Case):
 class References(Case):
 	async def test_background_work_is_held_until_done(self):
 		from handlers.owner import restore_screen
-		from managers import client_events
+		from handlers.user import client_events
 		with patch.object(recovery, 'load_state', AsyncMock(side_effect=OSError)), patch.object(recovery.db, 'archive_job', AsyncMock(return_value='none')), \
 				patch.object(sessions, 'bot_client', Row(disconnect=AsyncMock())):
 			with self.assertRaises(OSError):
