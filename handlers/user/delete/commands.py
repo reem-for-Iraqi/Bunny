@@ -86,8 +86,6 @@ async def process_delete_command(event: Event, db_user_id: int, cmds_dict: dict[
 
 def classify(clean_text: str, commands: tuple[str, ...], reply_id: int | None) -> str | None:
 	words = Words(*commands)
-	if not clean_text:
-		return None
 	if clean_text in (words.start, words.end) or accepts(clean_text, words.user):
 		return 'delete_range'
 	if clean_text == words.exclude:
@@ -179,8 +177,6 @@ async def delete_counted(event: Event, db_user_id: int, clean_text: str, word: s
 async def run_delete(event: Event, db_user_id: int, clean_text: str, commands: tuple[str, ...], feature: str) -> bool:
 	words = Words(*commands)
 	replied = bool(replies.reply_target(event))
-	if not clean_text:
-		return False
 	if replied and clean_text == words.exclude:
 		await exclude_reply(event, db_user_id)
 		return True

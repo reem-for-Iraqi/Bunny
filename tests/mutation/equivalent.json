@@ -19,8 +19,6 @@
 	"handlers/common/guide.py|receive|number|1|2": "يُؤخذ الجزء الأول في الحالتين.",
 	"handlers/common/guide.py|preview|number|8|1": "طول الرمز العشوائي لا يدخل في أي فحص.",
 	"handlers/user/mute_confirm.py|ask_group|number|8|1": "طول الرمز العشوائي لا يدخل في أي فحص.",
-	"handlers/user/block_transfer.py|unreachable.release|return|return True|1": "المستدعي لا يقرأ النتيجة.",
-	"handlers/user/block_transfer.py|unreachable.release|flag|True|1": "المستدعي لا يقرأ النتيجة.",
 	"handlers/user/block_transfer.py|marking.update|return|return True|1": "المستدعي لا يقرأ النتيجة.",
 	"handlers/user/block_transfer.py|marking.update|flag|True|1": "المستدعي لا يقرأ النتيجة.",
 	"handlers/user/block_transfer.py|reservation.reserve|return|return False|1": "المستدعي يفحص القبول فقط، وFalse وNone عنده سواء.",

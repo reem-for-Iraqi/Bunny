@@ -159,8 +159,6 @@ async def send_notice(db_user_id: int, event: Event, silent: bool) -> None:
 		message = await bot.send_message(db_user_id, notification_text, buttons=buttons, parse_mode=None, silent=silent)
 		note(last_sent, key, time.monotonic())
 		await notices.replace(bot, db_user_id, f'monitor:{event.chat_id}:{event.sender_id}', message, notification_text)
-	except asyncio.CancelledError:
-		raise
 	except Exception as exc:
 		# البند 158: نوع الخطأ وحده بلا نصه ولا بيانات المستخدم.
 		logging.warning("Monitor notify failed: %s", type(exc).__name__)

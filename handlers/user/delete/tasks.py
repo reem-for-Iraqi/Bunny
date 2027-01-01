@@ -109,9 +109,9 @@ async def execute(client: Client, chat: Any, chat_id: int, user_id: int, scope: 
 
 async def resume(client: Client, chat_id: int, user_id: int, scope: scopes.Scope, features: tuple[str, ...] = (), ask: bool = False, chat: Any = None, name: str = '') -> None:
 	# البند 182: الإعادة تكمل النطاق نفسه ولا تسأل مرة ثانية، إلا إذا وقع التوقف قبل جواب السؤال الأول.
-	for name in features:
-		process_manager.tag(name)
-		if not await permissions.require(user_id, name):
+	for feature in features:
+		process_manager.tag(feature)
+		if not await permissions.require(user_id, feature):
 			return
 	progress = begin(name or str(chat_id), chat_id)
 	progress.chat = chat

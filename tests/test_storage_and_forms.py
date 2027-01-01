@@ -960,7 +960,8 @@ class Watching(ScreenCase):
 			drop.assert_called_once_with(2, -5)
 
 	async def test_confirmation_token_is_read_whole(self):
-		record = dict(user_id=2, expires=time.monotonic() + 50)
+		record = dict(user_id=2, chat_id=5, target_id=5, message_id=7, expires=time.monotonic() + 50)
+		self.addCleanup(mute_order.since.clear)
 		with patch.dict(mute_confirm.confirm, {'abc': record}, clear=True), patch.object(mute_incoming, 'confirm_group', AsyncMock()) as confirm:
 			await mute.group_confirm(event(3, b'mute_yes_abc'), self.bot, True)
 			confirm.assert_not_awaited()

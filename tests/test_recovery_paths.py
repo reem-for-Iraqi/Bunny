@@ -343,6 +343,16 @@ class LatestNotice(Case):
 			await self.settle()
 			self.assertEqual(self.bot.send_message.await_count, expected, change.__name__)
 
+	async def test_forgotten_message_ends_the_wait(self):
+		monitor_notices.last_sent[2, -5, 9] = 0
+		gate, _ = self.waits()
+		await self.arrive(self.event('x'))
+		await asyncio.sleep(0)
+		monitor_notices.latest.clear()
+		gate.set()
+		await self.settle()
+		self.bot.send_message.assert_not_awaited()
+
 	async def test_unreadable_watch_still_reports(self):
 		with patch.object(models, 'get_monitored_user', AsyncMock(side_effect=OSError)), self.assertLogs(level='WARNING'):
 			self.assertIs(await monitor_notices.wanted(2, 9), True)

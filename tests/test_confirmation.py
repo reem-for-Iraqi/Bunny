@@ -9,7 +9,7 @@ from database import models
 from handlers.user import confirmation, mute_cmd, redo
 from handlers.user.delete import scan, scopes
 from handlers.user.delete import tasks as deletion
-from managers import access, command_router, permissions, session_manager
+from managers import access, command_router, limits, permissions, session_manager
 from managers import process_manager as jobs
 from tests.support import Case
 from tests.test_chat_actions import CHAT, ME, OTHER, Actions, Chat, message
@@ -395,10 +395,19 @@ class Deletion(Actions):
 		for failure, key, buttons in ((ValueError(), 'redo_failed', 1), (errors.ChannelPrivateError(None), 'redo_lost', 0)):
 			chat.get_entity = AsyncMock(side_effect=failure)
 			with patch.object(redo, 'records', {}), patch.object(redo, 'send_notification', AsyncMock()) as notice, self.assertLogs(level='WARNING'):
-				await deletion.resume(chat, CHAT, ME, scope, name='Team')
+				await deletion.resume(chat, CHAT, ME, scope, ('delete_count',), name='Team')
 				self.assertEqual(notice.await_args.args, (ME, i18n.text(ME, 'tasks.' + key, chat='Team')))
 				self.assertEqual((len(redo.records), bool(notice.await_args.kwargs['rows'])), (buttons, bool(buttons)))
 		self.assertEqual(self.notices, [])
+
+	async def test_redo_stopped_while_working_keeps_its_button(self):
+		chat = Chat([message(1)])
+		for failure, text, buttons in ((limits.Stopped('wait', 5000), i18n.text(ME, 'tasks.reason_wait', time='1 ساعة و24 دقيقة'), 1), (ValueError(), i18n.text(ME, 'delete.failed'), 0)):
+			self.notices.clear()
+			with patch.object(redo, 'records', {}), patch.object(deletion, 'execute', AsyncMock(side_effect=failure)):
+				await deletion.resume(chat, CHAT, ME, scopes.Scope(1, False))
+				self.assertEqual(len(redo.records), buttons)
+			self.assertIn(text, self.notices[-1])
 
 	async def test_redo_button_carries_the_chat_reference(self):
 		chat = Chat((message(uid) for uid in range(1, 7)), failures=[None, errors.FloodWaitError(None, capture=5000)])
