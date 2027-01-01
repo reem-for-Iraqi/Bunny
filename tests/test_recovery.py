@@ -65,6 +65,18 @@ class Recovery(Archives):
 		self.assertTrue((await models.get_settings(2))['repeat_list'])
 		self.assertFalse((await models.get_settings(1))['repeat_list'])
 
+	async def test_restore_keeps_exclusions_added_after_the_backup(self):
+		await models.toggle_excluded_messages(-1005, [1])
+		await models.toggle_excluded_messages(-1005, [5, 6], 77)
+		digest = await self.create()
+		await models.toggle_excluded_messages(-1005, [1])
+		await models.toggle_excluded_messages(-1005, [9])
+		await models.toggle_excluded_messages(-1006, [3, 4], 88)
+		await db.close_pool()
+		await db.archive_job(restore.apply, self.file, digest)
+		rows = await db.fetchall('SELECT chat_id, message_id, group_id FROM excluded_messages ORDER BY chat_id, message_id')
+		self.assertEqual([tuple(row) for row in rows], [(-1006, 3, 88), (-1006, 4, 88), (-1005, 1, None), (-1005, 5, 77), (-1005, 6, 77), (-1005, 9, None)])
+
 	async def test_restore_marker_reported(self):
 		from database import restore
 		from managers import startup

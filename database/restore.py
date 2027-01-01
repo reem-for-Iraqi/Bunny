@@ -234,6 +234,9 @@ def preserve_access(source: sqlite3.Connection, current: sqlite3.Connection) -> 
 			source.execute('INSERT INTO settings(user_id,is_active) VALUES(?,0)',(uid,))
 	source.executemany('INSERT INTO sessions(user_id,session_string,logout_pending) VALUES(?,?,?)',
 		current.execute('SELECT user_id,session_string,logout_pending FROM sessions'))
+	# استثناء أُضيف بعد النسخة لا يضيع، فلا تُحذف رسالة محمية.
+	source.executemany('INSERT OR IGNORE INTO excluded_messages(chat_id,message_id,group_id) VALUES(?,?,?)',
+		current.execute('SELECT chat_id,message_id,group_id FROM excluded_messages').fetchall())
 	source.commit()
 
 def committed() -> None:

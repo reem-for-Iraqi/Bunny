@@ -28,6 +28,8 @@ A media file was missing or empty. Bunny saves the available data and alerts you
 
 With a working database, current sessions, membership decisions and feature permissions take precedence. Members added after the snapshot retain their membership and sessions. Their settings reset to defaults and automation is disabled.
 
+Deletion exclusions are combined: those in the backup and your current ones. If an exclusion you removed comes back, remove it again with `delexclude`.
+
 > If the database is missing, skip initialization. Start recovery with the original key, backup password and owner ID. Send `/start` from the owner account and upload the file if the index is missing. Verify that Bunny restarts after recovery. Review memberships, sessions and feature permissions, which revert to their state at backup time.
 
 ## System health
