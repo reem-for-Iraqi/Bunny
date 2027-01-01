@@ -351,6 +351,8 @@ class Paging(Case):
 			await models.add_list(1, f'own {number}', ['a'])
 			await models.add_muted_user(1, -7, 'Team', number + 1, f'p{number}')
 			await models.add_monitored_user(1, number + 1, f'w{number}')
+		await models.add_list(1, 'long', [f'item {number}' for number in range(25)])
+		long = max(row['list_id'] for row in await models.get_lists(1))
 		sent = []
 
 		async def record(event, client, text, buttons=None, **options):
@@ -358,12 +360,12 @@ class Paging(Case):
 		features = tuple(f'f{number}' for number in range(21))
 		names = {'f' + str(number): 'name' for number in range(21)}
 		entries = [dict(id=number, stamp=number) for number in range(1, 23)]
-		with patch('handlers.user.lists.send_or_edit', record), patch('handlers.user.mute.send_or_edit', record), patch('handlers.user.monitor.send_or_edit', record), \
+		with patch('handlers.user.lists.send_or_edit', record), patch('handlers.user.list_contents.send_or_edit', record), patch('handlers.user.mute.send_or_edit', record), patch('handlers.user.monitor.send_or_edit', record), \
 				patch('handlers.owner.members.send_or_edit', record), patch.object(ui, 'send_or_edit', record), patch.object(permissions, 'FEATURES', features), \
 				patch.dict(i18n.messages['ar']['permissions'], names), patch('managers.backups.state', return_value=dict(entries=entries)):
 			for name, handler in pages.SCREENS.items():
 				sent.clear()
-				target = '-1000' if name == 'perms' else ''
+				target = {'perms': '-1000', 'items': f'-{long}'}.get(name, '')
 				await paging.turn(Row(sender_id=1, is_private=True, data=f'page_{name}{target}_1'.encode()), None, pages.SCREENS)
 				[(text, data)] = sent
 				self.assertIn(i18n.text(1, 'paging.page', page=2, pages=2), text, name)
