@@ -11,15 +11,13 @@ from handlers.owner import advanced
 from managers import health, recovery, backups, client_events
 from utils import logger
 from managers.access import register_access
-from managers.keywords import conflicts
 import logging
 from managers.access import OrderedBot as TelegramClient
 
 import config
-from database import db, models
-from utils import localization as i18n
+from database import db
 from utils.logger import setup_logging
-from managers import session_manager, startup, list_notices, profile, linking, ownership, watchdog
+from managers import session_manager, startup, list_notices, profile, linking, ownership, watchdog, notices, command_check
 
 from handlers.common.start import register_start_handler
 from handlers.common import guide, pages
@@ -59,6 +57,7 @@ async def main():
 			raise SystemExit(1)
 		await recovery.load_state()
 		await startup.sweep_media()
+		await notices.load()
 	await db.complete(recovery.clean_staging)
 	bot = TelegramClient('bot_session', config.API_ID, config.API_HASH, sequential_updates=False)
 	jobs = []
@@ -73,8 +72,7 @@ async def main():
 		jobs.append(asyncio.create_task(recovery.janitor()))
 		if not recovery.rescue:
 			register(bot)
-			if config.OWNER_ID and conflicts(await models.get_commands()):
-				await bot.send_message(config.OWNER_ID, i18n.text(config.OWNER_ID, 'owner.conflict'))
+			await command_check.report()
 			await recovery.resume()
 			if not bot.is_connected():
 				raise ConnectionError
@@ -108,6 +106,7 @@ async def shutdown(bot, jobs, *, grace=15, budget=35):
 	try:
 		late = await drain(bot, jobs, min(grace, budget * .2), started + budget * .3)
 		await phase('sessions', cleanup_sessions(), started + budget * .7)
+		await phase('notices', notices.close(), started + budget * .75)
 		await phase('disconnect', bot.disconnect(), started + budget * .8)
 		# A cancelled archive worker may still be completing a protected disk write.
 		if late:

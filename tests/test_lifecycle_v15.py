@@ -112,7 +112,7 @@ class Lifecycle(Case):
 		with self.assertRaises(RuntimeError):
 			await lists.delete_list(self.owner,None)
 		await list_notices.close()
-		list_notices.send_notification.assert_awaited_once_with(2, 'تم حذف القائمة «public» من قبل المالك')
+		list_notices.send_notification.assert_awaited_once_with(2, 'تم حذف القائمة «public» من قبل المالك', group='list')
 		self.assertIsNone((await models.get_settings(2))['active_list_id'])
 
 	async def test_slow_send_and_failure(self):

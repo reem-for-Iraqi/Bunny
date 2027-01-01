@@ -162,7 +162,7 @@ article .item span{margin-inline-start:auto}
 <h1>Group message alerts</h1>
 <p>Receive a bot notification with the sender, group and message text when your account receives a matching post.</p>
 <div class="path">Settings (إدارة الإعدادات) → Watchlist (قائمة المراقبة)</div>
-<ol><li>With a linked session, tap Add person (إضافة شخص) and enter a username or numeric user ID.</li><li>Only the latest alert is kept for each person in each group. The older one is deleted when they write again.</li><li>Tap Read (قراءة) to open the original message or Delete (حذف) to remove only the notification.</li><li>Open the person’s entry to pause (إيقاف المراقبة مؤقتاً), resume (استئناف المراقبة) or remove them from the list (حذف نهائياً).</li></ol>
+<ol><li>With a linked session, tap Add person (إضافة شخص) and enter a username or numeric user ID.</li><li>Only the latest alert is kept for each person in each group. The older one is deleted when they write again. The first message makes a sound. Later ones update the alert silently until the person has been quiet for 10 minutes.</li><li>Tap Read (قراءة) to open the original message or Delete (حذف) to remove only the notification.</li><li>Open the person’s entry to pause (إيقاف المراقبة مؤقتاً), resume (استئناف المراقبة) or remove them from the list (حذف نهائياً).</li></ol>
 <p class="note">Alerts cover incoming messages in groups your account can access. Private chats and forwarded messages are excluded.</p>
 <h2>Related guides</h2>
 <a class="item" href="#account">Link your account<span>→</span></a><a class="item" href="#mute">Mute or unmute someone<span>→</span></a>
@@ -257,6 +257,7 @@ article .item span{margin-inline-start:auto}
 <p>Find the symptom that matches what you see.</p>
 <div class="path">Quick checks</div>
 <ol><li>Seeing Request membership (طلب عضوية)? Contact the owner. The owner can also resume suspended access.</li><li>If the command stayed visible, check your session and the current keyword. Type it yourself in the target chat. Forwarded commands and chat commands typed inside the bot are ignored.</li><li>Did the command disappear without a reply? Check the active list and its contents. Interactive mode waits for a new message, possibly from one specific person.</li><li>At the task limit? Stop another task first. If one is running in this chat, stop it before starting another here.</li><li>Missing range start? Check the chat and the 15-minute timeout. Avoid repeating a deletion command when its outcome is uncertain.</li><li>An Owner only notice means the owner has restricted this feature for all members. Contact the owner to request access.</li></ol>
+<p>The bot chat keeps only the latest notice for each kind of task, such as deletion or removal. A notice with Run again (إعادة العملية) stays until a new one arrives for the same chat.</p>
 <p class="note">When asking for help, share the button name or command and the error text. Remove private details and account secrets.</p>
 <h2>Related guides</h2>
 <a class="item" href="#account">Link your account<span>→</span></a><a class="item" href="#choose">Choose an active list<span>→</span></a><a class="item" href="#stop">Stop one task or all tasks<span>→</span></a>

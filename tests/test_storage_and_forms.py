@@ -547,7 +547,7 @@ class Deletion(Case):
 		scope = (await self.execute(chat=channel, count=None, cmd_id=5, own=True, topic=Record(reply_to_top_id=3)))[0]
 		self.assertEqual((scope[5], scope[6]), (3, None))
 		self.assertIsNone((await self.execute(chat=channel, count=None, cmd_id=5))[0])
-		self.notice.assert_awaited_once_with(2, i18n.text(2, 'delete.topic'))
+		self.notice.assert_awaited_once_with(2, i18n.text(2, 'delete.topic'), group='delete')
 
 	async def test_count_that_covers_everything_needs_the_full_permission(self):
 		for state in ('covers', 'unknown'):
@@ -631,7 +631,7 @@ class Deletion(Case):
 			begin.assert_not_awaited()
 			delete.remember(key, 4, None, 3)
 			self.assertIs(await delete.end_range(command, 2, 'delete_range'), True)
-			notice.assert_awaited_once_with(2, i18n.text(2, 'delete.topic'))
+			notice.assert_awaited_once_with(2, i18n.text(2, 'delete.topic'), group='delete')
 			self.assertNotIn(key, delete.range_starts)
 			delete.remember(key, 4)
 			with patch.object(delete, 'reply_sender', AsyncMock(return_value=delete.UNRESOLVED)):
@@ -661,7 +661,7 @@ class Deletion(Case):
 			with patch.object(exclude, 'resolve_message_group', AsyncMock(return_value=([5], None))), patch.object(exclude, 'send_notification', AsyncMock()) as notice, \
 					patch.object(models, 'toggle_excluded_messages', AsyncMock(return_value=(True, 1))):
 				await exclude.handle_toggle_exclude(Record(client='c', chat_id=1, chat=chat), 2, 5)
-			notice.assert_awaited_once_with(2, i18n.text(2, 'delete.exclude_added', chat=name, count=1))
+			notice.assert_awaited_once_with(2, i18n.text(2, 'delete.exclude_added', chat=name, count=1), group='exclude')
 		await models.toggle_excluded_messages(1, [5, 6], 4)
 		async with exclusions.shared(1) as entry:
 			self.assertEqual((entry[1], entry[2]), ({5, 6}, {4}))

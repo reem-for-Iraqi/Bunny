@@ -120,6 +120,7 @@ def bot_message(event):
 
 ALBUM_DELAY = 0.4
 albums = {}
+flushing = set()
 
 
 class AlbumEvent:
@@ -149,7 +150,9 @@ async def buffer_album(event, db_user_id: int, grouped_id: int):
 		if len(albums) > 1024:
 			albums.pop(next(iter(albums)))
 		albums[key] = []
-		asyncio.create_task(flush_album(key))
+		task = asyncio.create_task(flush_album(key))
+		flushing.add(task)
+		task.add_done_callback(flushing.discard)
 	albums[key].append(event)
 
 
@@ -226,10 +229,7 @@ async def outgoing(event, db_user_id):
 		return
 	bad = conflicts(cmds)
 	if any(accepts(cmds, key, clean_text) for key, word in cmds.items() if word in bad and key.endswith('_keyword')):
-		# البند 10: يتجاوز الأمر المتعارض وحده ويُنبّه المالك، بدل تظليله بصمت.
-		from utils import localization as i18n
-		from utils.ui import send_notification
-		await send_notification(db_user_id, i18n.text(db_user_id, 'errors.command_conflict', command=clean_text), urgent=True)
+		# البندان 10 و197: يتجاوز الأمر المتعارض وحده. المالك نُبّه عند الإقلاع، والعضو لا يستطيع إصلاحه.
 		return
 	if ambiguous(cmds, clean_text):
 		return

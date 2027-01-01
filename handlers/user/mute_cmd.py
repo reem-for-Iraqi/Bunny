@@ -61,7 +61,7 @@ async def process_mute_command(event, db_user_id, clean_text, mute_kw, unmute_kw
 		# البند 185: النجاح صامت، والفشل إشعار واحد بسببه.
 		shown = chat_name if chat_name not in ('Private', '') else i18n.text(db_user_id, 'mute.private')
 		key = 'mute.failed' if muting else 'mute.unmute_failed'
-		await send_notification(db_user_id, i18n.text(db_user_id, key, chat=shown, reason=i18n.text(db_user_id, 'mute.' + problem)))
+		await send_notification(db_user_id, i18n.text(db_user_id, key, chat=shown, reason=i18n.text(db_user_id, 'mute.' + problem)), group='mute')
 		return True
 	if not muting:
 		await models.remove_muted_user_by_target(db_user_id, event.chat_id, target)

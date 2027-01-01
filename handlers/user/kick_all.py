@@ -6,7 +6,7 @@ from telethon.errors import ChatAdminRequiredError
 from telethon import Button
 from handlers.user import confirmation, redo
 from handlers.user.kick_sweep import Bar, Sweep
-from managers import limits, process_manager
+from managers import limits, notices, process_manager, session_manager
 from utils import localization as i18n
 from utils.ui import send_notification
 
@@ -15,10 +15,11 @@ async def finish(user_id, status, text):
 		try:
 			buttons = [[Button.inline(i18n.text(user_id, 'delete.close_btn'), b'close_notif')]]
 			await status.edit(text, buttons=buttons, parse_mode=None)
+			notices.retitle(user_id, status.id, text)
 			return
 		except Exception:
 			pass
-	await send_notification(user_id, text)
+	await send_notification(user_id, text, group='kick')
 
 async def permitted(client, chat, me):
 	# البند 145: فحص واحد للصلاحية قبل البدء وقبل المحاولة الثانية.
@@ -54,10 +55,10 @@ async def permission_entry(db_user_id, client, chat):
 	except Exception as exc:
 		if not isinstance(exc, ChatAdminRequiredError):
 			logging.error("Kickall permission check error: %s", type(exc).__name__)
-		await send_notification(db_user_id, i18n.text(db_user_id, "kickall.no_permission"))
+		await send_notification(db_user_id, i18n.text(db_user_id, "kickall.no_permission"), group='kick')
 		return None
 	if not has_perm:
-		await send_notification(db_user_id, i18n.text(db_user_id, "kickall.no_permission"))
+		await send_notification(db_user_id, i18n.text(db_user_id, "kickall.no_permission"), group='kick')
 		return None
 	return me
 
@@ -99,7 +100,7 @@ async def halted(uid, status, chat_id, name, sweep, total, stop):
 	async def again(client):
 		event = SimpleNamespace(client=client, chat_id=chat_id, get_chat=lambda: client.get_entity(chat_id))
 		await process_manager.start(uid, chat_id, 'kick', handle_kickall(event, uid, confirmed=True))
-	await send_notification(uid, text, urgent=True, rows=redo.buttons(uid, chat_id, again, stop.seconds))
+	await send_notification(uid, text, urgent=True, rows=redo.buttons(uid, chat_id, again, stop.seconds), group='kick', chat_id=chat_id)
 	if status:
 		await discard(status)
 
@@ -157,7 +158,7 @@ async def handle_kickall(event, db_user_id, confirmed=False):
 		logging.warning('Admin list unavailable: %s', type(exc).__name__)
 		lower, skip = [], None
 	if confirmed:
-		status = await send_notification(db_user_id, i18n.text(db_user_id, "kickall.started", chat=name))
+		status = await send_notification(db_user_id, i18n.text(db_user_id, "kickall.started", chat=name), group='kick', chat_id=event.chat_id)
 	else:
 		kept = len(skip or ())
 		count = max(0, total - 1 - kept - await bots(client, chat)) if isinstance(total, int) else total
@@ -165,4 +166,5 @@ async def handle_kickall(event, db_user_id, confirmed=False):
 		status = await confirmation.in_bot(db_user_id, question, keep=True)
 		if not status:
 			return
+		await notices.replace(session_manager.bot_client, db_user_id, 'kick', status, question, event.chat_id)
 	await supervise(db_user_id, event.chat_id, status, Sweep(client, chat, me.id, skip or ()), lower, name, total)

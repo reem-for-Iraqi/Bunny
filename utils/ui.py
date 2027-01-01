@@ -104,7 +104,7 @@ def contact_button(user_id, key):
 		return []
 	return [[Button.url(i18n.text(user_id, key), f'tg://resolve?domain={name}')]]
 
-async def send_notification(user_id: int, text: str, *, urgent=False, topic=None, contact=False, rows=None):
+async def send_notification(user_id: int, text: str, *, urgent=False, topic=None, contact=False, rows=None, group=None, chat_id=None):
 	from managers import session_manager
 	from telethon import Button
 	from utils import localization as i18n
@@ -125,11 +125,16 @@ async def send_notification(user_id: int, text: str, *, urgent=False, topic=None
 					recent.popitem(last=False)
 			try:
 				# البند 179: أسماء الآخرين ونصوصهم تُعرض كما كُتبت دون تنسيق.
-				return await session_manager.bot_client.send_message(user_id, text, buttons=buttons, silent=not urgent, parse_mode=None)
+				bot = session_manager.bot_client
+				message = await bot.send_message(user_id, text, buttons=buttons, silent=not urgent, parse_mode=None)
 			except BaseException:
 				if topic and not urgent:
 					recent.pop(key, None)
 				raise
+			if group:
+				from managers import notices
+				await notices.replace(bot, user_id, group, message, text, chat_id, keep=bool(rows))
+			return message
 	except Exception as e:
 		logging.error('Notification error for user %s: %s', user_id, type(e).__name__)
 	return None

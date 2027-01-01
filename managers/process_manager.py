@@ -163,7 +163,7 @@ async def start(user_id, chat_id, kind, work, *, feature=None):
 	if error:
 		if asyncio.iscoroutine(work):
 			work.close()
-		await send_notification(user_id, i18n.text(user_id, error), topic=error)
+		await send_notification(user_id, i18n.text(user_id, error), topic=error, group='work')
 		return False
 	task = asyncio.create_task(work) if asyncio.iscoroutine(work) else work
 	features_by_task[task] = features
@@ -205,6 +205,6 @@ async def report_stopped(user_id, deletions):
 			task.stop_reported = True
 			progress = getattr(task, 'delete_progress', None)
 			if not progress:
-				await send_notification(user_id, i18n.text(user_id, 'delete.before', chat=key))
+				await send_notification(user_id, i18n.text(user_id, 'delete.before', chat=key), group='delete', chat_id=key)
 			elif not progress.sent:
-				await send_notification(user_id, progress.summary(stopped=True, user_id=user_id))
+				await send_notification(user_id, progress.summary(stopped=True, user_id=user_id), group='delete', chat_id=key)

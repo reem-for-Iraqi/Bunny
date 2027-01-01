@@ -4,6 +4,7 @@ from utils import localization as i18n
 from utils.ui import send_or_edit, set_state, get_state, get_back_button
 from database import models
 from handlers.user import paging
+from managers import notices
 import asyncio
 import logging
 import time
@@ -120,6 +121,7 @@ async def add_monitor_process(event, client):
 		)
 
 async def delete_notification(event, client):
+	notices.forget(event.sender_id, getattr(event, 'message_id', None))
 	try:
 		await event.delete()
 	except Exception:
@@ -172,39 +174,42 @@ async def original_exists(event):
 
 
 latest = {}
-last_notice = {}
+last_sent = {}
+heard = {}
 NOTICE_GAP = 5
+# البند 199: الصوت لأول رسالة، ثم بعد سكوت هذه المدة من آخر رسالة له.
+QUIET_GAP = 600
+
+
+def note(store, key, value):
+	store.pop(key, None)
+	store[key] = value
+	if len(store) > 4096:
+		store.pop(next(iter(store)))
+
+
+def continuing(key):
+	"""هل كتب الشخص نفسه قريبًا؟ عندها يتحدث الإشعار دون صوت."""
+	before, now = heard.get(key), time.monotonic()
+	note(heard, key, now)
+	return before is not None and now - before < QUIET_GAP
 
 
 async def hold(key, event):
 	"""البند 180: عند الكتابة السريعة يُرسل الأخير وحده. يعيد None إذا وصلت رسالة أحدث أثناء الانتظار."""
-	latest[key] = event
-	if len(latest) > 4096:
-		latest.pop(next(iter(latest)))
-	sent = last_notice.get(key)
-	wait = NOTICE_GAP - (time.monotonic() - sent['at']) if sent else 0
+	note(latest, key, event)
+	sent = last_sent.get(key)
+	wait = NOTICE_GAP - (time.monotonic() - sent) if sent is not None else 0
 	if wait > 0:
 		await asyncio.sleep(wait)
 	return latest.get(key) is event
-
-
-async def replace_notice(bot, key, message):
-	# الجديد وصل أولًا، فلا يضيع الخبر إذا فشل الحذف.
-	old = last_notice.pop(key, None)
-	last_notice[key] = dict(at=time.monotonic(), id=message.id)
-	if len(last_notice) > 4096:
-		last_notice.pop(next(iter(last_notice)))
-	if old:
-		try:
-			await bot.delete_messages(key[0], [old['id']])
-		except Exception as exc:
-			logging.debug('Old monitor notice kept: %s', type(exc).__name__)
 
 
 async def deliver_notification(db_user_id, event):
 	# البند 88: الإشعار في مهمة مستقلة قابلة للإلغاء، فلا يُلغي سحبُ صلاحية المراقبة حذفَ الرسالة المكتومة.
 	from managers import session_manager
 	key = db_user_id, event.chat_id, event.sender_id
+	silent = continuing(key)
 	try:
 		if not await hold(key, event):
 			return
@@ -232,8 +237,9 @@ async def deliver_notification(db_user_id, event):
 		buttons = [[Button.url(i18n.text(db_user_id, "monitor.read_btn"), link), close] if link else [close]]
 		# البند 179: نص الشخص واسمه واسم المحادثة كما كُتبت دون تنسيق.
 		bot = session_manager.bot_client
-		message = await bot.send_message(db_user_id, notification_text, buttons=buttons, parse_mode=None)
-		await replace_notice(bot, key, message)
+		message = await bot.send_message(db_user_id, notification_text, buttons=buttons, parse_mode=None, silent=silent)
+		note(last_sent, key, time.monotonic())
+		await notices.replace(bot, db_user_id, f'monitor:{event.chat_id}:{event.sender_id}', message, notification_text)
 	except asyncio.CancelledError:
 		raise
 	except Exception as exc:

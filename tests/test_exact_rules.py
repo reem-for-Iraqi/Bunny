@@ -233,12 +233,12 @@ class Routing(Case):
 					await start.await_args.args[3]
 				kickall.assert_awaited_once_with(event, 2)
 
-	async def test_conflicting_word_is_reported_urgently(self):
+	async def test_conflicting_word_stays_off_without_a_member_notice(self):
 		commands = await models.get_commands()
 		await models.update_commands(repeat_keyword=commands['mention_keyword'])
 		with patch.object(ui, 'send_notification', AsyncMock()) as notice, patch.object(jobs, 'start', AsyncMock()) as start:
 			await client_events.outgoing(self.event(out=True, text=commands['mention_keyword']), 2)
-		notice.assert_awaited_once_with(2, i18n.text(2, 'errors.command_conflict', command=commands['mention_keyword'].lower()), urgent=True)
+		notice.assert_not_awaited()
 		start.assert_not_awaited()
 
 	async def test_start_word_names_its_feature_before_sending(self):
@@ -314,7 +314,7 @@ class Policy(Case):
 		permissions.member_restricted.add((2, 'send'))
 		with patch.object(ui, 'send_notification', AsyncMock()) as notice:
 			self.assertIs(await permissions.require(2, 'send'), False)
-		notice.assert_awaited_once_with(2, i18n.text(2, 'permissions.denied', name=i18n.text(2, 'permissions.send')), topic='permission.send', contact=True)
+		notice.assert_awaited_once_with(2, i18n.text(2, 'permissions.denied', name=i18n.text(2, 'permissions.send')), topic='permission.send', contact=True, group='work')
 		self.assertIs(await permissions.require(1, 'send'), True)
 
 	async def test_form_states_map_to_features(self):
@@ -625,7 +625,7 @@ class Upkeep(Case):
 			clock.now = 120.0
 			await main.shutdown(Record(disconnect=nothing), [], grace=1, budget=100)
 			self.assertEqual(drain.await_args.args[2], 1)
-		self.assertEqual(phases[:3], [('sessions', 7), ('disconnect', 8), ('database', 10)])
+		self.assertEqual(phases[:3], [('sessions', 7), ('notices', 7.5), ('disconnect', 8)])
 		self.assertEqual(waits, [9, 2, 90, 2])
 		self.assertIn('stubborn', log.output[0])
 

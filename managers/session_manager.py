@@ -215,7 +215,7 @@ async def conclude(user_id, key):
 		await db.execute("DELETE FROM sessions WHERE user_id = ? AND logout_pending = 0", (user_id,))
 	else:
 		await models.update_settings(user_id, is_active=0)
-	await send_notification(user_id, i18n.text(user_id, 'start.' + key), urgent=True)
+	await send_notification(user_id, i18n.text(user_id, 'start.' + key), urgent=True, group='account')
 	if key != 'expired':
 		await critical('owner.session_fault', user_id)
 
@@ -273,7 +273,7 @@ async def watch(user_id):
 			# البند 135: الخطأ المجهول لا إعادة تشغيل عمياء، ويبقى مسجّلاً بسببه.
 			stopped[user_id] = type(e).__name__
 			logging.warning("Connection paused: %s", type(e).__name__)
-			await send_notification(user_id, i18n.text(user_id, 'start.connection'), urgent=True)
+			await send_notification(user_id, i18n.text(user_id, 'start.connection'), urgent=True, group='account')
 			await critical('owner.session_fault', user_id)
 			return
 		finally:

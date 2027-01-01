@@ -114,10 +114,10 @@ async def process_delete_command(event, db_user_id, cmds_dict, is_outgoing):
 	if feature == 'delete_all' and getattr(event, 'is_private', False) is True:
 		# البند 183: حذف السجل الكامل معطّل في الخاص. يُحذف الأمر وحده.
 		await _delete_cmd_msg(event)
-		await send_notification(db_user_id, i18n.text(db_user_id, 'delete.private_full'))
+		await send_notification(db_user_id, i18n.text(db_user_id, 'delete.private_full'), group='delete')
 		return True
 	if external_reply(event):
-		await send_notification(db_user_id, i18n.text(db_user_id, 'delete.same'))
+		await send_notification(db_user_id, i18n.text(db_user_id, 'delete.same'), group='delete')
 		return True
 	return await run_delete(event, db_user_id, clean_text, commands, feature)
 
@@ -148,7 +148,7 @@ async def end_range(event, db_user_id, feature):
 	entry = range_starts.get(key)
 	if not entry or entry[1].when() <= asyncio.get_running_loop().time():
 		forget(key)
-		await send_notification(db_user_id, i18n.text(db_user_id, 'delete.range_no_start'))
+		await send_notification(db_user_id, i18n.text(db_user_id, 'delete.range_no_start'), group='delete')
 		return True
 	low, high = sorted((entry[0], edge_id))
 	stored = range_targets.get(key) or {}
@@ -159,7 +159,7 @@ async def end_range(event, db_user_id, feature):
 	if stored.get('topic') != current:
 		# R01: زوج العلامتين عبر موضوعين مختلفين مرفوض، ولا يبقى النطاق القديم متاحاً.
 		forget(key)
-		await send_notification(db_user_id, i18n.text(db_user_id, 'delete.topic'))
+		await send_notification(db_user_id, i18n.text(db_user_id, 'delete.topic'), group='delete')
 		return True
 	target_id = stored.get('target')
 	work = handle_delete_range(event, db_user_id, low, high, cmd_msg_id=event.message.id, target_id=target_id)

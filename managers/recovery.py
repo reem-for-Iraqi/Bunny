@@ -6,10 +6,11 @@ import tempfile
 import time
 from pathlib import Path
 from database import archive, db, restore, exclusions
-from managers import linking, backups, session_manager, list_notices, permissions
+from managers import linking, backups, session_manager, list_notices, permissions, command_check
 from utils import ui, localization as i18n
 
 pending = {}
+restarting = set()
 maintenance = False
 rescue = False
 
@@ -103,11 +104,15 @@ async def reopen(committed):
 			raise ValueError('Restore state not verified')
 		await load_state()
 		await resume()
+		if committed:
+			await command_check.report()
 	except Exception as exc:
 		if committed:
 			raise RestartRequired from exc
 		if session_manager.bot_client:
-			asyncio.create_task(restart(session_manager.bot_client))
+			task = asyncio.create_task(restart(session_manager.bot_client))
+			restarting.add(task)
+			task.add_done_callback(restarting.discard)
 		raise
 
 async def restart(bot):

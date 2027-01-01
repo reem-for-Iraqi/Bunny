@@ -461,9 +461,9 @@ async def task_loop(client, chat_id, user_id, items, prefix, suffix, loop_foreve
 				break
 	except limits.Stopped as exc:
 		chat = await limits.chat_title(client, chat_id)
-		await send_notification(user_id, i18n.text(user_id, 'tasks.send_stopped', chat=chat, reason=exc.text(user_id)))
+		await send_notification(user_id, i18n.text(user_id, 'tasks.send_stopped', chat=chat, reason=exc.text(user_id)), group='work')
 	except MentionUnavailable:
-		await send_notification(user_id, i18n.text(user_id, 'mention.private'), topic='mention.private', contact=True)
+		await send_notification(user_id, i18n.text(user_id, 'mention.private'), topic='mention.private', contact=True, group='work')
 	except Exception as e:
 		logging.error("Send failed: %s", type(e).__name__)
 

@@ -319,7 +319,7 @@ class Deletion(Case):
 		with patch.object(asyncio, 'sleep', AsyncMock()) as sleep:
 			await tasks.handle_delete_messages(self.event, 2, cmd_msg_id=120)
 		self.assertEqual(sleep.await_args_list, [call(.2), call(.5), call(1)])
-		self.notice.assert_awaited_once_with(2, 'تعذّر التحقق من صلاحية الحذف، حاول مرة أخرى.')
+		self.notice.assert_awaited_once_with(2, 'تعذّر التحقق من صلاحية الحذف، حاول مرة أخرى.', group='delete')
 		self.event.delete.assert_not_awaited()
 
 	async def test_denied(self):

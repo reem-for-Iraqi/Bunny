@@ -241,11 +241,11 @@ class Tasks(Case):
 			works.append(self.forever())
 			return works[-1]
 		self.assertIs(await jobs.start(2, 1, 'send', work()), False)
-		self.notice.assert_awaited_with(2, i18n.text(2, 'tasks.busy'), topic='tasks.busy')
+		self.notice.assert_awaited_with(2, i18n.text(2, 'tasks.busy'), topic='tasks.busy', group='work')
 		for chat in range(2, 6):
 			self.assertTrue(await jobs.start(2, chat, 'send', self.forever()))
 		self.assertIs(await jobs.start(2, 9, 'send', work()), False)
-		self.notice.assert_awaited_with(2, i18n.text(2, 'tasks.limit'), topic='tasks.limit')
+		self.notice.assert_awaited_with(2, i18n.text(2, 'tasks.limit'), topic='tasks.limit', group='work')
 		self.assertIs(await jobs.start(3, 9, 'send', self.forever()), True)
 		await jobs.stop(2)
 		jobs.blocked.add(2)
@@ -352,7 +352,7 @@ class Tasks(Case):
 		task = jobs.process_for(2, 1)
 		self.assertEqual(await jobs.stop(2, 1, 'kick'), 0)
 		self.assertEqual(await jobs.stop(2, 1), 1)
-		self.notice.assert_awaited_once_with(2, i18n.text(2, 'delete.before', chat=1))
+		self.notice.assert_awaited_once_with(2, i18n.text(2, 'delete.before', chat=1), group='delete', chat_id=1)
 		await jobs.report_stopped(2, [(1, task)])
 		self.notice.assert_awaited_once()
 		done = asyncio.create_task(asyncio.sleep(0))

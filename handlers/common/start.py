@@ -6,7 +6,7 @@ from handlers.user import paging
 from handlers.user.auth import pending
 from handlers.user.lists import list_label
 from managers import process_manager
-from managers import session_manager, linking
+from managers import session_manager, linking, notices
 import config
 
 async def start_handler(event, client):
@@ -101,6 +101,7 @@ async def refresh_handler(event, client):
 	await start_handler(event, client)
 
 async def close_notif_handler(event, client):
+	notices.forget(event.sender_id, getattr(event, 'message_id', None))
 	try:
 		await event.delete()
 	except Exception:

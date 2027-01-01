@@ -28,7 +28,7 @@ class Commands(Case):
 			e.message = m
 			with patch.object(commands, 'send_notification', AsyncMock()) as send:
 				await commands.process_delete_command(e, 2, {}, True)
-				send.assert_awaited_once_with(2, 'يجب الرد على رسالة من نفس المحادثة.')
+				send.assert_awaited_once_with(2, 'يجب الرد على رسالة من نفس المحادثة.', group='delete')
 			e.delete.assert_not_awaited()
 			self.assertFalse(manager.is_running(2, m.chat_id))
 			self.assertNotIn((2, m.chat_id), commands.range_starts)
@@ -104,7 +104,7 @@ class Commands(Case):
 		for i in range(10, 15):
 			await manager.start(2, i, 'send', asyncio.sleep(30))
 		await commands.process_delete_command(event('delend'), 2, {}, True)
-		self.notice.assert_awaited_once_with(2, i18n.text(2, 'tasks.limit'), topic='tasks.limit')
+		self.notice.assert_awaited_once_with(2, i18n.text(2, 'tasks.limit'), topic='tasks.limit', group='work')
 		self.assertIs(commands.range_starts[2, 6], entry)
 		await manager.stop(2, 10)
 		with patch.object(commands, 'handle_delete_range', AsyncMock()) as run:

@@ -47,19 +47,19 @@ class Waiting(Case):
 			self.notice.reset_mock()
 			sent = await self.run_list(['a', 'b'], [flood(seconds)])
 			self.assertEqual(sent, ['a'])
-			self.notice.assert_awaited_once_with(2, self.reason(reason=i18n.text(2, 'tasks.reason_wait', time=time)))
+			self.notice.assert_awaited_once_with(2, self.reason(reason=i18n.text(2, 'tasks.reason_wait', time=time)), group='work')
 		self.pause.assert_not_awaited()
 
 	async def test_lost_write_permission_stops_with_its_reason(self):
 		for problem in (errors.ChatWriteForbiddenError(None), errors.UserBannedInChannelError(None), errors.ChannelPrivateError(None), errors.ChatAdminRequiredError(None)):
 			self.notice.reset_mock()
 			await self.run_list(['a', 'b'], [problem])
-			self.notice.assert_awaited_once_with(2, self.reason(reason=i18n.text(2, 'tasks.reason_rights')))
+			self.notice.assert_awaited_once_with(2, self.reason(reason=i18n.text(2, 'tasks.reason_rights')), group='work')
 
 	async def test_three_timeouts_in_a_row_stop_without_resending(self):
 		sent = await self.run_list(['a', 'b'], [TimeoutError(), TimeoutError(), None, errors.TimedOutError(None, 'x'), TimeoutError(), TimeoutError()], True)
 		self.assertEqual(sent, ['a', 'b', 'a', 'b', 'a', 'b'])
-		self.notice.assert_awaited_once_with(2, self.reason(reason=i18n.text(2, 'tasks.reason_timeout')))
+		self.notice.assert_awaited_once_with(2, self.reason(reason=i18n.text(2, 'tasks.reason_timeout')), group='work')
 
 	async def test_timed_out_item_stays_for_the_next_cycle(self):
 		cycle = sender.ListCycle(['a', 'b'])

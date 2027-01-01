@@ -252,7 +252,8 @@ class Service(Case):
 	async def test_saved_command_conflict_is_reported_once_to_owner(self):
 		await models.update_commands(mute_keyword='same', unmute_keyword='same')
 		await self.serve()
-		self.bot.send_message.assert_awaited_once_with(1, i18n.text(1, 'owner.conflict'))
+		self.bot.send_message.assert_awaited_once()
+		self.assertEqual(self.bot.send_message.await_args.args, (1, i18n.text(1, 'owner.command_conflict', commands='«same»')))
 		self.bot.send_message.reset_mock()
 		await models.update_commands(unmute_keyword='other')
 		self.bot.handlers.clear()

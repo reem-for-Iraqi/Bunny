@@ -8,7 +8,7 @@ pending = set()
 async def deliver(name, recipients):
 	for user_id in recipients:
 		try:
-			await send_notification(user_id, i18n.text(user_id, 'lists.removed', name=name))
+			await send_notification(user_id, i18n.text(user_id, 'lists.removed', name=name), group='list')
 		except Exception as exc:
 			logging.warning('List notification failed: %s', type(exc).__name__)
 

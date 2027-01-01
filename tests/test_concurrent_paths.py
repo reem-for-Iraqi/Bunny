@@ -621,7 +621,7 @@ class InFlight(screens.ScreenCase):
 			event = Row(message=msg, chat_id=7)
 			with patch.object(commands, 'send_notification') as notify:
 				await commands.process_delete_command(event, 2, {}, True)
-				notify.assert_awaited_once_with(2, lang.text(2, 'delete.same'))
+				notify.assert_awaited_once_with(2, lang.text(2, 'delete.same'), group='delete')
 			self.assertFalse(jobs.is_running(2, 7))
 
 

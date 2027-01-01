@@ -245,7 +245,7 @@ async def resume(client, chat_id, user_id, scope, features=(), ask=False):
 		await waiting(user_id, chat_id, scope, progress, stop, ask)
 	except Exception as e:
 		logging.warning("History unavailable: %s", type(e).__name__)
-		await send_notification(user_id, i18n.text(user_id, 'delete.failed'))
+		await send_notification(user_id, i18n.text(user_id, 'delete.failed'), group='delete')
 
 
 async def waiting(user_id, chat_id, scope, progress, stop, ask=True):
@@ -253,7 +253,7 @@ async def waiting(user_id, chat_id, scope, progress, stop, ask=True):
 	progress.halt(stop)
 	progress.sent = True
 	extra = {'rows': redo_rows(user_id, chat_id, scope, stop, ask)} if scope else {}
-	await send_notification(user_id, progress.summary(user_id=user_id), **extra)
+	await send_notification(user_id, progress.summary(user_id=user_id), group='delete', chat_id=chat_id, **extra)
 
 
 async def approve(client, chat_id, user_id, name, scope):
@@ -278,7 +278,7 @@ async def run_delete(event, user_id, count, cmd_id, own=False, edges=None, start
 	except limits.Stopped as stop:
 		return await waiting(user_id, chat_id, scope, progress, stop)
 	except Exception:
-		return await send_notification(user_id, i18n.text(user_id, 'delete.permission'))
+		return await send_notification(user_id, i18n.text(user_id, 'delete.permission'), group='delete')
 	try:
 		await admit(event, chat, own, cmd_id)
 		scope = await build_scope(event, chat, count, cmd_id, own, edges, start, target_id)
@@ -286,12 +286,12 @@ async def run_delete(event, user_id, count, cmd_id, own=False, edges=None, start
 			ask = False
 			await execute(client, chat, chat_id, user_id, scope, progress)
 	except Refused as exc:
-		await send_notification(user_id, i18n.text(user_id, str(exc)))
+		await send_notification(user_id, i18n.text(user_id, str(exc)), group='delete')
 	except limits.Stopped as stop:
 		await waiting(user_id, chat_id, scope, progress, stop, ask)
 	except Exception as e:
 		logging.warning("History unavailable: %s", type(e).__name__)
-		await send_notification(user_id, i18n.text(user_id, 'delete.album') if edges else i18n.text(user_id, 'delete.failed'))
+		await send_notification(user_id, i18n.text(user_id, 'delete.album') if edges else i18n.text(user_id, 'delete.failed'), group='delete')
 
 async def handle_delete_messages(event, db_user_id, count=None, cmd_msg_id=None, start=None):
 	await run_delete(event, db_user_id, count, cmd_msg_id, start=start)

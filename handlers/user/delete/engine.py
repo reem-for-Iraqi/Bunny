@@ -94,7 +94,7 @@ async def execute_delete_units(client, chat, chat_id, user_id, progress, message
 			progress.detach(client)
 	progress.sent = True
 	extra = {'rows': again(progress)} if again and progress.stop else {}
-	notice = asyncio.create_task(send_notification(user_id, progress.summary(user_id=user_id), **extra))
+	notice = asyncio.create_task(send_notification(user_id, progress.summary(user_id=user_id), group='delete', chat_id=chat_id, **extra))
 	try:
 		await asyncio.shield(notice)
 	except asyncio.CancelledError:

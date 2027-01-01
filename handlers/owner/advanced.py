@@ -11,6 +11,7 @@ from utils import ui, localization as i18n
 import config
 
 jobs = set()
+closing = set()
 confirmation = {}
 
 class BackupSetupRequired(ValueError):
@@ -294,7 +295,9 @@ async def apply_restore(event, bot, token):
 		await ui.send_notification(uid, text, urgent=True)
 	finally:
 		if restart:
-			asyncio.create_task(disconnect(bot))
+			task = asyncio.create_task(disconnect(bot))
+			closing.add(task)
+			task.add_done_callback(closing.discard)
 
 
 async def disconnect(bot):

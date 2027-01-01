@@ -3,7 +3,7 @@ import logging
 import secrets
 import time
 from telethon import Button, events
-from managers import limits, process_manager
+from managers import limits, notices, process_manager
 from utils import localization as i18n
 
 LIMIT = 512
@@ -43,6 +43,7 @@ async def press(event):
 	# ضغطات الحساب الواحد متتابعة، فالحذف هنا يضمن تشغيلًا واحدًا.
 	records.pop(token, None)
 	await event.answer()
+	notices.forget(uid, getattr(event, 'message_id', None))
 	try:
 		await event.delete()
 	except Exception as exc:

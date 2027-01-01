@@ -57,12 +57,12 @@ class GuardPaths(screens.ScreenCase):
 		self.bot.get_permissions.return_value = Row(is_creator=False, delete_messages=False)
 		with patch.object(tasks, 'send_notification') as notify:
 			await tasks.run_delete(event, 2, 3, 40)
-			notify.assert_awaited_with(2, lang.text(2, 'delete.permission'))
+			notify.assert_awaited_with(2, lang.text(2, 'delete.permission'), group='delete')
 			event.delete.assert_not_awaited()
 			self.bot.get_permissions.return_value.is_creator = True
 			self.bot.get_messages.side_effect = ValueError
 			await tasks.run_delete(event, 2, None, 40, edges=(40, 52))
-			notify.assert_awaited_with(2, lang.text(2, 'delete.album'))
+			notify.assert_awaited_with(2, lang.text(2, 'delete.album'), group='delete')
 			event.delete.assert_awaited_once()
 		self.bot.delete_messages.assert_not_awaited()
 

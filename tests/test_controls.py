@@ -79,7 +79,7 @@ class Controls(Case):
 		with patch('utils.ui.send_notification', AsyncMock()) as send, patch.object(commands, 'process_delete_command', AsyncMock()) as delete:
 			await client_events._handle_message(event, 2)
 		delete.assert_not_awaited()
-		send.assert_awaited_once()
+		send.assert_not_awaited()
 
 	async def test_interaction(self):
 		state = interaction_reply.InteractionState(['a', 'b'], '', '', None, 8)

@@ -149,7 +149,7 @@ class Workers(Accounts):
 		# انتهاء التفويض يحذف الجلسة المنتهية وحدها ويخبر العضو.
 		self.assertIsNone(await models.get_session(2))
 		self.assertEqual(sessions.stopped[2], 'expired')
-		self.notice.assert_awaited_once_with(2, i18n.text(2, 'start.expired'), urgent=True)
+		self.notice.assert_awaited_once_with(2, i18n.text(2, 'start.expired'), urgent=True, group='account')
 		self.alarm.assert_not_awaited()
 
 	async def test_long_connection_resets_the_retry_delay(self):
@@ -176,7 +176,7 @@ class Workers(Accounts):
 		make.assert_called_once()
 		self.assertEqual(sessions.stopped[2], 'RuntimeError')
 		self.assertEqual(await models.get_session(2), 'demo')
-		self.notice.assert_awaited_once_with(2, i18n.text(2, 'start.connection'), urgent=True)
+		self.notice.assert_awaited_once_with(2, i18n.text(2, 'start.connection'), urgent=True, group='account')
 		self.alarm.assert_awaited_once_with('owner.session_fault', 2)
 
 	async def test_crashed_worker_leaves_the_list_and_keeps_its_reason(self):
@@ -302,7 +302,7 @@ class Logout(Accounts):
 				with patch.object(sessions, 'logout_client', AsyncMock(return_value=outcome)) as logout:
 					await auth.logout_handler(event, 'bot')
 				logout.assert_awaited_once_with(2)
-				notify.assert_awaited_with(2, i18n.text(2, key), urgent=urgent)
+				notify.assert_awaited_with(2, i18n.text(2, key), urgent=urgent, group='account')
 				home.assert_awaited_with(event, 'bot')
 
 

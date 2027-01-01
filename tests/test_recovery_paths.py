@@ -16,7 +16,7 @@ import config
 from database import db, media, models, restore
 from handlers.common import pages
 from handlers.user import auth, block_transfer, monitor, paging, transfer_catchup as catchup, transfer_checks
-from managers import client_events, permissions, process_manager as jobs, session_manager as sessions, startup, watchdog
+from managers import client_events, permissions, notices, process_manager as jobs, session_manager as sessions, startup, watchdog
 from tests import probe_transfer
 from tests.support import Case
 from tests.test_account_lifecycle import Accounts, Client
@@ -150,7 +150,7 @@ class Closed(Accounts):
 				await sessions.start_session(2)
 				await self.reach(lambda: 2 not in sessions.workers)
 				self.assertEqual(make.call_count, 1)
-			self.notice.assert_awaited_once_with(2, i18n.text(2, 'start.' + key), urgent=True)
+			self.notice.assert_awaited_once_with(2, i18n.text(2, 'start.' + key), urgent=True, group='account')
 			self.assertEqual(self.alarm.await_count, int(key != 'expired'))
 			self.assertEqual(sessions.stopped[2], key)
 			self.assertEqual((bool(await models.get_session(2)), (await models.get_settings(2))['is_active']), (linked, active))
@@ -164,7 +164,7 @@ class Closed(Accounts):
 			with patch.object(client_events, 'duplicate', side_effect=errors.AuthKeyDuplicatedError(None)), self.assertLogs(level='ERROR'):
 				await client_events.handle_session_event(event, 2)
 			await self.reach(lambda: self.notice.await_count)
-		self.notice.assert_awaited_once_with(2, i18n.text(2, 'start.duplicated'), urgent=True)
+		self.notice.assert_awaited_once_with(2, i18n.text(2, 'start.duplicated'), urgent=True, group='account')
 		self.assertIsNone(await models.get_session(2))
 		await sessions.finish_worker(2, 'duplicated')
 		self.assertEqual(self.notice.await_count, 1)
@@ -238,24 +238,32 @@ class LatestNotice(Case):
 				await asyncio.wait(tasks, timeout=.001)
 			gate.set()
 			await asyncio.gather(*tasks)
-		self.assertEqual(waits, [3, 3, 3])
+		self.assertEqual([wait for wait in waits if wait != notices.SAVE_DELAY], [3, 3, 3])
 		self.assertEqual(self.bot.send_message.await_count, 2)
 		self.assertIn('2', self.bot.send_message.await_args.args[1])
+
+	async def test_sound_returns_only_after_ten_quiet_minutes(self):
+		loud = []
+		for at, sender in ((0, 9), (300, 9), (899, 9), (1499, 9), (1500, 8), (2098, 9)):
+			self.clock = at
+			await monitor.deliver_notification(2, self.event('x', sender=sender))
+			loud.append(not self.bot.send_message.await_args.kwargs['silent'])
+		self.assertEqual(loud, [True, False, False, True, True, False])
 
 	async def test_failed_cleanup_or_send(self):
 		self.bot.delete_messages.side_effect = OSError
 		for at in (0, 10):
 			self.clock = at
 			await monitor.deliver_notification(2, self.event('x'))
-		self.assertEqual(monitor.last_notice[2, -5, 9]['id'], 101)
+		self.assertEqual(notices.entries[2]['monitor:-5:9']['id'], 101)
 		self.bot.send_message.side_effect = OSError
 		self.clock = 20
 		with self.assertLogs(level='WARNING'):
 			await monitor.deliver_notification(2, self.event('x'))
-		self.assertEqual(monitor.last_notice[2, -5, 9]['id'], 101)
+		self.assertEqual(notices.entries[2]['monitor:-5:9']['id'], 101)
 
 	async def test_withdrawn_permission_ends_the_wait(self):
-		monitor.last_notice[2, -5, 9] = dict(at=0, id=1)
+		monitor.last_sent[2, -5, 9] = 0
 		task = asyncio.create_task(monitor.deliver_notification(2, self.event('x')))
 		await asyncio.sleep(0)
 		task.cancel()
@@ -265,9 +273,9 @@ class LatestNotice(Case):
 
 	async def test_memory_is_bounded(self):
 		monitor.latest.update({number: None for number in range(4096)})
-		monitor.last_notice.update({(0, number): dict(at=0, id=1) for number in range(4096)})
+		monitor.last_sent.update({(0, number): 0 for number in range(4096)})
 		await monitor.deliver_notification(2, self.event('x'))
-		self.assertEqual((len(monitor.latest), len(monitor.last_notice)), (4096, 4096))
+		self.assertEqual((len(monitor.latest), len(monitor.last_sent)), (4096, 4096))
 
 
 class Paging(Case):

@@ -12,5 +12,5 @@ async def process_stop_command(event, db_user_id, clean_text, stop_kw, kind=None
 		except Exception:
 			pass
 	else:
-		await send_notification(db_user_id, i18n.text(db_user_id, 'tasks.none'), topic='tasks.none')
+		await send_notification(db_user_id, i18n.text(db_user_id, 'tasks.none'), topic='tasks.none', group='work')
 	return True

@@ -187,7 +187,7 @@ class PrivateForms(Case):
 			patch.object(auth, 'send_notification') as notify,
 		):
 			await auth.logout_handler(message(), self.bot)
-		notify.assert_awaited_once_with(2, lang.text(2, 'start.unconfirmed'), urgent=True)
+		notify.assert_awaited_once_with(2, lang.text(2, 'start.unconfirmed'), urgent=True, group='account')
 
 	async def test_report_input_empty_invalid_or_offline(self):
 		for link in ['https://t.me/c/0/12', 'https://t.me/test/0', 'https://t.me/test/2147483648']:

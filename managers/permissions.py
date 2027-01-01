@@ -83,7 +83,7 @@ async def require(uid, feature):
 		return True
 	name = i18n.text(uid, 'permissions.' + feature)
 	await ui.send_notification(uid, i18n.text(uid, 'permissions.denied', name=name),
-		topic='permission.' + feature, contact=True)
+		topic='permission.' + feature, contact=True, group='work')
 	return False
 
 

@@ -50,7 +50,7 @@ class Privacy(Case):
 					patch.object(start, 'start_handler') as refresh:
 				actor = Record(sender_id=2)
 				await auth.logout_handler(actor, None)
-			notice.assert_awaited_once_with(2, i18n.text(2, 'start.unconfirmed'), urgent=True)
+			notice.assert_awaited_once_with(2, i18n.text(2, 'start.unconfirmed'), urgent=True, group='account')
 			refresh.assert_awaited_once_with(actor, None)
 		self.assertIsNone(await models.get_session(2))
 		self.assertTrue(await db.fetchone('SELECT 1 FROM sessions WHERE user_id=2 AND logout_pending=1'))
