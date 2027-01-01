@@ -114,7 +114,15 @@
 		"media_size": "This file is too large. The limit is 50 MB.",
 		"member_size": "You have reached your 500 MB file limit. Delete a list you do not need and try again.",
 		"disk_space": "The server does not have enough free space right now. Try again later.",
-		"kept": "You have {count} items."
+		"kept": "You have {count} items.",
+		"items": "Items",
+		"item": "Item {number} of {total}",
+		"delete_item": "Delete item",
+		"item_deleted": "Item deleted.",
+		"changed": "The list changed, so nothing was deleted. This is the current version.",
+		"last_item": "This is the last item. Deleting it means deleting the whole list.",
+		"album": "Album of {count}",
+		"preview_failed": "We could not show the file. You can still delete it here."
 	},
 	"owner": {
 		"partial_backup": "Some media is missing or empty. Available data was saved. Any last complete backup is protected.",

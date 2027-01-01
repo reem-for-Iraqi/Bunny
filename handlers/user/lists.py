@@ -102,6 +102,7 @@ async def manage_list(event: Event, client: Client) -> None:
 	buttons = [
 		[Button.inline(i18n.text(user_id, 'lists.set_active'), f"list_select_{list_id}".encode())],
 		[Button.inline(i18n.text(user_id, 'lists.add_items'), f"list_append_{list_id}".encode())],
+		[Button.inline(i18n.text(user_id, 'lists.items'), f"list_items_{list_id}".encode())],
 		[Button.inline(i18n.text(user_id, 'lists.delete'), f"list_delete_{list_id}".encode())],
 		get_back_button(i18n.text(user_id, 'settings.back'), back_action)
 	]
@@ -161,6 +162,8 @@ async def delete_list(event: Event, client: Client) -> None:
 	row = await models.get_list(list_id, user_id)
 	if not can_edit(row, user_id):
 		return
+	from handlers.user.list_contents import clear_preview
+	await clear_preview(client, user_id)
 	name, notify = await models.remove_list(list_id, user_id, with_name=True)
 	list_notices.start(name, notify)
 	await clear_queues(list_id=list_id)

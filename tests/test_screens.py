@@ -271,7 +271,7 @@ class Lists(ScreenCase):
 		custom, shared = await self.add('mine', 'ab', uid=1), await self.add('ours', uid=1, ready=1)
 		for key, back, count, ready in ((custom, b'lists_custom', 2, 0), (shared, b'lists_ready', 1, 1)):
 			await lists.manage_list(event(1, f'list_manage_{key}'.encode()), self.bot)
-			self.assertEqual(self.rows(), [[f'list_{name}_{key}'.encode()] for name in ('select', 'append', 'delete')] + [[back]])
+			self.assertEqual(self.rows(), [[f'list_{name}_{key}'.encode()] for name in ('select', 'append', 'items', 'delete')] + [[back]])
 			self.assertIsNone(self.shown()[2]['parse_mode'])
 			await lists.append_to_list_start(event(1, f'list_append_{key}'.encode()), self.bot)
 			self.assertEqual(self.text(), t(1, 'lists.ask_content') + '\n\n' + t(1, 'lists.count', count=count))

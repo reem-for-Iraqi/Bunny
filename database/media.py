@@ -30,6 +30,19 @@ def item_paths(item: dict[str, Any] | str) -> Iterator[Any]:
 		for part in parts:
 			yield from item_paths(part)
 
+def unused(conn: sqlite3.Connection, files: set[Path]) -> set[Path]:
+	"""الملفات التي لا تشير إليها أي قائمة باقية."""
+	if files:
+		for content, in conn.execute("SELECT content FROM lists"):
+			files.difference_update(paths(content))
+	return files
+
+
+def replace_content(conn: sqlite3.Connection, list_id: int, user_id: int, before: str, after: str) -> set[Path] | None:
+	changed = conn.execute('UPDATE lists SET content = ? WHERE list_id = ? AND user_id = ? AND content = ?', (after, list_id, user_id, before)).rowcount
+	return unused(conn, set(paths(before))) if changed else None
+
+
 def drop_lists(conn: sqlite3.Connection, user_id: int, list_id: int | None = None) -> tuple[set[Path], dict[str, tuple[Any, ...]]]:
 	sql = "SELECT * FROM lists WHERE user_id = ?"
 	rows = conn.execute(sql, (user_id,)).fetchall()
@@ -46,10 +59,7 @@ def drop_lists(conn: sqlite3.Connection, user_id: int, list_id: int | None = Non
 		files.update(paths(row['content']))
 		conn.execute("UPDATE settings SET active_list_id = NULL WHERE active_list_id = ?", (key,))
 		conn.execute("DELETE FROM lists WHERE list_id = ?", (key,))
-	if files:
-		for content, in conn.execute("SELECT content FROM lists"):
-			files.difference_update(paths(content))
-	return files, notify
+	return unused(conn, files), notify
 
 ORPHAN_AGE = 24 * 3600
 

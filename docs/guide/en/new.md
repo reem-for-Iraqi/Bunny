@@ -17,5 +17,5 @@ A list stores text and media for automatic replies or repeated sending.
 ## Related guides
 
 - [Choose an active list](choose.md)
-- [Add items or delete a list](edit.md)
+- [Add items, delete one item or delete a list](edit.md)
 - [Reply to incoming messages](reply.md)

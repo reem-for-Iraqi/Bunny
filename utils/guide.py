@@ -66,10 +66,10 @@ def bodies(lang: str) -> dict[str, str]:
 	result.update(i18n.messages[lang]['guide_summary'])
 	result['transfer_warning'] = i18n.messages[lang]['settings']['warning']
 	ready, private, check = steps(lang, 'choose')
-	add, remove, after = steps(lang, 'edit')
+	add, item, remove, after = steps(lang, 'edit')
 	_, pause, logout, verify = steps(lang, 'logout')
 	result.update(choose=ready + '\n' + check, private=private + '\n' + check,
-		edit=add, remove_list=remove + '\n' + after, pause=pause, logout=logout + '\n' + verify)
+		edit=add, remove_list=item + '\n' + remove + '\n' + after, pause=pause, logout=logout + '\n' + verify)
 	result['interval'] = steps(lang, 'speed')[0]
 	result['mute_reply'] = steps(lang, 'mute')[0]
 	return result

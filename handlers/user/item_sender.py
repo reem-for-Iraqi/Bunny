@@ -82,8 +82,7 @@ async def send_item(client: Client, chat_id: int, item: dict[str, Any] | str, pr
 	if parsed['type'] != 'sticker':
 		caption = parsed.get('caption', '')
 		options.update(parse_mode=parse_mode, caption=f"{mention_text}{prefix}{caption}{suffix}".strip() or None)
-	await send_media(client, chat_id, parsed, options, valid)
-	return None
+	return await send_media(client, chat_id, parsed, options, valid)
 
 
 STALE = (errors.FileReferenceExpiredError, errors.FileReferenceInvalidError, errors.FileReferenceEmptyError)
@@ -144,4 +143,4 @@ async def send_media(client: Client, chat_id: int, item: dict[str, Any], options
 		upload['attributes'][-1].stickerset = types.InputStickerSetEmpty()
 		message = await client.send_file(chat_id, str(path), **upload, **options)
 	media_cache.remember(key, message)
-	return None
+	return message

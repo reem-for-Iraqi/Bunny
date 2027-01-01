@@ -15,7 +15,7 @@ Start with the first page or choose a feature. For offline search, download the 
 
 - [Create a private list](new.md)
 - [Choose an active list](choose.md)
-- [Add items or delete a list](edit.md)
+- [Add items, delete one item or delete a list](edit.md)
 
 ## Sending and replies
 

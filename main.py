@@ -23,6 +23,7 @@ from handlers.owner.members import register_owner_handlers
 from handlers.user import confirmation, monitor, redo
 from handlers.user.auth import register_auth_handlers
 from handlers.user.block_transfer import register_block_transfer_handlers
+from handlers.user.list_contents import register_list_contents
 from handlers.user.lists import register_lists_handlers
 from handlers.user.monitor import register_monitor_handlers
 from handlers.user.mute import register_mute_handlers
@@ -163,6 +164,7 @@ def register(bot: Client) -> None:
 	register_auth_handlers(bot)
 	register_settings_handlers(bot)
 	register_lists_handlers(bot)
+	register_list_contents(bot)
 	register_owner_handlers(bot)
 	register_commands_handlers(bot)
 	register_mute_handlers(bot)

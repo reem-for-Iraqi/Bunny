@@ -108,6 +108,18 @@ async def update_list(list_id: int, user_id: int, name: str, content_list: list[
 	finally:
 		_versions.pop(list_id, None)
 
+async def replace_content(list_id: int, user_id: int, before: str, items: list[Any]) -> bool:
+	"""البند 37: يحفظ العناصر إذا لم تتغير القائمة منذ عرضها، ويحذف الملفات التي لم تعد مستخدمة."""
+	# دورة جارية تحمل نسختها من القائمة، فيبقى ملفها لها ويزيله تنظيف الإقلاع.
+	busy = list_id in _versions
+	files = await db.run(lambda conn: media.replace_content(conn, list_id, user_id, before, json.dumps(items, ensure_ascii=False)))
+	if files is None:
+		return False
+	_versions.pop(list_id, None)
+	if not busy:
+		media.cleanup(files, user_id)
+	return True
+
 async def remove_list(list_id: int, user_id: int, with_name: bool = False) -> list[int] | tuple[str | None, tuple[int, ...]]:
 	files, notify = await db.run(lambda conn: media.drop_lists(conn, user_id, list_id))
 	_versions.pop(list_id, None)

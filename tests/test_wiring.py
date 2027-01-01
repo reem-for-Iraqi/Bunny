@@ -14,7 +14,7 @@ import main
 from database import db, models, restore
 from handlers.common import guide, start
 from handlers.owner import advanced, backup_job, commands, members
-from handlers.user import auth, block_transfer, draft_downloads, lists, monitor, monitor_notices, mute, settings
+from handlers.user import auth, block_transfer, draft_downloads, list_contents, lists, monitor, monitor_notices, mute, settings
 from handlers.user.report import REPORT_COMMENT, REPORT_LINKS, flow
 from managers import backups, client_events, event_info, health, linking, list_notices, ownership, permissions, profile, recovery
 from managers import session_manager as sessions
@@ -94,7 +94,8 @@ BUTTONS = [
 	(b'lists_custom_create', lists, 'create_list_start'), (b'list_save', lists, 'save_list'),
 	(b'list_save_partial', lists, 'save_list'), (b'list_manage_4', lists, 'manage_list'),
 	(b'list_append_4', lists, 'append_to_list_start'), (b'list_select_4', lists, 'select_list'),
-	(b'list_delete_4', lists, 'delete_list'),
+	(b'list_delete_4', lists, 'delete_list'), (b'list_items_4', list_contents, 'open_items'),
+	(b'list_item_4_1_' + b'a' * 12, list_contents, 'view_item'), (b'list_drop_4_1_' + b'a' * 12, list_contents, 'drop_item'),
 	(b'owner_members', members, 'members_dashboard'), (b'member_add', members, 'add_member_start'),
 	*((f'member_{action}_7'.encode(), members, 'member_manage')
 		for action in ('show', 'reset', 'perms', 'remove', 'pause', 'resume', 'purge', 'confirm')),

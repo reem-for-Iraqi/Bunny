@@ -2,7 +2,7 @@
 from telethon import events
 
 from handlers.owner import advanced, advanced_view, members, restore_screen
-from handlers.user import lists, monitor, mute, paging
+from handlers.user import list_contents, lists, monitor, mute, paging
 from utils.kinds import Client, Event
 
 
@@ -16,7 +16,7 @@ async def backups(event: Event, client: Client) -> None:
 
 
 SCREENS = {
-	'ready': lists.view_ready_lists, 'custom': lists.view_custom_lists, 'muted': mute.mute_dashboard,
+	'ready': lists.view_ready_lists, 'custom': lists.view_custom_lists, 'items': list_contents.view_items, 'muted': mute.mute_dashboard,
 	'monitor': monitor.monitor_dashboard, 'members': members.members_dashboard, 'perms': members.member_permissions,
 	'policy': policy, 'backups': backups,
 }
