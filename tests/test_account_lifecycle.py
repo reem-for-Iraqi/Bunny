@@ -350,7 +350,7 @@ class Removal(screens.ScreenCase):
 		with patch.object(permissions, 'clear_member', AsyncMock(side_effect=OSError)), patch.object(members, 'send_notification', AsyncMock()) as notice, \
 				patch.object(sessions, 'logout_client', AsyncMock()), self.assertLogs(level='WARNING'):
 			await self.confirm()
-		notice.assert_awaited_once_with(1, i18n.text(1, 'owner.purge_restrictions', target=2), urgent=True)
+		notice.assert_awaited_once_with(1, i18n.text(1, 'owner.purge_restrictions', name='member'), urgent=True)
 		self.assertIsNone(await models.get_user(2))
 		self.assertIn((2, 'send'), permissions.member_restricted)
 

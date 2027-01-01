@@ -355,7 +355,7 @@ class Tasks(Case):
 		task = jobs.process_for(2, 1)
 		self.assertEqual(await jobs.stop(2, 1, 'kick'), 0)
 		self.assertEqual(await jobs.stop(2, 1), 1)
-		self.notice.assert_awaited_once_with(2, i18n.text(2, 'delete.before', chat=1), group='delete', chat_id=1)
+		self.notice.assert_awaited_once_with(2, i18n.text(2, 'delete.before'), group='delete', chat_id=1)
 		await jobs.report_stopped(2, [(1, task)])
 		self.notice.assert_awaited_once()
 		done = asyncio.create_task(asyncio.sleep(0))

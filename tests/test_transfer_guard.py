@@ -526,7 +526,7 @@ class Guard(Setup):
 				self.assertIsNone(transfer_checks.warn(msg))
 			self.assertIsNone(transfer_checks.warn(msg))
 			await asyncio.gather(*asyncio.all_tasks() - {asyncio.current_task()})
-			notice_.assert_awaited_once_with(1, i18n.text(1, 'block_transfer.unclassified', count=2, id=5), urgent=True)
+			notice_.assert_awaited_once_with(1, i18n.text(1, 'block_transfer.unclassified'), urgent=True)
 
 	def test_rejection_button_must_be_plain(self):
 		def markup(*buttons, rows=1):

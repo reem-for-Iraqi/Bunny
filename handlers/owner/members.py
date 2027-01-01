@@ -9,10 +9,11 @@ import config
 from database import models
 from handlers.owner import member_accounts
 from handlers.user import paging
+from utils import links
 from utils import localization as i18n
 from utils.kinds import Client, Event, Row
 from utils.setup_env import numeric_id
-from utils.ui import get_back_button, get_data, get_state, send_notification, send_or_edit, set_state, styled_button
+from utils.ui import get_back_button, get_data, get_state, send_notification, send_or_edit, set_state, show_linked, styled_button
 
 
 async def members_dashboard(event: Event, client: Client) -> None:
@@ -89,6 +90,12 @@ async def add_member_process(event: Event, client: Client) -> None:
 		await member_error(event, client, 'owner.lookup_error')
 
 
+async def member_name(target: int) -> str:
+	"""اسم العضو كرابط لحسابه. الرقم يظهر فقط إذا لم يُحفظ له اسم."""
+	row = await models.get_user(target)
+	return links.marked((row and row['username']) or str(target), target)
+
+
 async def confirm_purge(event: Event, client: Client, target: int, token: str | None) -> Any:
 	uid = event.sender_id
 	data = get_data(uid)
@@ -96,6 +103,7 @@ async def confirm_purge(event: Event, client: Client, target: int, token: str | 
 			or target != data.get('target') or time.monotonic() >= data['expires']):
 		return await event.answer(i18n.text(uid, 'owner.purge_expired'))
 	set_state(uid, None)
+	name = await member_name(target)
 	async with client.gate(target):
 		removed = await member_accounts.purge_member(target)
 	if not removed:
@@ -107,7 +115,7 @@ async def confirm_purge(event: Event, client: Client, target: int, token: str | 
 		await permissions.clear_member(target)
 	except Exception as exc:
 		logging.warning('Member restrictions kept: %s', type(exc).__name__)
-		await send_notification(uid, i18n.text(uid, 'owner.purge_restrictions', target=target), urgent=True)
+		await send_notification(uid, i18n.text(uid, 'owner.purge_restrictions', name=name), urgent=True)
 	await members_dashboard(event, client)
 	return None
 
@@ -125,9 +133,9 @@ async def member_permissions(event: Event, client: Client, target: int) -> None:
 		if feature in permissions.restricted:
 			label += ' \u00b7 ' + i18n.text(uid, 'owner.perms_central')
 		rows.append(Button.inline(label, f'member_perm_{target}_{feature}'.encode()))
-	text, buttons = paging.layout(uid, f'perms-{target}', i18n.text(uid, 'owner.perms_title', target=target), rows,
+	text, buttons = paging.layout(uid, f'perms-{target}', i18n.text(uid, 'owner.perms_title', name=await member_name(target)), rows,
 		after=[get_back_button(i18n.text(uid, 'settings.back'), f'member_show_{target}'.encode())], width=2)
-	await send_or_edit(event, client, text, buttons, parse_mode=None)
+	await show_linked(event, client, text, buttons)
 
 
 async def perm_action(event: Event, client: Client, target: int, tokens: list[str]) -> Any:
@@ -170,7 +178,7 @@ async def member_card(event: Event, client: Client, target: int, row: Row) -> An
 		[Button.inline(i18n.text(event.sender_id, 'owner.perms_btn'), f'member_perms_{target}'.encode())],
 		get_back_button(i18n.text(event.sender_id, 'settings.return'), b'owner_members')
 	]
-	return await send_or_edit(event, client, f"{row['username'] or ''} · {target}", buttons, parse_mode=None)
+	return await show_linked(event, client, i18n.text(event.sender_id, 'owner.card', name=await member_name(target)), buttons)
 
 
 async def ask_purge(event: Event, client: Client, target: int) -> Any:
@@ -179,7 +187,7 @@ async def ask_purge(event: Event, client: Client, target: int) -> Any:
 	set_state(uid, 'member_purge', dict(target=target, token=token, expires=time.monotonic()+60))
 	buttons = [[styled_button(i18n.text(uid, 'owner.confirm'), f'member_confirm_{target}_{token}'.encode(), bg_danger=True)],
 		get_back_button(i18n.text(uid, 'settings.back'), f'member_show_{target}'.encode())]
-	return await send_or_edit(event, client, i18n.text(uid, 'owner.question', target=target), buttons)
+	return await show_linked(event, client, i18n.text(uid, 'owner.question', name=await member_name(target)), buttons)
 
 
 async def change_access(event: Event, client: Client, target: int, action: str) -> None:

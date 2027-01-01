@@ -77,6 +77,17 @@ async def send_or_edit(event: events.NewMessage.Event | events.CallbackQuery.Eve
 	return msg
 
 
+async def show_linked(event: Any, client: TelegramClient, text: str, buttons: list | None = None) -> Any:
+	"""شاشة فيها اسم كرابط. إذا رفض تيليجرام الرابط تظهر الشاشة نفسها والاسم نص عادي."""
+	from utils import links
+	try:
+		return await send_or_edit(event, client, text, buttons, **links.options(text))
+	except errors.BadRequestError:
+		if not getattr(text, 'marks', ()):
+			raise
+	return await send_or_edit(event, client, text, buttons, parse_mode=None)
+
+
 async def remove_stale(client: Client, user_id: int, message_id: int) -> bool:
 	if not client:
 		return False

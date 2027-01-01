@@ -405,16 +405,31 @@ class Members(ScreenCase):
 		for paused, action in ((0, b'member_pause_2'), (1, b'member_resume_2')):
 			await models.db.execute('UPDATE users SET is_paused=? WHERE user_id=2', (paused,))
 			await members.member_manage(event(1, b'member_show_2'), self.bot)
-			self.assertEqual((self.text(), self.rows()), ('member · 2', [[b'member_remove_2'], [b'member_purge_2'], [action], [b'member_perms_2'], [b'owner_members']]))
+			self.assertEqual((self.text(), self.rows()), ('إدارة العضوية: member', [[b'member_remove_2'], [b'member_purge_2'], [action], [b'member_perms_2'], [b'owner_members']]))
 			self.assertEqual(colours(self.shown()[1]), {b'member_remove_2': 'bg_danger', b'member_purge_2': 'bg_danger'})
 		with patch.object(members, 'time', Record(monotonic=lambda: 100)):
 			await members.member_manage(event(1, b'member_purge_2'), self.bot)
 		token = ui.get_data(1)['token']
 		self.assertRegex(token, r'^[0-9a-f]{24}$')
 		self.assertEqual(self.rows(), [[f'member_confirm_2_{token}'.encode()], [b'member_show_2']])
-		self.assertEqual(self.text(), t(1, 'owner.question', target=2))
+		self.assertEqual(self.text(), 'حذف بيانات member نهائيًا؟ اللي ينحذف ما يرجع.')
+		mark, = self.shown()[2]['formatting_entities']
+		self.assertEqual((mark.offset, mark.length, mark.user_id.user_id), (11, 6, 2))
 		self.assertEqual(ui.get_data(1)['expires'], 160)
 		self.assertEqual(colours(self.shown()[1]), {f'member_confirm_2_{token}'.encode(): 'bg_danger'})
+
+	async def test_refused_or_missing_name_still_shows_the_member(self):
+		self.bot.edit_message.side_effect = errors.BadRequestError(None, 'USER_ID_INVALID')
+		self.bot.send_message.side_effect = [errors.BadRequestError(None, 'USER_ID_INVALID'), Record(id=5)]
+		await members.member_manage(event(1, b'member_perms_2'), self.bot)
+		first, second = self.bot.send_message.await_args_list
+		self.assertEqual((first.args[1], second.args[1]), ('صلاحيات member، اضغط الميزة لتغييرها:',) * 2)
+		self.assertEqual((len(first.kwargs['formatting_entities']), second.kwargs['parse_mode'], first.kwargs['buttons']), (1, None, second.kwargs['buttons']))
+		self.bot.send_message.side_effect = errors.BadRequestError(None, 'x')
+		with self.assertRaises(errors.BadRequestError):
+			await ui.show_linked(event(1), self.bot, 'plain')
+		await models.db.execute('UPDATE users SET username=NULL WHERE user_id=2')
+		self.assertEqual(await members.member_name(2), '2')
 
 	async def test_individual_permission_screen(self):
 		permissions.restricted.add('kick')

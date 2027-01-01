@@ -102,7 +102,7 @@ class Permissions(Case):
 		from handlers.owner import members
 		row = dict(username="member", is_paused=0, is_approved=1)
 		e = Record(sender_id=config.OWNER_ID, data=b"member_perms_2", answer=AsyncMock())
-		with patch.object(members.models, "get_user", AsyncMock(return_value=row)), patch.object(members, "send_or_edit", AsyncMock()) as show:
+		with patch.object(members.models, "get_user", AsyncMock(return_value=row)), patch.object(members, "show_linked", AsyncMock()) as show:
 			await members.member_manage(e, self.bot)
 			buttons = show.await_args.args[3]
 			rows = buttons[:-1]
@@ -223,11 +223,11 @@ class Permissions(Case):
 		users = [dict(user_id=2, username='member', is_paused=0, is_approved=1)]
 		press = Record(sender_id=config.OWNER_ID, data=b'member_show_2', answer=AsyncMock())
 		row = dict(username='member', is_paused=0, is_approved=1)
-		with patch.object(members.models, 'get_user', AsyncMock(return_value=row)), patch.object(members.models, 'get_all_users', AsyncMock(return_value=users)), patch.object(members, 'send_or_edit', AsyncMock()) as show, patch.object(policy, 'store_clear') as clear:
+		with patch.object(members.models, 'get_user', AsyncMock(return_value=row)), patch.object(members.models, 'get_all_users', AsyncMock(return_value=users)), patch.object(members, 'show_linked', AsyncMock()) as show, patch.object(policy, 'store_clear') as clear:
 			await members.member_manage(press, self.bot)
 		self.assertIn((2, 'mute'), policy.member_restricted)
 		clear.assert_not_called()
-		self.assertEqual(show.await_args.args[2], 'member · 2')
+		self.assertEqual(show.await_args.args[2], 'إدارة العضوية: member')
 
 	async def test_stale_reset_keeps_unrestricted_member(self):
 		# R03: إجراء تصفير قديم على عضو بلا قيود لا يغيّر شيئاً.

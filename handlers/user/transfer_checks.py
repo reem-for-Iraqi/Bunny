@@ -1,4 +1,5 @@
 import asyncio
+import logging
 import re
 import unicodedata
 from typing import Any
@@ -19,15 +20,16 @@ templates = {
 }
 
 def warn(msg: Any) -> None:
-	"""تنبيه المالك عند تعذّر تصنيف إشعار رسمي: عدّاد منذ آخر تشغيل ومعرّف الرسالة فقط."""
+	"""تنبيه المالك عند تعذّر تصنيف إشعار رسمي. الرقم والعدد للمبرمج في السجل وحده."""
 	global unclassified
 	unclassified += 1
+	logging.warning('Unclassified transfer notice %s, count since start %s', msg.id, unclassified)
 	owner = config.OWNER_ID
 	if not owner:
 		return None
 	try:
 		asyncio.get_running_loop().create_task(
-			send_notification(owner, i18n.text(owner, 'block_transfer.unclassified', count=unclassified, id=msg.id), urgent=True)
+			send_notification(owner, i18n.text(owner, 'block_transfer.unclassified'), urgent=True)
 		)
 	except (RuntimeError, KeyError):
 		pass
