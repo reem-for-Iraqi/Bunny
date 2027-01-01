@@ -7,7 +7,7 @@ from telethon import types
 from database import models
 from handlers.owner import commands as owner
 from handlers.user import interaction_reply, settings, stop_cmd
-from handlers.user.delete import commands
+from handlers.user.delete import commands, replies
 from managers import client_events, event_info, keywords
 from managers import process_manager as manager
 from tests.support import Case
@@ -38,7 +38,7 @@ class Commands(Case):
 			self.assertFalse(manager.is_running(2, m.chat_id))
 			self.assertNotIn((2, m.chat_id), commands.range_starts)
 			m.reply_to.reply_to_peer_id = m.peer_id
-			self.assertFalse(commands.external_reply(e))
+			self.assertFalse(replies.external_reply(e))
 
 	async def test_conflict(self):
 		e = Record(sender_id=1, message=Record(text='delete 2\nstop'), delete=AsyncMock(), client=AsyncMock())

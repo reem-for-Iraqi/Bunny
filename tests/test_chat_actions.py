@@ -10,7 +10,7 @@ from telethon import errors, types
 import config
 from database import exclusions, models
 from handlers.user import interaction_reply, kick_all, list_items, mention_cmd, monitor, monitor_notices, mute, mute_cmd, mute_confirm, mute_incoming, mute_order, reply_target, stop_cmd
-from handlers.user.delete import checks, commands, engine, scan
+from handlers.user.delete import checks, commands, engine, replies, scan
 from handlers.user.delete import progress as reports
 from handlers.user.delete import tasks as deletion
 from managers import client_events, command_router, event_info, permissions
@@ -196,13 +196,69 @@ class Deletion(Actions):
 		await self.command(chat, 'delme')
 		self.assertEqual(chat.left, [])
 
-	async def test_reply_limits_person_and_includes_that_message(self):
+	async def test_reply_deletes_everyone_from_that_message_on(self):
 		chat = Chat(message(uid, OTHER if uid % 2 else 7) for uid in range(1, 9))
 		await self.command(chat, 'delete', reply=3)
-		self.assertEqual(chat.left, [1, 2, 4, 6, 8])
+		self.assertEqual(chat.left, [1, 2])
 		chat = Chat(message(uid) for uid in range(1, 9))
 		await self.command(chat, 'delete 2', reply=5)
 		self.assertEqual(chat.left, [1, 2, 3, 6, 7, 8])
+
+	async def test_range_started_by_a_reply_covers_everyone(self):
+		chat = Chat(message(uid, OTHER if uid % 2 else 7) for uid in range(1, 9))
+		await self.command(chat, 'delstart', uid=20, reply=3)
+		await self.command(chat, 'delend', uid=21, reply=6)
+		self.assertEqual(chat.left, [1, 2, 7, 8])
+
+	async def test_one_person_everywhere_or_by_count(self):
+		for text, left in (('deluser', [2, 4, 6, 8]), ('DelUser 2', [1, 2, 3, 4, 6, 8]), ('deluser 99', [2, 4, 6, 8])):
+			chat = Chat(message(uid, OTHER if uid % 2 else 7) for uid in range(1, 9))
+			self.assertIs(await self.command(chat, text, reply=3), True)
+			self.assertEqual(chat.left, left)
+
+	async def test_one_person_needs_a_known_reply(self):
+		for reply, key in ((None, 'user_reply'), (50, 'user_unknown')):
+			chat = Chat(message(uid) for uid in (1, 2, 3))
+			self.assertIs(await self.command(chat, 'deluser', reply=reply), True)
+			self.assertEqual(chat.left, [1, 2, 3])
+			self.assertEqual(self.notices[-1], i18n.text(ME, 'delete.' + key))
+
+	async def test_person_command_follows_range_permission_and_its_topic(self):
+		permissions.member_restricted.add((ME, 'delete_all'))
+		chat = Chat([message(1), message(2, topic=11), message(3, topic=12), message(4, sender=7, topic=11)], forum=True)
+		await self.command(chat, 'deluser', reply=2, topic=11)
+		self.assertEqual(chat.left, [1, 3, 4])
+		permissions.member_restricted.add((ME, 'delete_range'))
+		await self.command(chat, 'deluser', reply=3, topic=12)
+		self.assertTrue({1, 3, 4} <= set(chat.left))
+
+	async def test_general_topic_reply_and_count(self):
+		def rows():
+			return [message(1), message(2, topic=11), message(3, sender=7), message(4), message(5, topic=11)]
+		for text, reply, left in (('delete', 3, [1, 2, 5]), ('delete 1', 3, [1, 2, 4, 5]), ('deluser', 4, [2, 3, 5]), ('delete', None, [2, 5])):
+			chat = Chat(rows(), forum=True)
+			await self.command(chat, text, reply=reply)
+			self.assertEqual(chat.left, left, text)
+
+	async def test_reply_covering_the_history_needs_full_permission(self):
+		service = message(1)
+		service.action = object()
+		permissions.member_restricted.add((ME, 'delete_all'))
+		for rows, reply, deleted in (((1, 2, 3), 1, False), ((1, 2, 3), 2, True)):
+			chat = Chat(message(uid) for uid in rows)
+			await self.command(chat, 'delete', reply=reply)
+			self.assertEqual(len(chat.left) < 3, deleted)
+		chat = Chat([service, message(2), message(3)])
+		await self.command(chat, 'delete', reply=2)
+		self.assertEqual(chat.left, [1, 2, 3])
+		chat = Chat(message(uid) for uid in (1, 2, 3))
+		await self.command(chat, 'delstart', uid=20, reply=1)
+		await self.command(chat, 'delend', uid=21, reply=2)
+		self.assertEqual(chat.left, [3])
+		with patch.object(scan, 'messages_in_range', side_effect=OSError), self.assertLogs(level='WARNING'):
+			self.assertIs(await scan.covers_all(chat, CHAT, 2, 9, 9), True)
+		with patch.object(scan, 'SCAN_LIMIT', 1):
+			self.assertIs(await scan.covers_all(Chat([service, message(5)]), CHAT, 4, 9, 9), True)
 
 	async def test_unknown_reply_author_deletes_only_the_command(self):
 		for text in ('delete', 'delstart'):
@@ -214,8 +270,8 @@ class Deletion(Actions):
 
 	async def test_reply_from_another_chat_is_refused(self):
 		chat = Chat([message(1)])
-		original = commands.external_reply
-		with patch.object(commands, 'external_reply', return_value=True):
+		original = replies.external_reply
+		with patch.object(replies, 'external_reply', return_value=True):
 			self.assertIs(await self.command(chat, 'delete', reply=1), True)
 		self.assertEqual(self.notices, [i18n.text(ME, 'delete.same')])
 		self.assertEqual(chat.left, [1, 100])
@@ -277,7 +333,6 @@ class Deletion(Actions):
 		chat = Chat(rows, forum=True)
 		await self.command(chat, 'delete')
 		self.assertEqual(chat.left, list(range(1, 7)))
-		self.assertEqual(self.notices[-1], i18n.text(ME, 'delete.topic'))
 		chat = Chat(rows, forum=True)
 		await self.command(chat, 'delstart', uid=20, topic=11)
 		self.assertTrue(commands.range_starts)

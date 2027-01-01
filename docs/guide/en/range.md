@@ -2,7 +2,7 @@
 
 # Delete between two messages
 
-Select a range that includes both the first and last message.
+Select a range that includes both the first and last message, and everyone’s messages between them.
 
 > [!WARNING]
 > Stopping cannot recover deleted messages. Check the count in the confirmation first.

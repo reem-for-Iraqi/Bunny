@@ -56,11 +56,18 @@ async def get_settings(user_id: int | None) -> Row:
 	return {'repeat_list': 0, **dict(row)} if row else None
 
 
-def write_repeat_settings(conn: sqlite3.Connection, sql: str, values: tuple[Any, ...]) -> None:
-	# Optional extension. The portable archive validator still accepts pre-toggle settings.
+# Optional extensions, added on first use. The portable archive validator still accepts older databases.
+OPTIONAL = {
+	'repeat_list': ('settings', 'repeat_list BOOLEAN NOT NULL DEFAULT 0'),
+	'delete_user_keyword': ('commands', 'delete_user_keyword TEXT'),
+}
+
+
+def write_optional(conn: sqlite3.Connection, name: str, sql: str, values: tuple[Any, ...]) -> None:
 	from database.migration import columns
-	if 'repeat_list' not in columns(conn, 'settings'):
-		conn.execute('ALTER TABLE settings ADD COLUMN repeat_list BOOLEAN NOT NULL DEFAULT 0')
+	table, definition = OPTIONAL[name]
+	if name not in columns(conn, table):
+		conn.execute(f'ALTER TABLE {table} ADD COLUMN {definition}')
 	conn.execute(sql, values)
 
 
@@ -72,7 +79,7 @@ async def update_settings(user_id: int, **kwargs: Any) -> None:
 	values.append(user_id)
 	sql = f"UPDATE settings SET {set_clause} WHERE user_id = ?"
 	if 'repeat_list' in kwargs:
-		await db.run(lambda conn: write_repeat_settings(conn, sql, tuple(values)))
+		await db.run(lambda conn: write_optional(conn, 'repeat_list', sql, tuple(values)))
 	else:
 		await db.execute(sql, tuple(values))
 
@@ -131,14 +138,22 @@ async def get_commands() -> Row:
 	row = await db.cached("SELECT * FROM commands LIMIT 1")
 	if not row:
 		return None
-	return {k: row[k] for k in row.keys()}
+	values = {k: row[k] for k in row.keys()}
+	# البند 218: عمود اختياري. كلمته الافتراضية لا تأخذ كلمة خصصها المالك لأمر آخر.
+	if 'delete_user_keyword' not in values and 'deluser' not in [str(word).strip().lower() for word in values.values()]:
+		values['delete_user_keyword'] = 'deluser'
+	return values
 
 async def update_commands(**kwargs: Any) -> None:
 	if not kwargs:
 		return
 	set_clause = ", ".join([f"{k} = ?" for k in kwargs.keys()])
 	values = list(kwargs.values())
-	await db.execute(f"UPDATE commands SET {set_clause}", tuple(values))
+	sql = f"UPDATE commands SET {set_clause}"
+	if 'delete_user_keyword' in kwargs:
+		await db.run(lambda conn: write_optional(conn, 'delete_user_keyword', sql, tuple(values)))
+	else:
+		await db.execute(sql, tuple(values))
 
 async def add_muted_user(db_user_id: int, chat_id: int, chat_name: str, target_user_id: int | None, target_user_name: str) -> None:
 	await db.execute("""INSERT INTO muted_users (db_user_id, chat_id, chat_name, target_user_id, target_user_name)

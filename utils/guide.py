@@ -14,7 +14,7 @@ GROUPS = {
 	'settings': ('start.settings_btn', ('language', 'interval', 'random', 'reply_status', 'mute_reply', 'transfer_warning', 'online')),
 	'lists': ('start.lists_btn', ('new', 'choose', 'private', 'edit', 'remove_list', 'global')),
 	'account': ('guide.account', ('stop', 'pause', 'logout')),
-	'chats': ('guide.chats', ('former', 'exclude', 'mine')),
+	'chats': ('guide.chats', ('former', 'exclude', 'person', 'mine')),
 	'admin': ('advanced.title', ('members', 'permissions', 'advanced', 'restore', 'health', 'halt')),
 }
 OWNER = {'global', *GROUPS['admin'][1]}
@@ -25,11 +25,11 @@ TITLES = {
 	'private': 'lists.custom_lists', 'edit': 'lists.add_items', 'remove_list': 'lists.delete',
 	'global': 'lists.create_ready', 'stop': 'start.stop_all_btn', 'pause': 'start.toggle_off_btn',
 	'logout': 'start.logout_btn', 'former': 'block_transfer.contact', 'exclude': 'permissions.exclude',
-	'mine': 'permissions.delete_own', 'members': 'start.manage_members_btn',
+	'mine': 'permissions.delete_own', 'person': 'owner.cmd_btn_deluser', 'members': 'start.manage_members_btn',
 	'permissions': 'advanced.permissions', 'advanced': 'advanced.save', 'restore': 'advanced.restore',
 	'health': 'advanced.health', 'halt': 'advanced.stop',
 }
-COMMANDS = {'stop': 'stop_keyword', 'delexclude': 'delete_exclude_keyword', 'delme': 'delete_me_keyword'}
+COMMANDS = {'stop': 'stop_keyword', 'delexclude': 'delete_exclude_keyword', 'delme': 'delete_me_keyword', 'deluser': 'delete_user_keyword'}
 
 
 def label(lang: str, key: str) -> str:
@@ -62,7 +62,7 @@ def steps(lang: str, slug: str) -> list[str]:
 def bodies(lang: str) -> dict[str, str]:
 	if lang not in ('ar', 'en'):
 		raise ValueError('Unknown language')
-	result = {key: source(lang, key) for key in ('exclude', 'mine')}
+	result = {key: source(lang, key) for key in ('exclude', 'person', 'mine')}
 	result.update(i18n.messages[lang]['guide_summary'])
 	result['transfer_warning'] = i18n.messages[lang]['settings']['warning']
 	ready, private, check = steps(lang, 'choose')

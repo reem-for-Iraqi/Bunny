@@ -80,13 +80,12 @@ class GuardPaths(screens.ScreenCase):
 		with patch.object(deletion, 'handle_delete_range') as run:
 			await deletion.process_delete_command(event, 2, {}, True)
 			await jobs.active_processes[2][7]
-			run.assert_awaited_once_with(event, 2, 10, 20, cmd_msg_id=20, target_id=9)
+			run.assert_awaited_once_with(event, 2, 10, 20, cmd_msg_id=20)
 		event.message.message = 'delstart'
 		try:
 			await deletion.process_delete_command(event, 2, {}, True)
 			self.assertEqual(deletion.range_starts[2, 7][0], 10)
-			# R01: المستهدف والموضوع يُخزَّنان معاً مع الحدّ.
-			self.assertEqual(deletion.range_targets[2, 7]['target'], 9)
+			self.assertEqual(deletion.range_targets[2, 7], dict(topic=None, bounds=[]))
 		finally:
 			deletion.forget((2, 7))
 

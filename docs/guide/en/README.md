@@ -40,6 +40,7 @@ Start with the first page or choose a feature. For offline search, download the 
 
 - [Protect a message from deletion](exclude.md)
 - [Delete by count or reply](delete.md)
+- [Delete one person’s messages](person.md)
 - [Delete your own messages](mine.md)
 - [Delete between two messages](range.md)
 - [Remove group members](kick.md)

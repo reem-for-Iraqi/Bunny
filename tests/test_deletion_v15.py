@@ -58,7 +58,7 @@ class Deletion(Case):
 		self.assertEqual(client.add_event_handler.call_count, 1)
 
 	async def test_verified_album_start_and_mismatched_replacement(self):
-		from handlers.user.delete import commands
+		from handlers.user.delete import commands, replies
 		event = Record(chat_id=10, client=self.client, delete=AsyncMock(),
 			message=Record(id=120, message='delstart', reply_to_msg_id=106),
 			get_reply_message=AsyncMock(return_value=self.client.data[106]))
@@ -70,7 +70,7 @@ class Deletion(Case):
 			event.message = Record(id=122, message='delend', reply_to_msg_id=None)
 			await commands.process_delete_command(event, 2, {}, True)
 			await manager.active_processes[key[0]][key[1]]
-			run.assert_awaited_once_with(event, 2, 105, 122, cmd_msg_id=122, target_id=2)
+			run.assert_awaited_once_with(event, 2, 105, 122, cmd_msg_id=122)
 		event.message = Record(id=123, message='delstart', reply_to_msg_id=106)
 		for reply in (Record(id=106,chat_id=11), Record(id=109), Record(id=106,grouped_id=88)):
 			commands.remember(key, 10)
@@ -79,7 +79,7 @@ class Deletion(Case):
 			self.assertNotIn(key, commands.range_starts)
 		with patch.object(self.client, 'get_messages', AsyncMock(side_effect=ValueError)):
 			event.get_reply_message.return_value = self.client.data[106]
-			self.assertIs(await commands.reply_sender(event, []), commands.UNRESOLVED)
+			self.assertIs(await replies.reply_sender(event, []), replies.UNRESOLVED)
 
 	async def test_album_is_one_history_unit_and_sender_filter_is_local(self):
 		client = History(3, (1, 2, 3))
@@ -157,13 +157,14 @@ class Deletion(Case):
 
 	async def test_topic_reference_is_not_a_reply(self):
 		from handlers.user.delete import commands as delete_commands
+		from handlers.user.delete import replies
 		header = Record(reply_to_msg_id=100, reply_to_top_id=100, forum_topic=True)
 		event = Record(message=Record(id=105, reply_to=header, reply_to_msg_id=100))
-		self.assertIsNone(delete_commands.reply_target(event))
-		self.assertEqual(delete_commands.classify('delete', ('delete', 'delstart', 'delend', 'delme', 'delexclude'), delete_commands.reply_target(event)), 'delete_all')
+		self.assertIsNone(replies.reply_target(event))
+		self.assertEqual(delete_commands.classify('delete', ('delete', 'delstart', 'delend', 'delme', 'delexclude'), replies.reply_target(event)), 'delete_all')
 		person = Record(reply_to_msg_id=77, reply_to_top_id=100, forum_topic=True)
 		reply = Record(message=Record(id=105, reply_to=person, reply_to_msg_id=77))
-		self.assertEqual(delete_commands.reply_target(reply), 77)
+		self.assertEqual(replies.reply_target(reply), 77)
 
 	async def test_topic_scope_bounds_delete(self):
 		chat = self.forum()
@@ -172,13 +173,15 @@ class Deletion(Case):
 			await tasks.run_delete(self.event, 1, None, 105)
 		self.assertEqual(sorted(self.client.targets()), [101, 102, 103])
 
-	async def test_unknown_topic_stops(self):
+	async def test_general_topic_leaves_every_other_topic(self):
 		chat = self.forum()
 		self.event.message = Record(id=105, reply_to=None, reply_to_msg_id=None)
+		tagged = {mid for mid, msg in self.client.data.items() if getattr(getattr(msg, 'reply_to', None), 'forum_topic', False)}
+		self.assertTrue(tagged)
 		with patch.object(tasks, 'get_chat_info', AsyncMock(return_value=(chat, 'forum'))), patch.object(tasks, 'has_delete_permission', AsyncMock(return_value=True)), patch.object(engine, 'has_delete_permission', AsyncMock(return_value=True)):
 			await tasks.run_delete(self.event, 1, None, 105)
-		self.assertEqual(self.client.sent, [])
-		self.assertEqual(self.notice.await_args.args[1], 'تعذّر تحديد موضوع المحادثة، فأُوقف الحذف دون تغيير شيء.')
+		self.assertTrue(self.client.targets())
+		self.assertFalse(tagged & set(self.client.targets()))
 
 	def group(self):
 		return types.Channel(10, 'group', types.ChatPhotoEmpty(), None, megagroup=True, access_hash=1)

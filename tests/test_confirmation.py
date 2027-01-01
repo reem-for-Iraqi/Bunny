@@ -138,6 +138,23 @@ class Deletion(Actions):
 		self.assertEqual(bot.shown[0][2]['reply_to'], 5)
 		self.assertEqual(chat.left, [2])
 
+	async def test_general_topic_question_is_not_a_reply(self):
+		chat = Chat([message(1), message(2, topic=6)], forum=True)
+		bot = await self.ask(chat, 'delete')
+		self.assertEqual(bot.shown[0][0], self.question(1))
+		self.assertIsNone(bot.shown[0][2]['reply_to'])
+		self.assertEqual(chat.left, [2])
+
+	async def test_person_question_names_the_person(self):
+		chat = Chat([message(1), message(2, sender=7), message(3)])
+		chat.rows[3].get_sender = AsyncMock(return_value=Row(first_name='Dana'))
+		bot = await self.ask(chat, 'deluser', reply=3)
+		self.assertEqual(bot.shown[0][0], i18n.text(ME, 'delete.confirm_user', chat='Team', count=2, excluded=0, person='Dana'))
+		self.assertEqual(chat.left, [2])
+		chat = Chat([message(1)])
+		bot = await self.ask(chat, 'deluser', reply=1)
+		self.assertIn(f'«{OTHER}»', bot.shown[0][0])
+
 	async def test_only_the_requester_can_answer(self):
 		chat = Chat([message(1)])
 		bot = self.connect(chat)

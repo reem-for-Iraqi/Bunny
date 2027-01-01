@@ -15,6 +15,7 @@ COMMANDS = {
 	'mention': ('mention_keyword',),
 	'kickall': ('kickall_keyword', 'kick_stop_keyword'),
 	'delete': ('delete_keyword',),
+	'deluser': ('delete_user_keyword',),
 	'delrange': ('delete_start_keyword', 'delete_end_keyword'),
 	'delme': ('delete_me_keyword',),
 	'delexclude': ('delete_exclude_keyword',),

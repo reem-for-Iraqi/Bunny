@@ -4,7 +4,7 @@ from typing import Any
 from telethon import errors
 
 from database import models
-from handlers.user.delete.commands import reply_target
+from handlers.user.delete.replies import reply_target
 from handlers.user.mute_confirm import ask_group
 from handlers.user.mute_incoming import unmuted
 from handlers.user.mute_order import mark_muted

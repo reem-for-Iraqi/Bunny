@@ -8,9 +8,8 @@ from unittest.mock import AsyncMock, Mock, patch
 from database import db, migration, models, restore, snapshots, vault
 from handlers.owner import member_accounts
 from handlers.user import auth, interaction_reply, list_albums, list_cycle, list_editor, monitor, monitor_notices, mute_incoming, start_cmd
-from handlers.user.delete import commands as delete
 from handlers.user.delete import progress as deletion
-from handlers.user.delete import scan
+from handlers.user.delete import replies, scan
 from managers import client_events, linking, permissions, profile, recovery, session_link
 from managers import process_manager as jobs
 from managers import session_manager as sessions
@@ -101,13 +100,14 @@ class Edges(Case):
 		def event(answer, topic=None):
 			command = Record(id=9, reply_to_msg_id=5, reply_to=Record(reply_to_msg_id=5, reply_to_top_id=topic, forum_topic=bool(topic), quote=False))
 			return Record(message=command, chat_id=1, client=AsyncMock(), get_reply_message=AsyncMock(side_effect=[answer]))
-		self.assertIs(await delete.reply_sender(Record(message=Record(reply_to=None), chat_id=1)), delete.UNRESOLVED)
+		self.assertIs(await replies.reply_sender(Record(message=Record(reply_to=None), chat_id=1)), replies.UNRESOLVED)
 		for answer in (OSError(), None, Record(id=6, chat_id=1, sender_id=7), Record(id=5, chat_id=2, sender_id=7)):
-			self.assertIs(await delete.reply_sender(event(answer)), delete.UNRESOLVED)
-		self.assertEqual(await delete.reply_sender(event(Record(id=5, chat_id=1, sender_id=7, grouped_id=None))), 7)
+			self.assertIs(await replies.reply_sender(event(answer)), replies.UNRESOLVED)
+		self.assertEqual(await replies.reply_sender(event(Record(id=5, chat_id=1, sender_id=7, grouped_id=None))), 7)
 
 	async def test_message_topic(self):
-		for reply, expected in ((None, None), (Record(reply_to_top_id=3, reply_to_msg_id=4), 3), (Record(reply_to_top_id=None, reply_to_msg_id=4), 4), (Record(), None)):
+		for reply, expected in ((None, None), (Record(reply_to_top_id=3, reply_to_msg_id=4, forum_topic=True), 3), (Record(reply_to_top_id=None, reply_to_msg_id=4, forum_topic=True), 4),
+				(Record(reply_to_top_id=None, reply_to_msg_id=4, forum_topic=False), None), (Record(reply_to_top_id=3, reply_to_msg_id=4), None), (Record(), None)):
 			self.assertEqual(scan.message_topic(Record(reply_to=reply)), expected)
 		self.assertIsNone(scan.message_topic(Record()))
 

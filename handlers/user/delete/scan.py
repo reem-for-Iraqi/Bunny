@@ -1,4 +1,5 @@
-"""قراءة رسائل المحادثة ومعرفة إن كان العدد يغطي سجلها."""
+"""قراءة رسائل المحادثة ومعرفة إن كان العدد أو النطاق يغطي سجلها."""
+import logging
 from collections.abc import AsyncGenerator
 from contextlib import aclosing, nullcontext
 from typing import Any
@@ -7,11 +8,15 @@ from managers import limits
 from utils.kinds import Client
 
 PREVIEW_LIMIT = 1000
+SCAN_LIMIT = 10000
+# رقم موضوع «عام» في تيليجرام. رسائله بلا علامة موضوع.
+GENERAL = 1
 
 
 def message_topic(msg: Any) -> int | None:
+	"""رقم الموضوع من علامته وحدها. رسالة بلا علامة في مجموعة مواضيع تخص «عام»، ورقم الرد ليس موضوعًا (البند 210)."""
 	reply = getattr(msg, 'reply_to', None)
-	if reply is None:
+	if not getattr(reply, 'forum_topic', False):
 		return None
 	return getattr(reply, 'reply_to_top_id', None) or getattr(reply, 'reply_to_msg_id', None)
 
@@ -47,7 +52,7 @@ async def messages_in_range(client: Client, chat_id: int, low: int, high: int, c
 		async for msg in rows:
 			if not matches(msg, chat_id, low, high, cmd_id, from_user):
 				continue
-			if topic is not None and message_topic(msg) != topic:
+			if topic is not None and (message_topic(msg) or GENERAL) != topic:
 				continue
 			if own and not (msg.out or (me is not None and msg.sender_id == me.id)):
 				continue
@@ -66,8 +71,28 @@ async def history_state(client: Client, chat_id: int, count: int, high: int = 0,
 				if len(seen) > count:
 					return 'smaller'
 				scanned += 1
-				if scanned >= 10000:
+				if scanned >= SCAN_LIMIT:
 					return 'unknown'
 		return 'covers'
 	except Exception:
 		return 'unknown'
+
+
+async def covers_all(client: Client, chat_id: int, low: int, high: int, cmd_id: int | None, topic: int | None = None) -> bool:
+	"""البند 218: هل يبقى شيء قبل النطاق أو بعده؟ رسائل الخدمة لا تُحسب، وتعذّر القراءة يُعدّ تغطية كاملة."""
+	try:
+		for first, last in ((0, low), (high, cmd_id or 0)):
+			if not last or first >= last:
+				continue
+			scanned = 0
+			async with aclosing(messages_in_range(client, chat_id, first, last, cmd_id, False, topic)) as rows:
+				async for msg in rows:
+					if not getattr(msg, 'action', None):
+						return False
+					scanned += 1
+					if scanned >= SCAN_LIMIT:
+						break
+		return True
+	except Exception as exc:
+		logging.warning('History edges unavailable: %s', type(exc).__name__)
+		return True

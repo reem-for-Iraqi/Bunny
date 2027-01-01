@@ -217,10 +217,20 @@ article .item span{margin-inline-start:auto}
 <p>Choose recent messages or everything from one message onward, subject to your permissions.</p>
 <aside>Deletion can include other people’s messages and cannot be undone. Check the chat and count before you proceed.</aside>
 <div class="path">Target chat</div>
-<ol><li>To target the five most recent messages, send <code dir="auto">delete 5</code> on its own. An album may count as one item.</li><li>To delete from a message up to the command, reply to it with <code dir="auto">delete</code>.</li><li>Sending <code dir="auto">delete</code> with no count and no reply targets the entire history in groups and channels. It is disabled in private chats. Use a range to specify both endpoints.</li><li>A message from your account appears in the chat with the count and exclusions. Tap Proceed (تنفيذ) or Cancel (إلغاء). Only you can use the buttons, and the message disappears after two minutes. Others in the chat can see it until then.</li><li>Send <code dir="auto">stop</code> to interrupt a running task.</li><li>If Telegram asks for a wait longer than 15 minutes, deletion stops and you get the reason. Tap Run again (إعادة العملية) afterwards to delete the rest.</li></ol>
+<ol><li>To target the five most recent messages, send <code dir="auto">delete 5</code> on its own. An album may count as one item.</li><li>To delete from a message up to the command, reply to it with <code dir="auto">delete</code>. This includes everyone’s messages and the replied message itself.</li><li>Sending <code dir="auto">delete</code> with no count and no reply targets the entire history in groups and channels. It is disabled in private chats. Use a range to specify both endpoints.</li><li>A message from your account appears in the chat with the count and exclusions. Tap Proceed (تنفيذ) or Cancel (إلغاء). Only you can use the buttons, and the message disappears after two minutes. Others in the chat can see it until then.</li><li>Send <code dir="auto">stop</code> to interrupt a running task.</li><li>If Telegram asks for a wait longer than 15 minutes, deletion stops and you get the reason. Tap Run again (إعادة العملية) afterwards to delete the rest.</li></ol>
 <p class="note">Exclusions and permissions affect the result. Check the chat if Bunny cannot confirm the count.</p>
 <h2>Related guides</h2>
-<a class="item" href="#exclude">Protect a message from deletion<span>→</span></a><a class="item" href="#range">Delete between two messages<span>→</span></a><a class="item" href="#mine">Delete your own messages<span>→</span></a>
+<a class="item" href="#exclude">Protect a message from deletion<span>→</span></a><a class="item" href="#range">Delete between two messages<span>→</span></a><a class="item" href="#person">Delete one person’s messages<span>→</span></a><a class="item" href="#mine">Delete your own messages<span>→</span></a>
+</article>
+<article id="person"><a class="back" href="#home">All features ↑</a><div class="tag">Deletion and group management</div>
+<h1>Delete one person’s messages</h1>
+<p>Delete everything one person sent in the chat, old and new, without touching anyone else’s messages.</p>
+<aside>Deleted messages cannot be recovered. Check the name and count in the confirmation first.</aside>
+<div class="path">Target chat</div>
+<ol><li>Reply to any message from that person with <code dir="auto">deluser</code> to delete all their messages.</li><li>To delete only their last fifty, reply with <code dir="auto">deluser 50</code>.</li><li>Without a reply nothing is deleted, and you get a notice.</li><li>Inside a topic, deletion stays in that topic.</li><li>Send <code dir="auto">stop</code> to interrupt a running task.</li></ol>
+<p class="note">Protected messages stay. The command needs the range deletion permission (الحذف بالنطاق).</p>
+<h2>Related guides</h2>
+<a class="item" href="#delete">Delete by count or reply<span>→</span></a><a class="item" href="#exclude">Protect a message from deletion<span>→</span></a>
 </article>
 <article id="mine"><a class="back" href="#home">All features ↑</a><div class="tag">Deletion and group management</div>
 <h1>Delete your own messages</h1>
@@ -234,7 +244,7 @@ article .item span{margin-inline-start:auto}
 </article>
 <article id="range"><a class="back" href="#home">All features ↑</a><div class="tag">Deletion and group management</div>
 <h1>Delete between two messages</h1>
-<p>Select a range that includes both the first and last message.</p>
+<p>Select a range that includes both the first and last message, and everyone’s messages between them.</p>
 <aside>Stopping cannot recover deleted messages. Check the count in the confirmation first.</aside>
 <div class="path">Within the same chat</div>
 <ol><li>Reply to the first message with <code dir="auto">delstart</code>. This saves the starting point only.</li><li>To correct it, set a new starting point. To let the selection expire, leave it unfinished for 15 minutes.</li><li>Within that time, reply to the last message with <code dir="auto">delend</code>. A confirmation shows the count, and deletion starts after Proceed (تنفيذ).</li><li>Selecting messages three and six targets messages three, four, five and six, subject to exclusions.</li></ol>
@@ -268,7 +278,7 @@ article .item span{margin-inline-start:auto}
 <div class="path">Default keywords</div>
 <ol><li>Send <code dir="auto">/start</code> in the bot’s private chat to open the dashboard. Type the other commands yourself in the target chat using your linked account.</li></ol>
 <p class="note">The owner can customize keywords and symbols. Bunny may remove command messages after sending, but others could still see them.</p>
-<a class="item" href="#intro"><code dir="auto">/start</code> Welcome to Bunny<span>→</span></a><a class="item" href="#send"><code dir="auto">start</code> Send a list continuously<span>→</span></a><a class="item" href="#stop"><code dir="auto">stop</code> Stop one task or all tasks<span>→</span></a><a class="item" href="#format"><code dir="auto">start_【/】</code> Add a prefix or suffix<span>→</span></a><a class="item" href="#repeat"><code dir="auto">repeat text</code> Repeat a single message<span>→</span></a><a class="item" href="#mention"><code dir="auto">منشن 123456789</code> Mention someone<span>→</span></a><a class="item" href="#mute"><code dir="auto">mute · unmute</code> Mute or unmute someone<span>→</span></a><a class="item" href="#exclude"><code dir="auto">delexclude</code> Protect a message from deletion<span>→</span></a><a class="item" href="#delete"><code dir="auto">delete 5</code> Delete by count or reply<span>→</span></a><a class="item" href="#mine"><code dir="auto">delme 5</code> Delete your own messages<span>→</span></a><a class="item" href="#range"><code dir="auto">delstart · delend</code> Delete between two messages<span>→</span></a><a class="item" href="#kick"><code dir="auto">kickall · stopkick</code> Remove group members<span>→</span></a>
+<a class="item" href="#intro"><code dir="auto">/start</code> Welcome to Bunny<span>→</span></a><a class="item" href="#send"><code dir="auto">start</code> Send a list continuously<span>→</span></a><a class="item" href="#stop"><code dir="auto">stop</code> Stop one task or all tasks<span>→</span></a><a class="item" href="#format"><code dir="auto">start_【/】</code> Add a prefix or suffix<span>→</span></a><a class="item" href="#repeat"><code dir="auto">repeat text</code> Repeat a single message<span>→</span></a><a class="item" href="#mention"><code dir="auto">منشن 123456789</code> Mention someone<span>→</span></a><a class="item" href="#mute"><code dir="auto">mute · unmute</code> Mute or unmute someone<span>→</span></a><a class="item" href="#exclude"><code dir="auto">delexclude</code> Protect a message from deletion<span>→</span></a><a class="item" href="#delete"><code dir="auto">delete 5</code> Delete by count or reply<span>→</span></a><a class="item" href="#person"><code dir="auto">deluser</code> Delete one person’s messages<span>→</span></a><a class="item" href="#mine"><code dir="auto">delme 5</code> Delete your own messages<span>→</span></a><a class="item" href="#range"><code dir="auto">delstart · delend</code> Delete between two messages<span>→</span></a><a class="item" href="#kick"><code dir="auto">kickall · stopkick</code> Remove group members<span>→</span></a>
 <h2>Related guides</h2>
 <a class="item" href="#help">Why didn’t my command work?<span>→</span></a><a class="item" href="#stop">Stop one task or all tasks<span>→</span></a>
 </article>
@@ -359,6 +369,7 @@ article .item span{margin-inline-start:auto}
 <a class="item" href="#former">Contact the previous owner<span>→</span></a></section>
 <section id="g5"><h2><small>05</small>Deletion and group management</h2><a class="item" href="#exclude">Protect a message from deletion<span>→</span></a>
 <a class="item" href="#delete">Delete by count or reply<span>→</span></a>
+<a class="item" href="#person">Delete one person’s messages<span>→</span></a>
 <a class="item" href="#mine">Delete your own messages<span>→</span></a>
 <a class="item" href="#range">Delete between two messages<span>→</span></a>
 <a class="item" href="#kick">Remove group members<span>→</span></a></section>

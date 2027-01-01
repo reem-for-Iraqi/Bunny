@@ -217,10 +217,20 @@ article .item span{margin-inline-start:auto}
 <p>حدد آخر رسائل أو كل ما بعد نقطة معينة حسب صلاحيات حسابك.</p>
 <aside>الحذف قد يشمل رسائل الآخرين وما يرجع. تأكد من المحادثة والعدد قبل «تنفيذ».</aside>
 <div class="path">المحادثة المطلوبة</div>
-<ol><li>لآخر خمس رسائل اكتب <code dir="auto">delete 5</code> كرسالة مستقلة. الألبوم قد يُحسب وحدة واحدة.</li><li>للحذف من رسالة محددة حتى موضع الأمر، رد عليها بكلمة <code dir="auto">delete</code>.</li><li>كتابة <code dir="auto">delete</code> وحدها بدون رد أو رقم تستهدف السجل كاملًا في المجموعات والقنوات، وهي معطّلة في المحادثات الخاصة. لتحديد الطرفين افتح دليل الحذف بالنطاق.</li><li>تظهر في المحادثة رسالة من حسابك فيها العدد والمستثنى. اضغط «تنفيذ» للبدء أو «إلغاء». الزران لك وحدك، وتختفي الرسالة بعد دقيقتين. يشوفها الموجودون في المحادثة حتى تختفي.</li><li>إذا كانت العملية مستمرة، أرسل <code dir="auto">stop</code> لإيقاف ما تبقى.</li><li>إذا طلب تيليجرام انتظارًا أطول من 15 دقيقة يتوقف الحذف ويوصلك السبب. اضغط «إعادة العملية» بعد المدة لحذف الباقي.</li></ol>
+<ol><li>لآخر خمس رسائل اكتب <code dir="auto">delete 5</code> كرسالة مستقلة. الألبوم قد يُحسب وحدة واحدة.</li><li>للحذف من رسالة محددة حتى موضع الأمر، رد عليها بكلمة <code dir="auto">delete</code>. يشمل رسائل الجميع، والرسالة نفسها.</li><li>كتابة <code dir="auto">delete</code> وحدها بدون رد أو رقم تستهدف السجل كاملًا في المجموعات والقنوات، وهي معطّلة في المحادثات الخاصة. لتحديد الطرفين افتح دليل الحذف بالنطاق.</li><li>تظهر في المحادثة رسالة من حسابك فيها العدد والمستثنى. اضغط «تنفيذ» للبدء أو «إلغاء». الزران لك وحدك، وتختفي الرسالة بعد دقيقتين. يشوفها الموجودون في المحادثة حتى تختفي.</li><li>إذا كانت العملية مستمرة، أرسل <code dir="auto">stop</code> لإيقاف ما تبقى.</li><li>إذا طلب تيليجرام انتظارًا أطول من 15 دقيقة يتوقف الحذف ويوصلك السبب. اضغط «إعادة العملية» بعد المدة لحذف الباقي.</li></ol>
 <p class="note">الاستثناءات وصلاحيات الحذف تؤثر على النتيجة. راجع المحادثة إذا تعذّر تأكيد العدد.</p>
 <h2>اقرأ أيضًا</h2>
-<a class="item" href="#exclude">استثنِ رسالة من الحذف<span>←</span></a><a class="item" href="#range">حذف بين رسالتين<span>←</span></a><a class="item" href="#mine">احذف رسائلك فقط<span>←</span></a>
+<a class="item" href="#exclude">استثنِ رسالة من الحذف<span>←</span></a><a class="item" href="#range">حذف بين رسالتين<span>←</span></a><a class="item" href="#person">احذف رسائل شخص واحد<span>←</span></a><a class="item" href="#mine">احذف رسائلك فقط<span>←</span></a>
+</article>
+<article id="person"><a class="back" href="#home">كل المميزات ↑</a><div class="tag">الحذف وإدارة المجموعة</div>
+<h1>احذف رسائل شخص واحد</h1>
+<p>احذف رسائل شخص محدد من المحادثة كلها، القديمة والجديدة، دون لمس رسائل غيره.</p>
+<aside>ما يرجع اللي ينحذف. راجع اسم الشخص والعدد في رسالة التأكيد قبل «تنفيذ».</aside>
+<div class="path">المحادثة المطلوبة</div>
+<ol><li>رد على أي رسالة للشخص بكلمة <code dir="auto">deluser</code> لحذف كل رسائله.</li><li>لحذف آخر خمسين رسالة له فقط، رد بـ <code dir="auto">deluser 50</code>.</li><li>بدون رد ما ينحذف شي، ويوصلك تنبيه.</li><li>داخل موضوع، يقتصر الحذف على الموضوع نفسه.</li><li>أرسل <code dir="auto">stop</code> إذا تبي توقف ما تبقى من العملية.</li></ol>
+<p class="note">الرسائل المستثناة تبقى. يحتاج الأمر صلاحية «الحذف بالنطاق».</p>
+<h2>اقرأ أيضًا</h2>
+<a class="item" href="#delete">حذف الرسائل بعدد أو بالرد<span>←</span></a><a class="item" href="#exclude">استثنِ رسالة من الحذف<span>←</span></a>
 </article>
 <article id="mine"><a class="back" href="#home">كل المميزات ↑</a><div class="tag">الحذف وإدارة المجموعة</div>
 <h1>احذف رسائلك فقط</h1>
@@ -234,7 +244,7 @@ article .item span{margin-inline-start:auto}
 </article>
 <article id="range"><a class="back" href="#home">كل المميزات ↑</a><div class="tag">الحذف وإدارة المجموعة</div>
 <h1>حذف بين رسالتين</h1>
-<p>حدد أول رسالة وآخر رسالة لحذف الجزء الواقع بينهما، شاملًا الطرفين.</p>
+<p>حدد أول رسالة وآخر رسالة لحذف الجزء الواقع بينهما، شاملًا الطرفين ورسائل الجميع.</p>
 <aside>ما تقدر تسترجع ما حُذف بإيقاف العملية. راجع العدد في رسالة التأكيد.</aside>
 <div class="path">داخل نفس المحادثة</div>
 <ol><li>رد على أول رسالة بكلمة <code dir="auto">delstart</code>. كذا حفظت البداية فقط.</li><li>إذا أخطأت، أعد البداية على الرسالة الصحيحة. لإلغاء التحديد اتركه ١٥ دقيقة من دون إنهاء.</li><li>خلال المهلة رد على آخر رسالة بكلمة <code dir="auto">delend</code>. تظهر رسالة تأكيد بالعدد، ويبدأ الحذف بعد «تنفيذ».</li><li>مثلًا لو اخترت الرسالة الثالثة والسادسة، يشمل الطلب الثالثة والرابعة والخامسة والسادسة، مع مراعاة الاستثناءات.</li></ol>
@@ -268,7 +278,7 @@ article .item span{margin-inline-start:auto}
 <div class="path">الأسماء الافتراضية</div>
 <ol><li>أرسل <code dir="auto">/start</code> في خاص البوت لفتح اللوحة. باقي أوامر الجدول تكتبها بنفسك من حسابك المربوط داخل المحادثة المقصودة.</li></ol>
 <p class="note">قد يخصص المالك الكلمات والرموز. قد يحذف Bunny رسالة الأمر بعد إرسالها، لكن ممكن يشوفها الآخرون.</p>
-<a class="item" href="#intro"><code dir="auto">/start</code> أول مرة تستخدم Bunny؟<span>←</span></a><a class="item" href="#send"><code dir="auto">start</code> إرسال القائمة باستمرار<span>←</span></a><a class="item" href="#stop"><code dir="auto">stop</code> أوقف عملية أو كل العمليات<span>←</span></a><a class="item" href="#format"><code dir="auto">start_【/】</code> أضف نصًا قبل الرسالة أو بعدها<span>←</span></a><a class="item" href="#repeat"><code dir="auto">repeat نص</code> كرّر نصًا واحدًا<span>←</span></a><a class="item" href="#mention"><code dir="auto">منشن 123456789</code> الإشارة إلى شخص<span>←</span></a><a class="item" href="#mute"><code dir="auto">mute · unmute</code> اكتم شخصًا أو ألغِ كتمه<span>←</span></a><a class="item" href="#exclude"><code dir="auto">delexclude</code> استثنِ رسالة من الحذف<span>←</span></a><a class="item" href="#delete"><code dir="auto">delete 5</code> حذف الرسائل بعدد أو بالرد<span>←</span></a><a class="item" href="#mine"><code dir="auto">delme 5</code> احذف رسائلك فقط<span>←</span></a><a class="item" href="#range"><code dir="auto">delstart · delend</code> حذف بين رسالتين<span>←</span></a><a class="item" href="#kick"><code dir="auto">kickall · stopkick</code> إدارة طرد الأعضاء<span>←</span></a>
+<a class="item" href="#intro"><code dir="auto">/start</code> أول مرة تستخدم Bunny؟<span>←</span></a><a class="item" href="#send"><code dir="auto">start</code> إرسال القائمة باستمرار<span>←</span></a><a class="item" href="#stop"><code dir="auto">stop</code> أوقف عملية أو كل العمليات<span>←</span></a><a class="item" href="#format"><code dir="auto">start_【/】</code> أضف نصًا قبل الرسالة أو بعدها<span>←</span></a><a class="item" href="#repeat"><code dir="auto">repeat نص</code> كرّر نصًا واحدًا<span>←</span></a><a class="item" href="#mention"><code dir="auto">منشن 123456789</code> الإشارة إلى شخص<span>←</span></a><a class="item" href="#mute"><code dir="auto">mute · unmute</code> اكتم شخصًا أو ألغِ كتمه<span>←</span></a><a class="item" href="#exclude"><code dir="auto">delexclude</code> استثنِ رسالة من الحذف<span>←</span></a><a class="item" href="#delete"><code dir="auto">delete 5</code> حذف الرسائل بعدد أو بالرد<span>←</span></a><a class="item" href="#person"><code dir="auto">deluser</code> احذف رسائل شخص واحد<span>←</span></a><a class="item" href="#mine"><code dir="auto">delme 5</code> احذف رسائلك فقط<span>←</span></a><a class="item" href="#range"><code dir="auto">delstart · delend</code> حذف بين رسالتين<span>←</span></a><a class="item" href="#kick"><code dir="auto">kickall · stopkick</code> إدارة طرد الأعضاء<span>←</span></a>
 <h2>اقرأ أيضًا</h2>
 <a class="item" href="#help">الأمر ما اشتغل؟<span>←</span></a><a class="item" href="#stop">أوقف عملية أو كل العمليات<span>←</span></a>
 </article>
@@ -359,6 +369,7 @@ article .item span{margin-inline-start:auto}
 <a class="item" href="#former">فتح محادثة المالك السابق<span>←</span></a></section>
 <section id="g5"><h2><small>05</small>الحذف وإدارة المجموعة</h2><a class="item" href="#exclude">استثنِ رسالة من الحذف<span>←</span></a>
 <a class="item" href="#delete">حذف الرسائل بعدد أو بالرد<span>←</span></a>
+<a class="item" href="#person">احذف رسائل شخص واحد<span>←</span></a>
 <a class="item" href="#mine">احذف رسائلك فقط<span>←</span></a>
 <a class="item" href="#range">حذف بين رسالتين<span>←</span></a>
 <a class="item" href="#kick">إدارة طرد الأعضاء<span>←</span></a></section>

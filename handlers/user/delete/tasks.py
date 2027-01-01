@@ -33,6 +33,7 @@ class Scope:
 	cmd_id: int | None = None
 	topic: int | None = None
 	from_user: object = None
+	person: str = ''
 
 	def messages(self, client: Client, chat_id: int) -> Any:
 		return scan.messages_in_range(client, chat_id, self.low, self.high, self.cmd_id, self.own, self.topic, self.from_user)
@@ -60,16 +61,13 @@ async def edge_bounds(client: Client, chat_id: int, edges: tuple[int, int], cmd_
 def scope_source(event: Event, chat: Any, own: bool, target_id: int | None) -> tuple[int | None, int | str | None]:
 	"""الموضوع والمرسل اللذان يقيدان القراءة."""
 	if getattr(chat, 'forum', False):
-		topic = scan.message_topic(event.message)
-		if topic is None:
-			raise Refused('delete.topic')
-		return topic, None if own else target_id
+		return scan.message_topic(event.message) or scan.GENERAL, None if own else target_id
 	if own:
 		return None, 'me' if isinstance(chat, (types.Channel, types.Chat)) else None
 	return None, target_id or None
 
 
-async def build_scope(event: Event, chat: Any, count: int | None, cmd_id: int | None, own: bool, edges: tuple[int, int] | None, start: int | None, target_id: int | None) -> Scope:
+async def build_scope(event: Event, chat: Any, count: int | None, cmd_id: int | None, own: bool, edges: tuple[int, int] | None, start: int | None, target_id: int | None, person: str = '') -> Scope:
 	low, high = 0, cmd_id or 0
 	if start:
 		# قرار المالك 31 ديسمبر 2026: الرسالة المردود عليها تُحذف أيضاً، فالحدّ شامل لها.
@@ -77,7 +75,7 @@ async def build_scope(event: Event, chat: Any, count: int | None, cmd_id: int | 
 	if edges:
 		low, high = await edge_bounds(event.client, event.chat_id, edges, cmd_id)
 	topic, from_user = scope_source(event, chat, own, target_id)
-	return Scope(count, own, low, high, cmd_id, topic, from_user)
+	return Scope(count, own, low, high, cmd_id, topic, from_user, person)
 
 
 async def admit(event: Event, chat: Any, own: bool, cmd_id: int | None) -> None:
@@ -89,9 +87,14 @@ async def admit(event: Event, chat: Any, own: bool, cmd_id: int | None) -> None:
 
 
 async def full_allowed(client: Client, chat_id: int, user_id: int, scope: Scope) -> bool:
-	if scope.count is None or scope.own:
+	# حذف السجل بأمره المباشر فُحصت صلاحيته عند الأمر، ورسائل شخص واحد ليست سجلًا.
+	if scope.own or scope.from_user is not None or scope.whole():
 		return True
-	if await scan.history_state(client, chat_id, scope.count, scope.high, scope.cmd_id, scope.topic) == 'smaller':
+	if scope.count is None:
+		partial = not await scan.covers_all(client, chat_id, scope.low, scope.high, scope.cmd_id, scope.topic)
+	else:
+		partial = await scan.history_state(client, chat_id, scope.count, scope.high, scope.cmd_id, scope.topic) == 'smaller'
+	if partial:
 		return True
 	process_manager.tag('delete_all')
 	return await permissions.require(user_id, 'delete_all')
@@ -106,7 +109,8 @@ async def measure(client: Client, chat_id: int, scope: Scope) -> tuple[int, int,
 	"""عدد ما سيُحذف ودقته، وعدد المستثنى ضمن النطاق نفسه."""
 	async with exclusions.shared(chat_id) as entry:
 		_, ids, groups = entry
-		if scope.whole():
+		# تيليجرام لا يعطي عدد رسائل «عام» وحده، فتُعدّ بالقراءة.
+		if scope.whole() and scope.topic != scan.GENERAL:
 			total = await whole_total(client, chat_id, scope.topic)
 			# استثناءات لرسائل اختفت قد تساوي العدد أو تزيد عليه، فيُعدّ الموجود فعلًا بدل اعتباره صفرًا.
 			if total > len(ids):
@@ -133,8 +137,9 @@ async def confirmed(client: Client, chat_id: int, user_id: int, name: str, scope
 	if not count:
 		return True
 	amount = i18n.text(user_id, 'delete.' + accuracy, count=count) if accuracy else count
-	text = i18n.text(user_id, 'delete.confirm', chat=name, count=amount, excluded=excluded)
-	return await confirmation.in_chat(user_id, client, chat_id, text, scope.topic)
+	key = 'delete.confirm_user' if scope.person else 'delete.confirm'
+	text = i18n.text(user_id, key, chat=name, count=amount, excluded=excluded, person=scope.person)
+	return await confirmation.in_chat(user_id, client, chat_id, text, scope.topic if scope.topic != scan.GENERAL else None)
 
 
 def redo_rows(user_id: int, chat_id: int, scope: Scope, stop: Any, ask: bool = False) -> list[list[Any]]:
@@ -205,7 +210,7 @@ async def agreed(client: Client, chat_id: int, user_id: int, name: str, scope: S
 	return await full_allowed(client, chat_id, user_id, scope) and await approve(client, chat_id, user_id, name, scope)
 
 
-async def run_delete(event: Event, user_id: int, count: int | None, cmd_id: int | None, own: bool = False, edges: tuple[Any, ...] | None = None, start: int | None = None, target_id: int | None = None) -> Any:
+async def run_delete(event: Event, user_id: int, count: int | None, cmd_id: int | None, own: bool = False, edges: tuple[Any, ...] | None = None, start: int | None = None, target_id: int | None = None, person: str = '') -> Any:
 	chat_id, client = event.chat_id, event.client
 	progress = begin(label(getattr(event, 'chat', None), chat_id), chat_id)
 	scope, ask = None, True
@@ -217,7 +222,7 @@ async def run_delete(event: Event, user_id: int, count: int | None, cmd_id: int 
 		return await send_notification(user_id, i18n.text(user_id, 'delete.permission'), group='delete')
 	try:
 		await admit(event, chat, own, cmd_id)
-		scope = await build_scope(event, chat, count, cmd_id, own, edges, start, target_id)
+		scope = await build_scope(event, chat, count, cmd_id, own, edges, start, target_id, person)
 		if await agreed(client, chat_id, user_id, progress.name, scope):
 			ask = False
 			await execute(client, chat, chat_id, user_id, scope, progress)
@@ -232,8 +237,11 @@ async def run_delete(event: Event, user_id: int, count: int | None, cmd_id: int 
 async def handle_delete_messages(event: Event, db_user_id: int, count: int | None = None, cmd_msg_id: int | None = None, start: int | None = None) -> None:
 	await run_delete(event, db_user_id, count, cmd_msg_id, start=start)
 
-async def handle_delete_range(event: Event, db_user_id: int, start_id: int | None, end_id: int, cmd_msg_id: int | None = None, target_id: int | None = None) -> None:
-	await run_delete(event, db_user_id, None, cmd_msg_id, edges=(start_id, end_id), target_id=target_id)
+async def handle_delete_range(event: Event, db_user_id: int, start_id: int | None, end_id: int, cmd_msg_id: int | None = None) -> None:
+	await run_delete(event, db_user_id, None, cmd_msg_id, edges=(start_id, end_id))
+
+async def handle_delete_person(event: Event, db_user_id: int, target_id: int, person: str, count: int | None, cmd_msg_id: int) -> None:
+	await run_delete(event, db_user_id, count, cmd_msg_id, target_id=target_id, person=person)
 
 async def handle_delete_my_messages(event: Event, db_user_id: int, count: int | None = None, cmd_msg_id: int | None = None, start: None = None) -> None:
 	await run_delete(event, db_user_id, count, cmd_msg_id, own=True, start=start)

@@ -19,6 +19,7 @@ Select a row to read how the command works before using it.
 - [`mute · unmute` Mute or unmute someone](mute.md)
 - [`delexclude` Protect a message from deletion](exclude.md)
 - [`delete 5` Delete by count or reply](delete.md)
+- [`deluser` Delete one person’s messages](person.md)
 - [`delme 5` Delete your own messages](mine.md)
 - [`delstart · delend` Delete between two messages](range.md)
 - [`kickall · stopkick` Remove group members](kick.md)

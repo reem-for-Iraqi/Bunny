@@ -79,6 +79,21 @@ class Recovery(Archives):
 		await startup.restore_report()
 		self.assertFalse(restore.marker_path().is_file())
 
+	async def test_person_command_word_is_optional_in_old_archives(self):
+		legacy = await self.create()
+		old = self.file.rename(self.root / 'old.bunny')
+		self.assertEqual((await models.get_commands())['delete_user_keyword'], 'deluser')
+		await models.update_commands(delete_user_keyword='امسحه')
+		self.assertEqual((await models.get_commands())['delete_user_keyword'], 'امسحه')
+		await db.close_pool()
+		await db.archive_job(restore.apply, self.file, await self.create())
+		self.assertEqual((await models.get_commands())['delete_user_keyword'], 'امسحه')
+		await db.close_pool()
+		await db.archive_job(restore.apply, old, legacy)
+		self.assertEqual((await models.get_commands())['delete_user_keyword'], 'deluser')
+		await models.update_commands(repeat_keyword=' DelUser ')
+		self.assertNotIn('delete_user_keyword', await models.get_commands())
+
 	async def test_partial_archive_restores_without_its_missing_media(self):
 		await models.add_list(2, 'more', [dict(file_path='data/media/2/gone', type='media')])
 		digest = await self.create()

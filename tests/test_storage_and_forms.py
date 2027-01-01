@@ -40,7 +40,7 @@ from handlers.user import (
 	transfer_contain,
 	transfer_delete,
 )
-from handlers.user.delete import checks, engine, scan, tasks
+from handlers.user.delete import checks, engine, replies, scan, tasks
 from handlers.user.delete import commands as delete
 from handlers.user.delete import exclusions as exclude
 from handlers.user.delete import progress as deletion
@@ -535,7 +535,7 @@ class Deletion(Case):
 	async def test_history_scope_options(self):
 		async def read(own, from_user, low=5, topic=None):
 			client = Record(get_me=AsyncMock(return_value=Record(id=2)), iter_messages=Mock(return_value=stream(
-				self.message(5), self.message(6, sender_id=2), self.message(7, out=True), self.message(8, reply_to=Record(reply_to_top_id=3)))))
+				self.message(5), self.message(6, sender_id=2), self.message(7, out=True), self.message(8, reply_to=Record(reply_to_top_id=3, forum_topic=True)))))
 			found = [msg.id async for msg in scan.messages_in_range(client, 1, low, 9, None, own, topic, from_user)]
 			return found, client.get_me.await_count, client.iter_messages.call_args.kwargs
 		self.assertEqual(await read(False, None), ([5, 6, 7, 8], 0, dict(min_id=4, max_id=9)))
@@ -585,10 +585,10 @@ class Deletion(Case):
 		scope = (await self.execute(chat=channel, count=None, cmd_id=5, own=True, target_id=9))[0]
 		self.assertEqual((scope[4], scope[6]), (True, 'me'))
 		channel.forum = True
-		scope = (await self.execute(chat=channel, count=None, cmd_id=5, own=True, topic=Record(reply_to_top_id=3)))[0]
+		scope = (await self.execute(chat=channel, count=None, cmd_id=5, own=True, topic=Record(reply_to_top_id=3, forum_topic=True)))[0]
 		self.assertEqual((scope[5], scope[6]), (3, None))
-		self.assertIsNone((await self.execute(chat=channel, count=None, cmd_id=5))[0])
-		self.notice.assert_awaited_once_with(2, i18n.text(2, 'delete.topic'), group='delete')
+		self.assertEqual((await self.execute(chat=channel, count=None, cmd_id=5))[0][5], scan.GENERAL)
+		self.notice.assert_not_awaited()
 
 	async def test_count_that_covers_everything_needs_the_full_permission(self):
 		for state in ('covers', 'unknown'):
@@ -670,12 +670,12 @@ class Deletion(Case):
 			self.assertIs(await delete.run_delete(command, 2, 'other', words, 'x'), False)
 			self.assertIs(await delete.run_delete(command, 2, 'other', ('', '', '', '', ''), 'x'), False)
 			begin.assert_not_awaited()
-			delete.remember(key, 4, None, 3)
+			delete.remember(key, 4, 3)
 			self.assertIs(await delete.end_range(command, 2, 'delete_range'), True)
 			notice.assert_awaited_once_with(2, i18n.text(2, 'delete.topic'), group='delete')
 			self.assertNotIn(key, delete.range_starts)
 			delete.remember(key, 4)
-			with patch.object(delete, 'reply_sender', AsyncMock(return_value=delete.UNRESOLVED)):
+			with patch.object(replies, 'reply_sender', AsyncMock(return_value=replies.UNRESOLVED)):
 				command.message.reply_to_msg_id = 5
 				self.assertIs(await delete.run_delete(command, 2, 'from', words, 'delete_range'), True)
 			self.assertNotIn(key, delete.range_starts)
@@ -686,16 +686,16 @@ class Deletion(Case):
 				command.message.message = 'delstart'
 				self.assertIs(await delete.process_delete_command(command, 2, {}, True), True)
 			self.assertNotIn(key, delete.range_starts)
-		self.assertIsNone(delete.range_topic(Record(reply_to=Record(reply_to_msg_id=4))))
-		self.assertEqual(delete.range_topic(Record(reply_to=Record(forum_topic=True, reply_to_msg_id=4))), 4)
+		self.assertIsNone(scan.message_topic(Record(reply_to=Record(reply_to_msg_id=4))))
+		self.assertEqual(scan.message_topic(Record(reply_to=Record(forum_topic=True, reply_to_msg_id=4))), 4)
 
 	async def test_reply_from_another_topic_is_refused(self):
 		def command(topic):
 			header = Record(forum_topic=True, reply_to_top_id=topic, reply_to_msg_id=5)
 			return Record(chat_id=1, message=Record(id=9, reply_to_msg_id=5, reply_to=header), get_reply_message=AsyncMock(
 				return_value=self.message(5, reply_to=Record(forum_topic=True, reply_to_top_id=3, reply_to_msg_id=4))))
-		self.assertIs(await delete.reply_sender(command(8)), delete.UNRESOLVED)
-		self.assertEqual(await delete.reply_sender(command(3)), 7)
+		self.assertIs(await replies.reply_sender(command(8)), replies.UNRESOLVED)
+		self.assertEqual(await replies.reply_sender(command(3)), 7)
 
 	async def test_exclusion_names_the_chat(self):
 		for chat, name in ((Record(title='T'), 'T'), (Record(first_name='F'), 'F'), (None, '1')):

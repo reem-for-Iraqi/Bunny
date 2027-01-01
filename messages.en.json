@@ -182,7 +182,9 @@
 		"restore_rolled_back": "The restore did not complete. The previous state was verified.",
 		"restore_interrupted": "The restore could not be verified. Startup is blocked. Keep the restore journal and files for review.",
 		"unresponsive": "The bot became unresponsive, restarted itself and is working again.",
-		"command_conflict": "Command {commands} conflicts with another command. Change it in Manage commands."
+		"command_conflict": "Command {commands} conflicts with another command. Change it in Manage commands.",
+		"cmd_btn_deluser": "Delete one person’s messages",
+		"ask_cmd_deluser": "Send the command for deleting one person’s messages."
 	},
 	"mute": {
 		"title": "Manage muted users",
@@ -323,7 +325,10 @@
 		"private_full": "Deleting the full history is disabled in private chats. Set a count or reply to a message.",
 		"confirm": "{count} messages will be deleted from “{chat}”.\nExcluded messages: {excluded}.\nDo you want to continue?",
 		"about": "About {count}",
-		"more_than": "More than {count}"
+		"more_than": "More than {count}",
+		"user_reply": "Reply to any message from that person, then send the command.",
+		"user_unknown": "Could not identify the sender, so nothing was deleted. Try again.",
+		"confirm_user": "{count} messages from “{person}” will be deleted from “{chat}”.\nExcluded messages: {excluded}.\nDo you want to continue?"
 	},
 	"tasks": {
 		"none": "No matching task.",

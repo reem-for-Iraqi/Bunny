@@ -75,11 +75,11 @@ class Operations(Case):
 		self.assertNotIn('from_user', client.options)
 		self.assertEqual({client.data[i].sender_id for i in client.targets()}, {1, 2})
 
-	async def test_range_person(self):
+	async def test_one_person(self):
 		client = History(20012)
 		client.data[17].sender_id = 7
 		with patch.object(engine, 'send_notification', AsyncMock()):
-			await tasks.handle_delete_range(Record(client=client, chat_id=10), 2, 20011, 2, target_id=7)
+			await tasks.handle_delete_person(Record(client=client, chat_id=10), 2, 7, 'Dana', None, 20011)
 		self.assertEqual(client.options, {'from_user': 7})
 		self.assertEqual(client.targets(), [17])
 		self.assertTrue(client.targets())

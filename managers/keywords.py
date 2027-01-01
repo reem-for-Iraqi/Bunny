@@ -73,7 +73,7 @@ def accepts(cmds: dict[str, str], key: str, text: str) -> bool:
 		return False
 	if text == word:
 		return True
-	if key in ('delete_keyword', 'delete_me_keyword'):
+	if key in ('delete_keyword', 'delete_me_keyword', 'delete_user_keyword'):
 		return parse_count_arg(text, word) is not None
 	if key in ('repeat_keyword', 'mention_keyword'):
 		return text.startswith(word + ' ')
