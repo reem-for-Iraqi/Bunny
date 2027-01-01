@@ -469,6 +469,25 @@ class Muting(Actions):
 		for module, store in ((mute_incoming, 'pending'), (mute_incoming, 'checking'), (mute_incoming, 'locks'), (mute_order, 'sequence'), (mute_order, 'numbers')):
 			self.assertFalse(getattr(module, store), store)
 
+	async def test_unmute_cancels_a_reply_waiting_for_its_turn(self):
+		sending, finish = asyncio.Event(), asyncio.Event()
+
+		async def send(*args, **kwargs):
+			sending.set()
+			await finish.wait()
+		self.client.send_message.side_effect = send
+		first = asyncio.create_task(mute_incoming.process_mute_incoming(self.incoming(50), ME))
+		await sending.wait()
+		waiting = self.incoming(51)
+		second = asyncio.create_task(mute_incoming.process_mute_incoming(waiting, ME))
+		await self.reach(lambda: waiting.delete.await_count and len(mute_incoming.checking) == 1 and not second.done())
+		await asyncio.sleep(.05)
+		await mute_incoming.unmuted(ME, CHAT, OTHER)
+		finish.set()
+		self.assertEqual(await asyncio.gather(first, second), [True, True])
+		self.assertEqual(self.replies(), ['Dana one'])
+		self.assertFalse(mute_incoming.pending)
+
 	async def test_no_reply_without_deletion_or_preference(self):
 		failed = self.incoming(fail=OSError())
 		with self.assertLogs(level='WARNING'):

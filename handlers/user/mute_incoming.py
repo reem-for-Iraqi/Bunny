@@ -216,7 +216,8 @@ async def send_reply(event: Event, db_user_id: int, chat_id: int, target_id: int
 	entry = mute_order.numbers.get(ticket)
 	if entry is not None:
 		await mute_order.turn((db_user_id, chat_id, target_id), entry[1])
-	await answer(event, key, settings, target_id, ticket)
+	if ticket in checking:  # البند 205: فك الكتم أثناء انتظار الدور يلغي الرد.
+		await answer(event, key, settings, target_id, ticket)
 
 
 async def handle_muted(event: Event, db_user_id: int, ticket: Any, reply_enabled: bool, target_id: int | None) -> bool:
