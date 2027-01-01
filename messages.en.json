@@ -439,7 +439,7 @@
 	},
 	"guide_summary": {
 		"online": "{settings.keep_online} depends on the connection and your privacy settings.",
-		"new": "Name the list. Add one item per line or attach media. Check the total, save, then select {lists.set_active}.",
+		"new": "Name the list. Add one item per line or attach media. Check the total, tap {lists.save}, then select {lists.set_active}.",
 		"stop": "Use `stop` in the chat to stop its task, or stop all your tasks from the dashboard. Completed actions cannot be undone.",
 		"former": "After a transfer is rejected, the notice has a button that opens the previous owner’s chat.",
 		"members": "Pausing keeps member data. Removing access keeps it too, unless you confirm permanent removal with data.",
