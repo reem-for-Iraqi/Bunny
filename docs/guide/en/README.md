@@ -1,3 +1,4 @@
+<!-- Generated from docs/guide/source. Run python -m docs.build_guides -->
 # Bunny user guide
 
 [العربية](../ar/README.md) · [Interactive guide](../Bunny_Guide_EN.html)

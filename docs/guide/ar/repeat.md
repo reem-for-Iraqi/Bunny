@@ -1,3 +1,4 @@
+<!-- Generated from docs/guide/source. Run python -m docs.build_guides -->
 [فهرس الدليل](README.md) · [English](../en/repeat.md)
 
 # كرّر نصًا واحدًا

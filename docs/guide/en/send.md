@@ -1,13 +1,14 @@
+<!-- Generated from docs/guide/source. Run python -m docs.build_guides -->
 [Guide index](README.md) · [العربية](../ar/send.md)
 
 # Send a list continuously
 
-Bunny sends the list once by default. To start another cycle after the last item, enable Repeat list under Sending order in Settings.
+Bunny sends the list once by default. To start another cycle after the last item, enable Repeat list under Sending order (حالة الإرسال) in Settings (إدارة الإعدادات).
 
 **Settings (إدارة الإعدادات) → Reply mode (حالة الرد)**
 
 1. Choose a list and set the sending interval.
-2. Select Send until stopped (يرسل طول الوقت).
+2. Select Continuous (طول الوقت).
 3. Send `start` on its own to post to the chat. Send it as a reply to target a specific message.
 4. Send `stop` in the same chat to end the loop.
 

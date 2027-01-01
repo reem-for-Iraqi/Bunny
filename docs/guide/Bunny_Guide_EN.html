@@ -23,7 +23,7 @@ article .item span{margin-inline-start:auto}
 <h1>Welcome to Bunny</h1>
 <p>Bunny helps you send saved replies, organize messages and manage groups from your Telegram account.</p>
 <div class="path">Private chat with the bot</div>
-<ol><li>Send <code dir="auto">/start</code> to open the dashboard.</li><li>If you see Request membership (طلب عضوية), tap it to contact the owner. Once approved, send <code dir="auto">/start</code> again.</li><li>To switch to English, open إدارة الإعدادات (Settings), tap اللغة / Language and choose English. Bunny saves the language for your account only. Chat commands stay the same.</li><li>If you see Add session (إضافة جلسة), follow the account setup guide below. A session lets Bunny act through your account.</li><li>If your account is linked, tap Start bot (تشغيل البوت) if shown. Then try your first reply.</li></ol>
+<ol><li>Send <code dir="auto">/start</code> to open the dashboard.</li><li>If you see Request membership (طلب عضوية), tap it to contact the owner. Once approved, send <code dir="auto">/start</code> again.</li><li>To switch to English, open Settings (إدارة الإعدادات), tap Language / اللغة and choose English. Bunny saves the language for your account only. Chat commands stay the same.</li><li>If you see Add session (إضافة جلسة), follow the account setup guide below. A session lets Bunny act through your account.</li><li>If your account is linked, tap Start bot (تشغيل البوت) if shown. Then try your first reply.</li></ol>
 <p class="note">Use <code dir="auto">/start</code> in the bot to open the dashboard. Use <code dir="auto">start</code> without the slash in the chat where you want Bunny to send messages.</p>
 <h2>Related guides</h2>
 <a class="item" href="#account">Link your account<span>→</span></a><a class="item" href="#demo">Try one automatic reply<span>→</span></a><a class="item" href="#commands">Command reference<span>→</span></a>
@@ -41,7 +41,7 @@ article .item span{margin-inline-start:auto}
 <h1>Try one automatic reply</h1>
 <p>Set up a single reply with a friend who agrees to test it.</p>
 <div class="path">Bot dashboard → Your friend’s chat</div>
-<ol><li>Open Manage lists (إدارة القوائم), then Your lists (القوائم الخاصة فيك) and Create private list (سويلك قائمة خاصة). Name it Test.</li><li>Send one line such as “Got it, thanks!” and tap Save (حفظ). Open Test and tap Use list (استخدام القائمة).</li><li>In Settings (إدارة الإعدادات), set Reply mode (حالة الرد) to On new message (لو جات رسالة جديدة).</li><li>In your friend’s chat, send <code dir="auto">start</code> yourself. Ask your friend to send a message.</li><li>Your reply appears under their message. The task ends because the list has one item. To cancel before they reply, send <code dir="auto">stop</code> in that chat.</li></ol>
+<ol><li>Open Manage lists (إدارة القوائم), then Your lists (القوائم الخاصة فيك) and Create private list (سويلك قائمة خاصة). Name it Test.</li><li>Send one line such as “Got it, thanks!” and tap Save (حفظ). Open Test and tap Use list (استخدام القائمة).</li><li>In Settings (إدارة الإعدادات), set Reply mode (حالة الرد) to On new messages (مع كل رسالة جديدة).</li><li>In your friend’s chat, send <code dir="auto">start</code> yourself. Ask your friend to send a message.</li><li>Your reply appears under their message. The task ends because the list has one item. To cancel before they reply, send <code dir="auto">stop</code> in that chat.</li></ol>
 <p class="note">Turn off Repeat list before this example.</p>
 <h2>Related guides</h2>
 <a class="item" href="#reply">Reply to incoming messages<span>→</span></a><a class="item" href="#stop">Stop one task or all tasks<span>→</span></a><a class="item" href="#help">Why didn’t my command work?<span>→</span></a>
@@ -86,16 +86,16 @@ article .item span{margin-inline-start:auto}
 <h1>Reply to incoming messages</h1>
 <p>Send one item each time a matching message arrives.</p>
 <div class="path">Settings (إدارة الإعدادات) → Reply mode (حالة الرد)</div>
-<ol><li>Choose a list and switch the mode to On new message (لو جات رسالة جديدة).</li><li>Send <code dir="auto">start</code> on its own to reply to each new eligible message, whoever sends it. To follow one person, send the command as a reply to their message.</li><li>Each reply uses one list item. With Repeat list enabled, the next eligible message starts a new cycle. Otherwise the task ends when the list runs out. To stop early, send <code dir="auto">stop</code>.</li></ol>
+<ol><li>Choose a list and switch the mode to On new messages (مع كل رسالة جديدة).</li><li>Send <code dir="auto">start</code> on its own to reply to each new eligible message, whoever sends it. To follow one person, send the command as a reply to their message.</li><li>Each reply uses one list item. With Repeat list enabled, the next eligible message starts a new cycle. Otherwise the task ends when the list runs out. To stop early, send <code dir="auto">stop</code>.</li></ol>
 <p class="note">When targeting one person, other senders do not consume items. If the matching message disappears, Bunny looks for the same sender’s latest message in that chat, then falls back to a mention if none exists. If it cannot identify the original sender, the command does not start.</p>
 <h2>Related guides</h2>
 <a class="item" href="#demo">Try one automatic reply<span>→</span></a><a class="item" href="#speed">Set timing and order<span>→</span></a><a class="item" href="#send">Send a list continuously<span>→</span></a>
 </article>
 <article id="send"><a class="back" href="#home">All features ↑</a><div class="tag">Sending and replies</div>
 <h1>Send a list continuously</h1>
-<p>Bunny sends the list once by default. To start another cycle after the last item, enable Repeat list under Sending order in Settings.</p>
+<p>Bunny sends the list once by default. To start another cycle after the last item, enable Repeat list under Sending order (حالة الإرسال) in Settings (إدارة الإعدادات).</p>
 <div class="path">Settings (إدارة الإعدادات) → Reply mode (حالة الرد)</div>
-<ol><li>Choose a list and set the sending interval.</li><li>Select Send until stopped (يرسل طول الوقت).</li><li>Send <code dir="auto">start</code> on its own to post to the chat. Send it as a reply to target a specific message.</li><li>Send <code dir="auto">stop</code> in the same chat to end the loop.</li></ol>
+<ol><li>Choose a list and set the sending interval.</li><li>Select Continuous (طول الوقت).</li><li>Send <code dir="auto">start</code> on its own to post to the chat. Send it as a reply to target a specific message.</li><li>Send <code dir="auto">stop</code> in the same chat to end the loop.</li></ol>
 <p>If the message disappears after Bunny identifies the sender, it looks for their latest message in the same chat. If none exists, it uses a mention. If the original sender cannot be identified, the command does not start.</p>
 <p>If Telegram asks for a wait, Bunny waits up to 15 minutes and continues. If the wait is longer, you lose permission to write or three messages in a row cannot be confirmed, sending stops and you get the reason.</p>
 <p class="note">Only use this where repeated messages are welcome. Turning off Repeat list lets the current cycle finish.</p>
@@ -107,7 +107,7 @@ article .item span{margin-inline-start:auto}
 <p>Choose how long to wait between messages and how to order the items.</p>
 <div class="path">Dashboard → Settings (إدارة الإعدادات)</div>
 <ol><li>Tap Sending interval (سرعة الإرسال) and enter a number in milliseconds. The default is 1,000 milliseconds, or one second.</li><li>Enter <code dir="auto">2000</code> for two seconds. Values from <code dir="auto">50</code> to <code dir="auto">1800000</code> (30 minutes) are accepted. Anything else is rejected and you are asked for another number. Actual delivery depends on connectivity and Telegram.</li><li>Tap Sending order (حالة الإرسال) to switch between list order and shuffle.</li><li>Repeat list is off by default. It applies to private and ready lists for sending, mentions, interactive replies and mute replies. The command for repeating a single message stays independent.</li><li>Bunny checks permissions and your preference at the end of each cycle. Edits take effect in the next cycle. Shuffle runs again for each cycle. Restarting Bunny resets progress and keeps your preference.</li></ol>
-<p class="note">For replies that follow a sequence, select In order (يرسل بالترتيب وحدة بعد وحدة).</p>
+<p class="note">For replies that follow a sequence, select Sequential (بالترتيب).</p>
 <h2>Related guides</h2>
 <a class="item" href="#send">Send a list continuously<span>→</span></a><a class="item" href="#reply">Reply to incoming messages<span>→</span></a>
 </article>
@@ -162,7 +162,7 @@ article .item span{margin-inline-start:auto}
 <h1>Group message alerts</h1>
 <p>Receive a bot notification with the sender, group and message text when your account receives a matching post.</p>
 <div class="path">Settings (إدارة الإعدادات) → Watchlist (قائمة المراقبة)</div>
-<ol><li>With a linked session, tap Add person (إضافة شخص) and enter a username or numeric user ID.</li><li>Only the latest alert is kept for each person in each group. The older one is deleted when they write again. The first message makes a sound. Later ones update the alert silently until the person has been quiet for 10 minutes.</li><li>Tap Read (قراءة) to open the original message or Delete (حذف) to remove only the notification.</li><li>Open the person’s entry to pause (إيقاف المراقبة مؤقتاً), resume (استئناف المراقبة) or remove them from the list (حذف نهائياً).</li></ol>
+<ol><li>With a linked session, tap Add person (إضافة شخص) and enter a username or numeric user ID.</li><li>Only the latest alert is kept for each person in each group. The older one is deleted when they write again. The first message makes a sound. Later ones update the alert silently until the person has been quiet for 10 minutes.</li><li>Tap the person’s or group’s name to open it if it appears as a link. Tap Read (قراءة) to open the original message or Delete (حذف) to remove only the notification.</li><li>Open the person’s entry and choose Pause alerts (إيقاف المراقبة مؤقتاً), Resume alerts (استئناف المراقبة) or Delete permanently (حذف نهائياً) to remove them from the list.</li></ol>
 <p class="note">Alerts cover incoming messages in groups your account can access. Private chats and forwarded messages are excluded.</p>
 <h2>Related guides</h2>
 <a class="item" href="#account">Link your account<span>→</span></a><a class="item" href="#mute">Mute or unmute someone<span>→</span></a>
@@ -170,7 +170,7 @@ article .item span{margin-inline-start:auto}
 <article id="online"><a class="back" href="#home">All features ↑</a><div class="tag">Chat tools</div>
 <h1>Keep your account online</h1>
 <p>Keep online periodically updates your Telegram account’s online status.</p>
-<div class="path">Settings → Keep online (تفاح in Arabic)</div>
+<div class="path">Settings (إدارة الإعدادات) → Keep online (تفاح)</div>
 <ol><li>Tap Keep online until Enabled (مفعل) appears to turn on status updates.</li><li>Tap again until Disabled (معطل) appears to stop them.</li></ol>
 <p class="note">This requires a connected session. Visibility to other people can vary.</p>
 <h2>Related guides</h2>
@@ -179,18 +179,20 @@ article .item span{margin-inline-start:auto}
 <article id="report"><a class="back" href="#home">All features ↑</a><div class="tag">Chat tools</div>
 <h1>Report messages</h1>
 <p>Report several messages from the same channel or group in one go. The bot sends the report in automatic rounds over the same messages until it is complete.</p>
-<div class="path">Dashboard → Report</div>
-<ol><li>Copy the message links from Telegram. Check that they point to messages rather than a chat invitation.</li><li>Tap Report and send the links in one message, one link per line. Extra spaces, blank lines and duplicate links are removed automatically.</li><li>All links must belong to the same channel, even when the forms differ: <code dir="auto">t.me/c/…</code>, <code dir="auto">@username</code> and <code dir="auto">t.me/…</code>.</li><li>If a link is invalid or your account cannot open it, the bot shows it and asks you to correct it, while the valid links stay saved. Send the corrected links only, or send the whole list again.</li><li>Choose one reason from Telegram&#x27;s options, then enter one comment or tap Skip when it is offered.</li><li>Sending starts right after the comment or skip. The bot sends the report in automatic rounds and updates the progress screen with the message count and the rounds done out of the total. Stop halts the request, and buttons stop responding after the first press so the report is not sent twice.</li><li>The bot reports acceptance only after Telegram confirms it explicitly. If Telegram asks to wait, the request stops and the wait time is shown.</li></ol>
+<div class="path">Dashboard → Report (البلاغات)</div>
+<ol><li>Copy the message links from Telegram. Check that they point to messages rather than a chat invitation.</li><li>Tap Report (البلاغات) and send the links in one message, one link per line. Extra spaces, blank lines and duplicate links are removed automatically.</li><li>All links must belong to the same channel, even when the forms differ: <code dir="auto">t.me/c/…</code>, <code dir="auto">@username</code> and <code dir="auto">t.me/…</code>.</li><li>If a link is invalid or your account cannot open it, the bot shows it and asks you to correct it, while the valid links stay saved. Send the corrected links only, or send the whole list again.</li><li>Choose one reason from Telegram&#x27;s options, then enter one comment or tap Skip (تخطي) when it is offered.</li><li>Sending starts right after the comment or skip. The bot sends the report in automatic rounds and updates the progress screen with the message count and the rounds done out of the total. Stop halts the request, and buttons stop responding after the first press so the report is not sent twice.</li><li>The bot reports acceptance only after Telegram confirms it explicitly. If Telegram asks to wait, the request stops and the wait time is shown.</li></ol>
 <p class="note">Acceptance confirms receipt only. It does not guarantee removal or action against the sender.</p>
 <h2>Related guides</h2>
 <a class="item" href="#account">Link your account<span>→</span></a><a class="item" href="#help">Why didn’t my command work?<span>→</span></a>
 </article>
 <article id="transfer"><a class="back" href="#home">All features ↑</a><div class="tag">Chat tools</div>
 <h1>Reject ownership transfers</h1>
-<p>When you turn on “Reject ownership transfers”, Bunny automatically tries to reject transfers of channel or group ownership to your account.</p>
+<p>When you turn on Reject transfers, Bunny automatically tries to reject transfers of channel or group ownership to your account.</p>
 <aside>The channel or group may be permanently deleted for everyone without asking you to confirm.</aside>
+<p>After trying to reject the transfer, Bunny sends you the result. It deletes the chat only after confirming six members or fewer.</p>
+<p>If the count is larger or cannot be confirmed, the chat is not deleted. Bunny turns on preventive protection: it demotes the administrators, cancels the scheduled messages it can access and locks general member permissions in groups. It then reminds you every 30 seconds until you open the chat and tap I checked (تحققت). Bunny does not undo these changes afterwards.</p>
 <p>If you intend to accept ownership of a channel or group, turn this option off before accepting it.</p>
-<div class="path">Settings (إدارة الإعدادات) → Reject ownership transfers (رفض نقل الملكية)</div>
+<div class="path">Settings (إدارة الإعدادات) → Reject transfers (رفض نقل الملكية)</div>
 <h2>Related guides</h2>
 <a class="item" href="#former">Contact the previous owner<span>→</span></a><a class="item" href="#account">Link your account<span>→</span></a>
 </article>
@@ -228,7 +230,7 @@ article .item span{margin-inline-start:auto}
 <aside>Deleted messages cannot be recovered. Check the name and count in the confirmation first.</aside>
 <div class="path">Target chat</div>
 <ol><li>Reply to any message from that person with <code dir="auto">deluser</code> to delete all their messages.</li><li>To delete only their last fifty, reply with <code dir="auto">deluser 50</code>.</li><li>Without a reply nothing is deleted, and you get a notice.</li><li>Inside a topic, deletion stays in that topic.</li><li>Send <code dir="auto">stop</code> to interrupt a running task.</li></ol>
-<p class="note">Protected messages stay. The command needs the range deletion permission (الحذف بالنطاق).</p>
+<p class="note">Protected messages stay. The command needs the Delete by range (الحذف بالنطاق) permission.</p>
 <h2>Related guides</h2>
 <a class="item" href="#delete">Delete by count or reply<span>→</span></a><a class="item" href="#exclude">Protect a message from deletion<span>→</span></a>
 </article>
@@ -295,7 +297,7 @@ article .item span{margin-inline-start:auto}
 <h1>Create a list for everyone</h1>
 <p>Share a ready-made list that members can select individually.</p>
 <div class="path">Manage lists (إدارة القوائم) → Ready-made lists (خذلك قائمة جاهزة)</div>
-<ol><li>Tap Create list for everyone. Enter a name between 1 and 50 characters, send the items and tap Save.</li><li>Open the list to add items or select it for your own account.</li><li>Delete list (حذف القائمة) removes it for everyone. Only members who selected it as their active list receive the deletion notice.</li></ol>
+<ol><li>Tap Create list for everyone. Enter a name between 1 and 50 characters, send the items and tap Save (حفظ).</li><li>Open the list to add items or select it for your own account.</li><li>Delete list (حذف القائمة) removes it for everyone. Only members who selected it as their active list receive the deletion notice.</li></ol>
 <p class="note">The owner manages shared lists and their own private lists. Members manage their own private lists.</p>
 <h2>Related guides</h2>
 <a class="item" href="#new">Create a private list<span>→</span></a><a class="item" href="#members">Manage membership<span>→</span></a>
@@ -331,8 +333,8 @@ article .item span{margin-inline-start:auto}
 <h1>Manage permissions</h1>
 <p>You can let members delete their own messages while reserving full history deletion for the owner. Each feature has its own switch.</p>
 <div class="path">Owner dashboard → Advanced settings → Manage permissions</div>
-<ol><li>Find Delete entire history. The label next to it shows the current setting.</li><li>If the button shows All (Everyone), tap once to switch to Owner (Owner only). The change saves immediately.</li><li>Leave Delete my messages on All. Members still need the appropriate Telegram permissions.</li><li>To restore access, tap the restricted feature again and check that it says All.</li></ol>
-<p class="note">Everyone means all approved members whose access is active. The same policy applies to all of them. The owner retains access in both modes.</p>
+<ol><li>Find Delete entire history. The label next to it shows the current setting.</li><li>If the button shows All, tap once to switch to Owner (Owner only). The change saves immediately.</li><li>Leave Delete my messages on All. Members still need the appropriate Telegram permissions.</li><li>To restore access, tap the restricted feature again and check that it says All.</li></ol>
+<p class="note">All means all approved members whose access is active. The same policy applies to all of them. The owner retains access in both modes.</p>
 <h2>What happens when you restrict a feature?</h2>
 <p>Restricting Continuous sending stops active member sends and preserves their lists. Messages already sent stay in the chat. Members must restart sending after you restore access. Keep online resumes automatically for connected, active sessions that had it enabled.</p>
 <p>There is no group announcement. A button can remain visible. Members who try to use a restricted feature get a private notice with a Contact owner button if a support username is configured.</p>

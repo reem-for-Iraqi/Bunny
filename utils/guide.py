@@ -8,7 +8,7 @@ from typing import Any
 from database import db, models
 from utils import localization as i18n
 
-ROOT = Path(__file__).resolve().parents[1] / 'docs' / 'guide'
+ROOT = Path(__file__).resolve().parents[1] / 'docs' / 'guide' / 'source'
 # One ordered directory for the reader and editor. Stable page IDs keep saved edits.
 GROUPS = {
 	'settings': ('start.settings_btn', ('language', 'interval', 'random', 'reply_status', 'mute_reply', 'transfer_warning', 'online')),
@@ -48,7 +48,7 @@ def directory(lang: str, owner: int) -> dict[str, tuple[str, tuple[Any, ...]]]:
 
 @lru_cache(maxsize=48)
 def source(lang: str, slug: str) -> str:
-	markdown = (ROOT / lang / (slug + '.md')).read_text(encoding='utf-8')
+	markdown = i18n.names(lang, (ROOT / lang / (slug + '.md')).read_text(encoding='utf-8'))
 	body = markdown.split('\n# ', 1)[1].split('\n', 1)[1]
 	body = re.split(r'^## (?:اقرأ أيضًا|Related guides)\s*$', body, flags=re.M)[0]
 	return re.sub(r'\[([^\]]+)\]\([\w-]+\.md\)', r'\1', body).strip()
@@ -63,7 +63,7 @@ def bodies(lang: str) -> dict[str, str]:
 	if lang not in ('ar', 'en'):
 		raise ValueError('Unknown language')
 	result = {key: source(lang, key) for key in ('exclude', 'person', 'mine')}
-	result.update(i18n.messages[lang]['guide_summary'])
+	result.update({key: i18n.names(lang, text) for key, text in i18n.messages[lang]['guide_summary'].items()})
 	result['transfer_warning'] = i18n.messages[lang]['settings']['warning']
 	ready, private, check = steps(lang, 'choose')
 	add, item, remove, after = steps(lang, 'edit')

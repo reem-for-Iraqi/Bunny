@@ -1,3 +1,4 @@
+<!-- Generated from docs/guide/source. Run python -m docs.build_guides -->
 # دليل استخدام Bunny
 
 [English](../en/README.md) · [الدليل التفاعلي](../Bunny_Guide_AR.html)

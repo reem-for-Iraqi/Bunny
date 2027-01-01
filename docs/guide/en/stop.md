@@ -1,3 +1,4 @@
+<!-- Generated from docs/guide/source. Run python -m docs.build_guides -->
 [Guide index](README.md) · [العربية](../ar/stop.md)
 
 # Stop one task or all tasks

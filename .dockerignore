@@ -13,10 +13,11 @@
 !utils/*.py
 !docs/
 !docs/guide/
-!docs/guide/ar/
-!docs/guide/en/
-!docs/guide/ar/*.md
-!docs/guide/en/*.md
+!docs/guide/source/
+!docs/guide/source/ar/
+!docs/guide/source/en/
+!docs/guide/source/ar/*.md
+!docs/guide/source/en/*.md
 !handlers/
 !handlers/**/
 !handlers/**/*.py

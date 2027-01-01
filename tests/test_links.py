@@ -26,8 +26,9 @@ def covered(text):
 
 class Names(TestCase):
 	def test_every_template_fills_like_plain_formatting(self):
-		for group in i18n.messages.values():
-			for template in (text for texts in group.values() for text in texts.values() if isinstance(text, str) and '{' in text):
+		for groups in i18n.messages.values():
+			# ملخصات الدليل تحمل مراجع أسماء أزرار، لا حقول رسائل.
+			for template in (text for group, texts in groups.items() if group != 'guide_summary' for text in texts.values() if isinstance(text, str) and '{' in text):
 				fields = {field for _, field, _, _ in string.Formatter().parse(template) if field}
 				values = {field: f'😀{{{field}}}' for field in fields}
 				linked = links.fill(template, {field: links.marked(value, 'https://t.me/x') for field, value in values.items()})

@@ -1,4 +1,5 @@
 import json
+import re
 from pathlib import Path
 from typing import Any
 
@@ -36,3 +37,16 @@ def text(user_id: int | None, key: str, **values: Any) -> str:
 	if any(isinstance(value, links.Text) for value in values.values()):
 		return links.fill(template, values)
 	return template.format(**values) if values else template
+
+NAME = re.compile(r'\{([a-z_]+)\.(\w+)(\|ar)?\}')
+
+def name(lang: str, key: str) -> str:
+	group, item = key.split('.')
+	return messages[lang][group][item].strip().rstrip(':')
+
+def names(lang: str, body: str) -> str:
+	"""أسماء الأزرار في الدليل تُقرأ من نصوص البوت. اللاحقة |ar تضيف الاسم العربي بين قوسين."""
+	def found(match: re.Match[str]) -> str:
+		key = f'{match[1]}.{match[2]}'
+		return name(lang, key) + (f" ({name('ar', key)})" if match[3] else '')
+	return NAME.sub(found, body)

@@ -63,9 +63,9 @@ python -W error -m tests.soak --seconds 120
 
 ## تحديث الدليل · Updating the guides
 
-عدّل صفحات Markdown في `docs/guide/ar` و`docs/guide/en`. إذا أضفت صفحة، أضفها لفهرس اللغتين. شغّل `python -m docs.build_guides` لتحديث ملفّي HTML، ثم `python -m unittest tests.test_guides` لفحص الروابط والتطابق.
+عدّل صفحات Markdown في `docs/guide/source/ar` و`docs/guide/source/en`. اسم الزر يُكتب كمرجع مثل `{lists.save}` ويُقرأ من `messages.json`، و`{lists.save|ar}` في الإنجليزية تضيف الاسم العربي. إذا أضفت صفحة، أضفها لفهرس اللغتين. شغّل `python -m docs.build_guides` بعد تعديل الدليل أو نصوص الأزرار لتحديث الصفحات وملفّي HTML، ثم `python -m unittest tests.test_guides` لفحص الروابط والتطابق.
 
-Edit the Markdown pages in both languages and list new pages in both indexes. Run `python -m docs.build_guides` to rebuild the offline guides, then `python -m unittest tests.test_guides` to check links, language coverage and generated files.
+Edit the Markdown pages in `docs/guide/source` in both languages. Write a button name as a reference such as `{lists.save}`, which is read from the message files, and add `|ar` to include the Arabic name. List new pages in both indexes. Run `python -m docs.build_guides` after changing the guide or button texts to rebuild the pages and offline guides, then `python -m unittest tests.test_guides` to check links, language coverage and generated files.
 
 ## Docker image · صورة التشغيل
 
