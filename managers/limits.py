@@ -5,6 +5,7 @@ from typing import Any
 
 from telethon import errors
 
+from utils import links
 from utils import localization as i18n
 from utils.kinds import Client
 
@@ -55,7 +56,7 @@ async def chat_title(client: Client, chat_id: int) -> str:
 	except Exception:
 		return str(chat_id)
 	name = getattr(entity, 'title', None) or getattr(entity, 'first_name', None)
-	return name if isinstance(name, str) and name else str(chat_id)
+	return links.named(entity, name) if isinstance(name, str) and name else str(chat_id)
 
 
 async def patient(call: Callable[..., Any]) -> Any:

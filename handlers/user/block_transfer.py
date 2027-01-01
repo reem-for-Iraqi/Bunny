@@ -11,7 +11,7 @@ from telethon import events, functions, utils
 from database import db, models
 from handlers.user import previous_owner
 from handlers.user.transfer_checks import SERVICE, Foreign, classify, foreign_button, reading, warn
-from handlers.user.transfer_delete import CONTAINED, discover, recent, rejected, resolve_transfer
+from handlers.user.transfer_delete import DELETED, REJECTED, discover, recent, rejected, resolve_transfer
 from managers.alerts import critical
 from utils import localization as i18n
 from utils.kinds import Client, Event, Settings
@@ -158,8 +158,8 @@ async def settle(client: Client, peer: Any, msg: Any, db_user_id: int, match: An
 	finally:
 		live.discard((db_user_id, msg.id))
 	# الاحتواء له تنبيهه المستقل، ولا يُعرض كنجاح للرفض.
-	if settled not in (None, CONTAINED) and bot and found:
-		await previous_owner.notify(bot, client, db_user_id, match[1], found[1])
+	if settled in (REJECTED, DELETED) and bot:
+		await previous_owner.notify(bot, client, db_user_id, match, found, settled == DELETED)
 	return True
 
 def releasing(user_id: int, mid: int) -> Callable[..., Any]:

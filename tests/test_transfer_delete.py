@@ -293,10 +293,8 @@ class Fallback(Case):
 		from handlers.user import previous_owner
 		bot, client = AsyncMock(), AsyncMock()
 		with patch.object(previous_owner, 'contact', AsyncMock(return_value=('سابق', None))), patch.object(previous_owner, 'enabled', AsyncMock(return_value=True)):
-			await previous_owner.notify(bot, client, 2, 'تجربة', (9, Record()))
-		text = bot.send_message.await_args.args[1]
-		self.assertIn('تجربة', text)
-		self.assertIn('تم رفض الملكية تلقائياً', text)
+			await previous_owner.notify(bot, client, 2, ('group', 'تجربة', b''), (Record(), (9, Record())), True)
+		self.assertEqual(bot.send_message.await_args.args[1], 'تعذّر رفض ملكية المجموعة «تجربة»، فحذفتها لحمايتك.')
 
 	async def test_search_runs_once(self):
 		await self.prepare()

@@ -8,6 +8,7 @@ from typing import Any
 from telethon import Button, events
 
 from managers import process_manager
+from utils import links
 from utils import localization as i18n
 from utils.kinds import Client, Event
 
@@ -41,7 +42,7 @@ async def post_inline(question: Question, client: Client, chat_id: int, topic: i
 
 async def post_bot(question: Question) -> Any:
 	from managers import session_manager
-	return await session_manager.bot_client.send_message(question.uid, question.text, buttons=question.buttons(), parse_mode=None)
+	return await links.send(session_manager.bot_client.send_message, question.uid, question.text, buttons=question.buttons())
 
 
 async def remove(call: Callable[..., Any]) -> None:

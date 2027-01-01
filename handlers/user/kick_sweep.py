@@ -9,6 +9,7 @@ from telethon import errors, functions, types, utils
 
 from handlers.user.transfer_contain import demotion
 from managers import limits, retry
+from utils import links
 from utils import localization as i18n
 from utils.kinds import Client
 
@@ -139,7 +140,7 @@ class Bar:
 		if not self.status:
 			return
 		try:
-			await self.status.edit(text, buttons=None, parse_mode=None)
+			await self.status.edit(text, buttons=None, **links.options(text))
 		except Exception as exc:
 			logging.debug('Kick progress skipped: %s', type(exc).__name__)
 

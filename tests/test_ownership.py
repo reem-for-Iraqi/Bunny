@@ -233,7 +233,7 @@ class Ownership(Case):
 			'بذكّرك كل 30 ثانية لين تأكد لي إنك تحققت.']))
 		self.assertEqual(labels(notice_), ['فتح المحادثة مع المالك السابق', 'فتح القناة', '\u2705 تحققت'])
 		self.assertEqual(links(notice_), ['https://t.me/former', 'https://t.me/c/90/1'])
-		self.assertIsNone(notice_.options['parse_mode'])
+		self.assertEqual([mark.url for mark in notice_.options['formatting_entities']], ['https://t.me/c/90/1'])
 		self.assertFalse(notice_.options['silent'])
 		await self.receive(client)
 		self.assertEqual(len(client.seen(messages.GetBotCallbackAnswerRequest)), 1)
@@ -366,8 +366,9 @@ class Ownership(Case):
 		await self.tick()
 		self.assertNotIn('الملكية للحين بحسابك', self.current().text)
 		self.assertIn('ما قدرت أتأكد من الملكية', self.current().text)
-		# رابط الاسم العام يغيب، ويظهر معرّف المالك السابق.
-		self.assertIn('ID 9', self.current().text)
+		# رابط الاسم العام يغيب، ويبقى زر المحادثة بلا معرّف في النص.
+		self.assertIn('فتح المحادثة مع المالك السابق', labels(self.current()))
+		self.assertNotIn('ID', self.current().text)
 		self.assertEqual(links(self.current()), ['https://t.me/c/90/1'])
 
 	async def test_flood_wait_pauses_checks_not_reminders(self):
@@ -429,18 +430,19 @@ class Ownership(Case):
 		self.assertTrue(await self.tick())
 		self.assertIn('ما قدرت أتأكد', self.current().text)
 
-	async def test_former_contact_refresh_failure_shows_id(self):
+	async def test_former_contact_refresh_failure_keeps_the_button(self):
 		await self.incident(501, person_=person(9, username='former'))
 		client = session_manager.clients[2]
 		client.fail[functions.users.GetUsersRequest] = errors.UserIdInvalidError(None)
 		await self.tick()
-		self.assertIn('ID 9', self.current().text)
+		self.assertIn('فتح المحادثة مع المالك السابق', labels(self.current()))
+		self.assertNotIn('المالك السابق:', self.current().text)
 		client.fail.clear()
 		await self.tick()
 		self.assertIn('https://t.me/former', links(self.current()))
 		self.assertIsNone(ownership_check.contact_name(person(9, deleted=True)))
 
-	async def test_refused_buttons_fall_back_to_ids(self):
+	async def test_refused_buttons_leave_the_name_without_identifiers(self):
 		await self.incident(501)
 		self.bot.fail = [errors.BadRequestError(None, 'BUTTON_USER_INVALID')]
 		await self.tick()
@@ -448,7 +450,8 @@ class Ownership(Case):
 		self.bot.fail = [errors.BadRequestError(None, 'BUTTON_URL_INVALID')]
 		await self.tick()
 		self.assertEqual(labels(self.current()), ['\u2705 تحققت'])
-		self.assertIn('-100501', self.current().text)
+		self.assertNotIn('501\n', self.current().text.replace('«chat 501»', ''))
+		self.assertEqual(self.current().options, dict(parse_mode=None, link_preview=False, silent=False))
 		await self.tick()
 		self.assertEqual(labels(self.current()), ['فتح القناة', '\u2705 تحققت'])
 

@@ -3,6 +3,7 @@ from typing import Any
 from telethon import types
 
 from managers import limits, retry
+from utils import links
 from utils.kinds import Client
 
 
@@ -19,7 +20,7 @@ def bounded(delay: float, exc: BaseException) -> float:
 
 async def get_chat_info(client: Client, chat_id: int) -> tuple[Any, str]:
 	chat = await read(client.get_entity, chat_id)
-	return chat, getattr(chat, 'title', None) or getattr(chat, 'first_name', None) or str(chat_id)
+	return chat, links.named(chat, getattr(chat, 'title', None) or getattr(chat, 'first_name', None) or str(chat_id))
 
 async def has_delete_permission(client: Client, chat: Any, chat_id: int, own: bool = False) -> bool:
 	if not isinstance(chat, (types.Channel, types.Chat, types.User)):

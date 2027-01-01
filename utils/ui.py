@@ -123,6 +123,7 @@ async def send_notification(user_id: int, text: str, *, urgent: bool = False, to
 	from telethon import Button
 
 	from managers import session_manager
+	from utils import links
 	from utils import localization as i18n
 	try:
 		if session_manager.bot_client:
@@ -142,7 +143,7 @@ async def send_notification(user_id: int, text: str, *, urgent: bool = False, to
 			try:
 				# البند 179: أسماء الآخرين ونصوصهم تُعرض كما كُتبت دون تنسيق.
 				bot = session_manager.bot_client
-				message = await bot.send_message(user_id, text, buttons=buttons, silent=not urgent, parse_mode=None)
+				message = await links.send(bot.send_message, user_id, text, buttons=buttons, silent=not urgent)
 			except BaseException:
 				if topic and not urgent:
 					recent.pop(key, None)

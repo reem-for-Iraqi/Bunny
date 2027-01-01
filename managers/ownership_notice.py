@@ -6,6 +6,7 @@ from typing import Any
 from telethon import Button, errors, types
 
 from managers import ownership_store
+from utils import links
 from utils import localization as i18n
 
 # حد الرسالة الواحدة. البقية تبقى محفوظة وتظهر بعد تأكيد ما قبلها.
@@ -34,10 +35,10 @@ def former_button(item: dict[str, Any], view: dict[str, Any] | None, label: str,
 	return None
 
 
-def item_buttons(uid: int, token: str, item: dict[str, Any], prefix: str, links: bool, profile: bool) -> list[list[Any]]:
+def item_buttons(uid: int, token: str, item: dict[str, Any], prefix: str, buttons: bool, profile: bool) -> list[list[Any]]:
 	view = ownership_store.views.get(uid, {}).get(token)
 	rows = []
-	if links:
+	if buttons:
 		label = prefix + i18n.text(uid, 'block_transfer.contact')
 		button = former_button(item, view, label, profile)
 		if button:
@@ -48,72 +49,76 @@ def item_buttons(uid: int, token: str, item: dict[str, Any], prefix: str, links:
 	return rows
 
 
-def item_ids(uid: int, token: str, item: dict[str, Any], links: bool) -> list[str]:
+def previous(uid: int, token: str, item: dict[str, Any], buttons: bool, profile: bool) -> list[str]:
+	"""الزر يكفي للوصول إلى المالك السابق، فيُكتب اسمه فقط إذا رفض تيليجرام الزر."""
 	view = ownership_store.views.get(uid, {}).get(token)
-	lines = []
-	if not links:
-		lines.append(i18n.text(uid, 'block_transfer.chat_id', id=f"-100{item['chat']}"))
-	if item['former'] and not (links and view and view['former']):
-		lines.append(i18n.text(uid, 'block_transfer.previous', uid=item['former']))
-	return lines
+	if buttons and former_button(item, view, '', profile):
+		return []
+	name = view and view['person']
+	return [i18n.text(uid, 'block_transfer.previous', name=name)] if name else []
+
+
+def linked(uid: int, token: str, item: dict[str, Any], buttons: bool) -> str:
+	view = ownership_store.views.get(uid, {}).get(token)
+	return links.marked(title(item), chat_link(item, view)) if buttons else title(item)
 
 
 def wording(uid: int, key: str, **values: Any) -> str:
 	return i18n.text(uid, 'block_transfer.' + key, **values)
 
 
-def single(uid: int, token: str, item: dict[str, Any], links: bool) -> str:
+def single(uid: int, token: str, item: dict[str, Any], buttons: bool, profile: bool) -> str:
 	say = partial(wording, uid)
-	lines = ['\u26a0\ufe0f ' + say('alert'), say('moved', name=title(item))]
+	lines = ['\u26a0\ufe0f ' + say('alert'), say('moved', name=linked(uid, token, item, buttons))]
 	if item['acted']:
 		lines.append(say('protected'))
 	if not item['complete']:
 		lines.append(say('incomplete'))
 	lines.append(say('still_yours' if token in ownership_store.views.get(uid, {}) else 'unverified'))
-	return '\n\n'.join(lines + item_ids(uid, token, item, links) + [say('repeat')])
+	return links.join('\n\n', lines + previous(uid, token, item, buttons, profile) + [say('repeat')])
 
 
-def several(uid: int, shown: list[tuple[str, dict[str, Any]]], hidden: int, links: bool) -> str:
+def several(uid: int, shown: list[tuple[str, dict[str, Any]]], hidden: int, buttons: bool, profile: bool) -> str:
 	say = partial(wording, uid)
 	blocks = ['\u26a0\ufe0f ' + say('alert'), say('moved_many')]
 	for number, (token, item) in enumerate(shown, 1):
-		lines = [f'{number}. «{title(item)}»']
+		lines: list[str] = [links.join('', (f'{number}. «', linked(uid, token, item, buttons), '»'))]
 		if item['acted']:
 			lines.append(say('protected_one'))
 		if not item['complete']:
 			lines.append(say('incomplete'))
 		lines.append(say('yours_one' if token in ownership_store.views.get(uid, {}) else 'unverified_one'))
-		blocks.append('\n'.join(lines + item_ids(uid, token, item, links)))
+		blocks.append(links.join('\n', lines + previous(uid, token, item, buttons, profile)))
 	if hidden:
 		blocks.append(say('more', count=hidden))
-	return '\n\n'.join([*blocks, say('check_many'), say('repeat')])
+	return links.join('\n\n', [*blocks, say('check_many'), say('repeat')])
 
 
-def render(uid: int, *, links: bool = True, profile: bool = True) -> tuple[str, list[list[Any]]] | None:
+def render(uid: int, *, buttons: bool = True, profile: bool = True) -> tuple[str, list[list[Any]]] | None:
 	items = [(token, item) for token, item in ownership_store.users[uid]['items'].items() if not item['hold'] and token not in working]
 	if not items:
 		return None
 	shown = items[:SHOWN]
 	if len(items) == 1:
-		text = single(uid, *shown[0], links)
+		text = single(uid, *shown[0], buttons, profile)
 	else:
-		text = several(uid, shown, len(items) - len(shown), links)
+		text = several(uid, shown, len(items) - len(shown), buttons, profile)
 	rows = []
 	for number, (token, item) in enumerate(shown, 1):
-		rows += item_buttons(uid, token, item, '' if len(items) == 1 else f'{number} · ', links, profile)
+		rows += item_buttons(uid, token, item, '' if len(items) == 1 else f'{number} · ', buttons, profile)
 	return text, rows
 
 
 async def post(uid: int, method: Any, *args: Any, **kwargs: Any) -> Any:
-	"""إرسال أو تحديث. إذا رفض تيليجرام زرًا يُستبدل بالمعرّف ويبقى زر التأكيد."""
-	for links, profile in ((True, True), (True, False), (False, False)):
+	"""إرسال أو تحديث. إذا رفض تيليجرام زرًا يُحذف ويبقى زر التأكيد."""
+	for buttons, profile in ((True, True), (True, False), (False, False)):
 		if profile and uid in no_profile:
 			continue
-		content = render(uid, links=links, profile=profile)
+		content = render(uid, buttons=buttons, profile=profile)
 		if content is None:
 			return None
 		try:
-			return await method(uid, *args, content[0], buttons=content[1], parse_mode=None, link_preview=False, **kwargs)
+			return await method(uid, *args, content[0], buttons=content[1], **{'link_preview': False, **links.options(content[0])}, **kwargs)
 		except errors.MessageNotModifiedError:
 			return None
 		except errors.BadRequestError as exc:

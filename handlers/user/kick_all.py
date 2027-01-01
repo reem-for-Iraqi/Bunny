@@ -11,6 +11,7 @@ from telethon.tl.types import Channel, ChannelParticipantCreator, ChannelPartici
 from handlers.user import confirmation, redo
 from handlers.user.kick_sweep import Bar, Sweep
 from managers import limits, notices, process_manager, session_manager
+from utils import links
 from utils import localization as i18n
 from utils.kinds import Client, Event
 from utils.ui import discard, send_notification
@@ -20,7 +21,7 @@ async def finish(user_id: int, status: Any, text: str) -> None:
 	if status:
 		try:
 			buttons = [[Button.inline(i18n.text(user_id, 'delete.close_btn'), b'close_notif')]]
-			await status.edit(text, buttons=buttons, parse_mode=None)
+			await status.edit(text, buttons=buttons, **links.options(text))
 			notices.retitle(user_id, status.id, text)
 			return
 		except Exception:
@@ -164,7 +165,7 @@ async def handle_kickall(event: Event, db_user_id: int, confirmed: bool = False)
 	me = await permission_entry(db_user_id, client, chat)
 	if me is None:
 		return
-	name = getattr(chat, "title", str(event.chat_id))
+	name = links.named(chat, getattr(chat, "title", str(event.chat_id)))
 	total = await member_count(client, chat, getattr(chat, "participants_count", None) or "?")
 	try:
 		lower, skip = await plan_admins(client, chat, me)

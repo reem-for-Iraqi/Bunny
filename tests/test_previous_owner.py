@@ -56,7 +56,9 @@ class Owner(Case):
 		self.bot.send_message.assert_awaited_once()
 		call = self.bot.send_message.await_args
 		self.assertEqual(call.args[0], 2)
-		self.assertIn('ID 9', call.args[1])
+		self.assertEqual(call.args[1], 'تم رفض ملكية القناة «تجربة».')
+		link, = call.kwargs['formatting_entities']
+		self.assertEqual((link.offset, link.length, link.url), (21, 5, 'https://t.me/c/90/1'))
 		button = call.kwargs['buttons'][0][0]
 		self.assertEqual(button.type.url, 'https://t.me/lab_test')
 		self.assertTrue(bytes(button))
@@ -73,23 +75,29 @@ class Owner(Case):
 		self.bot.send_message.side_effect = [errors.BadRequestError(None, 'BUTTON_USER_INVALID'), None]
 		await self.run_notice()
 		self.assertEqual(self.bot.send_message.await_count, 2)
-		self.assertIn('ID 9', self.bot.send_message.await_args.args[1])
+		self.assertEqual(self.bot.send_message.await_args.args[1], 'تم رفض ملكية القناة «تجربة».\nالمالك السابق: Test')
 		self.assertEqual(len(self.bot.send_message.await_args.kwargs['buttons']), 1)
+
+	def unnamed(self):
+		# النتيجة تصل دائمًا، ودون زر إذا لم يُعرف المالك السابق.
+		self.bot.send_message.assert_awaited_once()
+		call = self.bot.send_message.await_args
+		self.assertEqual((call.args[1], len(call.kwargs['buttons'])), ('تم رفض ملكية القناة «تجربة».', 1))
 
 	async def test_unrelated(self):
 		self.rows[1].original.date -= timedelta(seconds=1)
 		await self.run_notice()
-		self.bot.send_message.assert_not_awaited()
+		self.unnamed()
 
 	async def test_same_role(self):
 		self.rows[0] = self.entry(self.client.owner, self.client.owner)
 		await self.run_notice()
-		self.bot.send_message.assert_not_awaited()
+		self.unnamed()
 
 	async def test_lost_access(self):
 		with patch.object(previous_owner, 'search', AsyncMock(side_effect=PermissionError)):
 			await self.run_notice()
-		self.bot.send_message.assert_not_awaited()
+		self.unnamed()
 
 	async def test_search_before_press(self):
 		original = previous_owner.search
@@ -103,9 +111,9 @@ class Owner(Case):
 	async def test_lookup_none_still_rejects(self):
 		with patch.object(previous_owner, 'lookup', AsyncMock(return_value=None)):
 			await self.run_notice()
-		self.bot.send_message.assert_not_awaited()
+		self.unnamed()
 
 	async def test_different_actor(self):
 		self.rows[1].original.user_id = 42
 		await self.run_notice()
-		self.bot.send_message.assert_not_awaited()
+		self.unnamed()

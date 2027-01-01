@@ -2,6 +2,8 @@ import json
 from pathlib import Path
 from typing import Any
 
+from utils import links
+
 english_users: set[Any] = set()
 
 def load_messages() -> dict[str, dict[str, dict[str, Any]]]:
@@ -31,4 +33,6 @@ def remember(user_id: int, value: str) -> None:
 def text(user_id: int | None, key: str, **values: Any) -> str:
 	group, name = key.split('.')
 	template = messages[language(user_id)][group][name]
+	if any(isinstance(value, links.Text) for value in values.values()):
+		return links.fill(template, values)
 	return template.format(**values) if values else template

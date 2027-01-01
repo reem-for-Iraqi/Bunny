@@ -818,7 +818,7 @@ class Containment(Case):
 			await previous_owner.contact(client, 9, None, owner=2)
 			self.assertEqual(wait.await_args.args, ('call', 2))
 		text, _ = await previous_owner.contact(AsyncMock(), 9, types.User(9, first_name='x' * 90), owner=2)
-		self.assertTrue(text.endswith(' · ' + 'x' * 80))
+		self.assertEqual(text, 'x' * 80)
 
 
 class Protection(ScreenCase):

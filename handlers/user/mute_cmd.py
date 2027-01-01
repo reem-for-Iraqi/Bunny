@@ -9,6 +9,7 @@ from handlers.user.mute_confirm import ask_group
 from handlers.user.mute_incoming import unmuted
 from handlers.user.mute_order import mark_muted
 from managers import event_info
+from utils import links
 from utils import localization as i18n
 from utils.kinds import Event
 from utils.ui import discard, send_notification
@@ -45,8 +46,18 @@ async def find_target(event: Event, muting: bool) -> tuple[Any, int | None, str 
 	if not target:
 		return None, None, 'unknown'
 	if muting and await missing_right(event):
-		return None, None, 'no_rights'
+		return message, None, 'no_rights'
 	return message, target, None
+
+
+async def report_failure(event: Event, uid: int, chat_name: str, message: Any, key: str, problem: str) -> None:
+	shown = chat_name if chat_name not in ('Private', '') else i18n.text(uid, 'mute.private')
+	values = dict(chat=links.named(event.chat, shown), reason=i18n.text(uid, 'mute.' + problem))
+	sender = getattr(message, 'sender', None)
+	who = display(sender, '') if sender else ''
+	if who:
+		key, values['person'] = 'mute.failed_person', links.named(sender, who)
+	await send_notification(uid, i18n.text(uid, key, **values), group='mute')
 
 
 async def process_mute_command(event: Event, db_user_id: int, clean_text: str, mute_kw: str, unmute_kw: str) -> bool:
@@ -58,9 +69,7 @@ async def process_mute_command(event: Event, db_user_id: int, clean_text: str, m
 	chat_name = getattr(event.chat, 'title', 'Private') if event.chat else ''
 	if problem:
 		# البند 185: النجاح صامت، والفشل إشعار واحد بسببه.
-		shown = chat_name if chat_name not in ('Private', '') else i18n.text(db_user_id, 'mute.private')
-		key = 'mute.failed' if muting else 'mute.unmute_failed'
-		await send_notification(db_user_id, i18n.text(db_user_id, key, chat=shown, reason=i18n.text(db_user_id, 'mute.' + problem)), group='mute')
+		await report_failure(event, db_user_id, chat_name, message, 'mute.failed' if muting else 'mute.unmute_failed', problem)
 		return True
 	if not muting:
 		await models.remove_muted_user_by_target(db_user_id, event.chat_id, target)

@@ -214,18 +214,17 @@
 		"unmute_failed": "Could not unmute in {chat}. Reason: {reason}.",
 		"no_rights": "you have no permission to delete messages",
 		"unknown": "the sender could not be identified",
-		"no_reply": "send the command as a reply to the person"
+		"no_reply": "send the command as a reply to the person",
+		"failed_person": "Could not mute “{person}” in {chat}. Reason: {reason}."
 	},
 	"block_transfer": {
 		"title": "Reject transfers",
 		"inspect": "Could not check the transfer notice. Check Telegram.",
 		"unknown": "Could not confirm the transfer notice result. Check Telegram.",
 		"contact": "Open chat with previous owner",
-		"previous": "Previous owner · ID {uid}",
-		"unavailable": "Account unavailable",
+		"previous": "Previous owner: {name}",
 		"notice": "Transfer notice {mid}",
-		"rejected": "Ownership was rejected automatically from the channel {name}",
-		"failed": "Could not attach the account button.",
+		"rejected": "Ownership of the {kind} “{name}” was rejected.",
 		"unclassified": "An official transfer notice could not be classified. Count since last start: {count}. Message ID: {id}.",
 		"alert": "Security alert",
 		"moved": "Ownership of “{name}” was transferred to you.",
@@ -240,12 +239,14 @@
 		"unverified_one": "I could not confirm ownership right now.",
 		"more": "{count} more will appear after you confirm the ones above.",
 		"check_many": "Open each chat, review its content as soon as possible, then tap the check button with its number.",
-		"chat_id": "Chat ID · {id}",
 		"open_channel": "Open channel",
 		"open_group": "Open group",
 		"checked": "I checked",
 		"stopped": "Done. The reminder is off.",
-		"missed": "You received ownership of “{name}” while the bot was offline. If you do not want it, reject the transfer from Telegram’s notice."
+		"missed": "You received ownership of “{name}” while the bot was offline. If you do not want it, reject the transfer from Telegram’s notice.",
+		"removed": "Could not reject ownership of the {kind} “{name}”, so I deleted it to protect you.",
+		"kind_channel": "channel",
+		"kind_group": "group"
 	},
 	"kickall": {
 		"no_permission": "You do not have permission to remove members from this chat.",
@@ -440,7 +441,7 @@
 		"online": "Online status depends on the connection and your privacy settings.",
 		"new": "Name the list. Add one item per line or attach media. Check the total, save, then select Use list.",
 		"stop": "Use `stop` in the chat to stop its task, or stop all your tasks from the dashboard. Completed actions cannot be undone.",
-		"former": "The previous owner card opens their chat. Check the Telegram notice for the transfer result.",
+		"former": "After a transfer is rejected, the notice has a button that opens the previous owner’s chat.",
 		"members": "Pausing keeps member data. Removing access keeps it too, unless you confirm permanent removal with data.",
 		"permissions": "Tap a feature to switch between All and Owner. Changes apply immediately to all members.",
 		"advanced": "Choose a private channel you own with the bot as admin. Backups run every 6 hours. Four are retained, protecting the last healthy copy. Keep the original key, password and owner ID safe off-server.",

@@ -335,7 +335,7 @@ class Guard(Setup):
 
 	async def test_final_state_and_messages_follow_the_result(self):
 		key = str(self.client.msg.id)
-		for settled, state, told in ((transfer_delete.REJECTED, 'done', 1), (block_transfer.CONTAINED, 'done', 0), (transfer_delete.DELETED, 'done', 1), (None, 'done', 0)):
+		for settled, state, told in ((transfer_delete.REJECTED, 'done', 1), (transfer_delete.CONTAINED, 'done', 0), (transfer_delete.DELETED, 'done', 1), (None, 'done', 0)):
 			await db.execute("UPDATE settings SET recent_transfers=NULL WHERE user_id=2")
 			with patch.object(block_transfer, 'reject', AsyncMock(return_value=settled)), patch.object(previous_owner, 'lookup', AsyncMock(return_value=('chat', 'proof'))), \
 					patch.object(previous_owner, 'notify', AsyncMock()) as notify, patch.object(session_manager, 'bot_client', 'bot'):
@@ -343,7 +343,7 @@ class Guard(Setup):
 			self.assertEqual((await self.recorded())[key]['state'], state)
 			self.assertEqual(notify.await_count, told, settled)
 			if told:
-				notify.assert_awaited_once_with('bot', self.client, 2, 'تجربة', 'proof')
+				notify.assert_awaited_once_with('bot', self.client, 2, self.match, ('chat', 'proof'), settled == transfer_delete.DELETED)
 
 	async def cut(self, **patches):
 		"""The session stops while the patched step is waiting."""
@@ -417,7 +417,7 @@ class Guard(Setup):
 			self.assertIs(await self.receive(), True)
 		self.assertEqual([call.data for call in self.client.seen(pressed)], [b'x' * 46])
 		self.assertEqual(next(iter((await self.recorded()).values()))['state'], 'done')
-		self.assertEqual(notify.await_args.args[3], 'تجربة')
+		self.assertEqual(notify.await_args.args[3][:2], ('channel', 'تجربة'))
 		self.assertFalse(self.deleted())
 		block_transfer.warn.assert_not_called()
 		self.notice.assert_not_awaited()
@@ -483,15 +483,14 @@ class Guard(Setup):
 	async def test_previous_owner_contact(self):
 		label = i18n.text(2, 'block_transfer.contact')
 		client = AsyncMock()
-		for user, url, ending in ((person(9, username='name'), 'https://t.me/name', '@name'), (person(9, deleted=True), None, i18n.text(2, 'block_transfer.unavailable')),
-				(person(9, bot=True), None, i18n.text(2, 'block_transfer.unavailable'))):
+		for user, url, shown in ((person(9, username='name'), 'https://t.me/name', 'user 9'), (person(9, deleted=True), None, ''), (person(9, bot=True), None, '')):
 			text, button = await previous_owner.contact(client, 9, user, owner=2)
-			self.assertTrue(text.endswith(ending))
+			self.assertEqual(text, shown)
 			self.assertEqual(getattr(getattr(button, 'type', None), 'url', None), url)
 		client.get_entity.side_effect = OSError
 		for user in (None, person(8, username='wrong')):
 			text, button = await previous_owner.contact(client, 9, user, owner=2)
-			self.assertNotIn('wrong', text)
+			self.assertEqual(text, '')
 			self.assertEqual((button.type.user_id.user_id, button.type.user_id.access_hash), (9, 0))
 			self.assertEqual(button.text, label)
 
@@ -499,22 +498,26 @@ class Guard(Setup):
 		bot = AsyncMock()
 		button = Button.url('x', 'https://t.me/x')
 		with patch.object(previous_owner, 'contact', AsyncMock(return_value=('info', button))) as contact:
-			await previous_owner.notify(bot, 'client', 2, 'name', None)
+			match, found = ('channel', 'name', b''), (None, (9, None))
+			for nobody in (None, (None, None)):
+				await previous_owner.notify(bot, 'client', 2, match, nobody)
+				self.assertEqual(len(bot.send_message.await_args.kwargs['buttons']), 1)
 			contact.assert_not_awaited()
+			bot.send_message.reset_mock()
 			bot.send_message.side_effect = [errors.BadRequestError(None, 'x'), None]
-			await previous_owner.notify(bot, 'client', 2, 'name', (9, None))
+			await previous_owner.notify(bot, 'client', 2, match, found)
 			first, second = bot.send_message.await_args_list
-			text = i18n.text(2, 'block_transfer.rejected', name='name') + '\ninfo'
+			text = 'تم رفض ملكية القناة «name».'
 			self.assertEqual((first.args, len(first.kwargs['buttons'])), ((2, text), 2))
-			self.assertEqual((second.args, len(second.kwargs['buttons'])), ((2, text + '\n' + i18n.text(2, 'block_transfer.failed')), 1))
+			self.assertEqual((second.args, len(second.kwargs['buttons'])), ((2, text + '\nالمالك السابق: info'), 1))
 			for call in (first, second):
 				self.assertEqual((call.kwargs['parse_mode'], call.kwargs['silent'], call.kwargs['buttons'][-1][0].type.data), (None, True, b'close_notif'))
 			await models.update_settings(2, block_transfer=0)
-			await previous_owner.notify(bot, 'client', 2, 'name', (9, None))
+			await previous_owner.notify(bot, 'client', 2, match, found)
 			self.assertEqual(bot.send_message.await_count, 2)
 			contact.side_effect = OSError
 			with self.assertLogs(level='WARNING'):
-				await previous_owner.notify(bot, 'client', 2, 'name', (9, None))
+				await previous_owner.notify(bot, 'client', 2, match, found)
 
 	async def test_unknown_official_text_warns_the_owner_only(self):
 		msg = Record(id=5)

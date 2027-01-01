@@ -1,6 +1,7 @@
 from typing import Any
 
 from database import models
+from utils import links
 from utils import localization as i18n
 from utils.kinds import Event
 from utils.ui import send_notification
@@ -18,7 +19,7 @@ async def handle_toggle_exclude(event: Event, db_user_id: int, reply_id: int | N
 	except Exception:
 		return await send_notification(db_user_id, i18n.text(db_user_id, 'delete.save'), group='exclude')
 	chat = getattr(event, 'chat', None)
-	name = getattr(chat, 'title', None) or getattr(chat, 'first_name', None) or str(event.chat_id)
+	name = links.named(chat, getattr(chat, 'title', None) or getattr(chat, 'first_name', None) or str(event.chat_id))
 	key = 'delete.exclude_added' if is_excluded else 'delete.exclude_removed'
 	await send_notification(db_user_id, i18n.text(db_user_id, key, chat=name, count=count), group='exclude')
 	return None

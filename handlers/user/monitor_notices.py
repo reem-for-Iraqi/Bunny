@@ -8,6 +8,7 @@ from telethon import Button, types
 
 from database import models
 from managers import notices
+from utils import links
 from utils import localization as i18n
 from utils.kinds import Client, Event
 from utils.ui import discard
@@ -138,14 +139,14 @@ async def send_notice(db_user_id: int, event: Event, silent: bool) -> None:
 			# R15: تعذّر قراءة المرسل يُستبدل بمعرّفه، فلا يسقط الإشعار.
 			logging.warning("Monitor sender lookup failed: %s", type(exc).__name__)
 			sender = None
-		user_name = getattr(sender, "first_name", "") or getattr(sender, "title", "") or str(event.sender_id)
+		user_name = links.named(sender, getattr(sender, "first_name", "") or getattr(sender, "title", "") or str(event.sender_id))
 		try:
 			chat = await event.get_chat()
 		except Exception as exc:
 			# R15: تعذّر قراءة المحادثة يُسقط الرابط وحده، ويبقى الإشعار قائماً.
 			logging.warning("Monitor chat lookup failed: %s", type(exc).__name__)
 			chat = None
-		chat_name = getattr(chat, "title", None) or str(event.chat_id)
+		chat_name = links.named(chat, getattr(chat, "title", None) or str(event.chat_id))
 		message_text = excerpt(db_user_id, event)
 		notification_text = i18n.text(db_user_id, "monitor.notification", user_name=user_name, chat_name=chat_name, message=message_text)
 		# البند 54: زر القراءة فقط لرابط رسالة صالح.
@@ -156,7 +157,7 @@ async def send_notice(db_user_id: int, event: Event, silent: bool) -> None:
 		buttons = [[Button.url(i18n.text(db_user_id, "monitor.read_btn"), link), close] if link else [close]]
 		# البند 179: نص الشخص واسمه واسم المحادثة كما كُتبت دون تنسيق.
 		bot = session_manager.bot_client
-		message = await bot.send_message(db_user_id, notification_text, buttons=buttons, parse_mode=None, silent=silent)
+		message = await links.send(bot.send_message, db_user_id, notification_text, buttons=buttons, silent=silent)
 		note(last_sent, key, time.monotonic())
 		await notices.replace(bot, db_user_id, f'monitor:{event.chat_id}:{event.sender_id}', message, notification_text)
 	except Exception as exc:

@@ -136,18 +136,18 @@ class Ownership(Case):
 			user = types.User(9, **{flag: True})
 			text, button = await previous_owner.contact(c, 9, user, 2)
 			self.assertIsNone(button)
-			self.assertIn(lang.text(2, 'block_transfer.unavailable'), text)
+			self.assertEqual(text, '')
 		c.get_entity.side_effect = OSError
 		text, button = await previous_owner.contact(c, 9, None, 2)
-		self.assertIn('9', text)
+		self.assertEqual(text, '')
 		self.assertIsNotNone(button)
 		await models.update_settings(2, block_transfer=0)
-		await previous_owner.notify(bot, c, 2, 1, (9, None))
+		await previous_owner.notify(bot, c, 2, ('channel', 'x', b''), (None, (9, None)))
 		bot.send_message.assert_not_awaited()
 		await models.update_settings(2, block_transfer=1)
 		bot.send_message.side_effect = OSError
 		with self.assertLogs(level='WARNING'):
-			await previous_owner.notify(bot, c, 2, 1, (9, None))
+			await previous_owner.notify(bot, c, 2, ('channel', 'x', b''), (None, (9, None)))
 
 
 class PrivateForms(Case):

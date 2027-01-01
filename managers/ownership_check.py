@@ -1,23 +1,19 @@
 """التحقق من بقاء الملكية قبل تكرار التذكير."""
 import asyncio
 import logging
-import re
 import time
 from typing import Any
 
 from telethon import errors, functions, types
 
 from managers import ownership_store
+from utils import links
 from utils.kinds import Client
+from utils.links import public_name
 
 REQUEST_TIMEOUT = 10
 BATCH = 100
 quiet: dict[Any, Any] = {}
-
-
-def public_name(entity: Any) -> str | None:
-	name = entity.username or next((item.username for item in entity.usernames or [] if item.active), None)
-	return name if re.fullmatch('[a-zA-Z0-9_]{1,32}', name or '') else None
 
 
 async def ask(uid: int, client: Client, request: Any) -> Any:
@@ -78,7 +74,12 @@ def contact_name(user: Any) -> str | None:
 	return public_name(user)
 
 
-async def former_names(uid: int, client: Client, items: list[dict[str, Any]]) -> dict[int, str | None]:
+def shown(chat: Any, user: Any) -> dict[str, Any]:
+	"""ما يُعرض في التذكير: يوزر المحادثة، ويوزر المالك السابق واسمه."""
+	return dict(link=public_name(chat), former=contact_name(user), person=links.person(user))
+
+
+async def former_users(uid: int, client: Client, items: list[dict[str, Any]]) -> dict[int, Any]:
 	people = {item['former']: item['former_hash'] for item in items if item['former_hash'] is not None}
 	if not people:
 		return {}
@@ -86,7 +87,7 @@ async def former_names(uid: int, client: Client, items: list[dict[str, Any]]) ->
 		found = await ask(uid, client, functions.users.GetUsersRequest([types.InputUser(*pair) for pair in people.items()]))
 	except (errors.BadRequestError, errors.ForbiddenError):
 		return {}
-	return {user.id: contact_name(user) for user in found or () if isinstance(user, types.User)}
+	return {user.id: user for user in found or () if isinstance(user, types.User)}
 
 
 async def inspect(uid: int) -> None:
@@ -102,12 +103,12 @@ async def inspect(uid: int) -> None:
 	for offset in range(0, len(rows), BATCH):
 		chats.update(await fetch(uid, client, rows[offset:offset + BATCH]))
 	verdicts = {token: await owned(uid, client, item, chats) for token, item in items.items()}
-	names = await former_names(uid, client, [items[token] for token, state in verdicts.items() if state])
+	people = await former_users(uid, client, [items[token] for token, state in verdicts.items() if state])
 	async with ownership_store.gate(uid):
-		await apply_verdicts(uid, items, verdicts, chats, names)
+		await apply_verdicts(uid, items, verdicts, chats, people)
 
 
-async def apply_verdicts(uid: int, items: dict[str, dict[str, Any]], verdicts: dict[str, Any], chats: dict[int, Any], names: dict[int, str | None]) -> None:
+async def apply_verdicts(uid: int, items: dict[str, dict[str, Any]], verdicts: dict[str, Any], chats: dict[int, Any], people: dict[int, Any]) -> None:
 	current = ownership_store.users.get(uid, {}).get('items', {})
 	changed = False
 	for token, state in verdicts.items():
@@ -116,7 +117,7 @@ async def apply_verdicts(uid: int, items: dict[str, dict[str, Any]], verdicts: d
 		item = items[token]
 		if state:
 			chat = chats[item['chat']]
-			ownership_store.views.setdefault(uid, {})[token] = dict(link=public_name(chat), former=names.get(item['former']))
+			ownership_store.views.setdefault(uid, {})[token] = shown(chat, people.get(item['former']))
 			changed = changed or item['hold'] or item['name'] != chat.title
 			item.update(name=chat.title, hold=False)
 		else:

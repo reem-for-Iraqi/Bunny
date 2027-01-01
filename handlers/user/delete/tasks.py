@@ -7,6 +7,7 @@ from database import exclusions
 from handlers.user import confirmation, redo
 from handlers.user.delete import scan, scopes
 from managers import limits, permissions, process_manager
+from utils import links
 from utils import localization as i18n
 from utils.kinds import Client, Event
 from utils.ui import discard, send_notification
@@ -85,13 +86,13 @@ def redo_rows(user_id: int, chat_id: int, scope: scopes.Scope, stop: Any, ask: b
 	features = process_manager.features_by_task.get(asyncio.current_task()) or ('delete_all',)
 
 	async def again(client: Client) -> None:
-		work = resume(client, chat_id, user_id, scope, features[1:], ask, chat, getattr(chat, 'title', '') or '')
+		work = resume(client, chat_id, user_id, scope, features[1:], ask, chat, links.named(chat, getattr(chat, 'title', '') or ''))
 		await process_manager.start(user_id, chat_id, 'delete', work, feature=features[0])
 	return redo.buttons(user_id, chat_id, again, stop.seconds, chat)
 
 
 def label(client_chat: Any, chat_id: int) -> str:
-	return getattr(client_chat, 'title', None) or str(chat_id)
+	return links.named(client_chat, getattr(client_chat, 'title', None) or str(chat_id))
 
 
 def begin(name: str, chat_id: int) -> Any:

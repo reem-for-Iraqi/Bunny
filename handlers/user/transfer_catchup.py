@@ -12,6 +12,7 @@ from handlers.user import block_transfer
 from handlers.user.transfer_checks import SERVICE, classify, foreign_button
 from handlers.user.transfer_delete import candidates, discover, enabled, owns, prove, recent
 from managers import permissions, process_manager
+from utils import links
 from utils import localization as i18n
 from utils.kinds import Client
 from utils.ui import send_notification
@@ -79,6 +80,6 @@ async def remind(client: Client, uid: int, msg: Any, match: tuple[str, str, byte
 	chat = await still_owned(client, uid, msg, match)
 	if not chat or not (resumed or await db.run(block_transfer.reservation(uid, msg.id))):
 		return
-	sent = await send_notification(uid, i18n.text(uid, 'block_transfer.missed', name=chat.title), urgent=True)
+	sent = await send_notification(uid, i18n.text(uid, 'block_transfer.missed', name=links.named(chat, chat.title)), urgent=True)
 	if sent:
 		await db.run(block_transfer.marking(uid, msg.id, block_transfer.DONE))

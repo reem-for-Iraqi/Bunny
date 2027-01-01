@@ -555,9 +555,9 @@ class Reminders(Case):
 		def chat(title):
 			return {501: types.Channel(501, title, types.ChatPhotoEmpty(), None, creator=True, username='open')}
 		with patch.object(ownership_store, 'save', AsyncMock()) as save:
-			await ownership_check.apply_verdicts(2, items, {kept: True, unknown: None}, chat('chat 501'), {9: 'former'})
+			await ownership_check.apply_verdicts(2, items, {kept: True, unknown: None}, chat('chat 501'), {9: types.User(9, first_name='Sam', username='former')})
 			save.assert_not_awaited()
-			self.assertEqual(ownership_store.views[2][kept], dict(link='open', former='former'))
+			self.assertEqual(ownership_store.views[2][kept], dict(link='open', former='former', person='Sam'))
 			await ownership_check.apply_verdicts(2, items, {kept: True}, chat('renamed'), {})
 			save.assert_awaited_once_with()
 			self.assertEqual(ownership_store.users[2]['items'][kept]['name'], 'renamed')
@@ -569,7 +569,7 @@ class Reminders(Case):
 
 	async def test_texts_and_buttons(self):
 		self.assertEqual(ownership_notice.title(dict(name=' a  b ' + 'x' * 200)), 'a b ' + 'x' * 124)
-		view = dict(link=None, former=None)
+		view = dict(link=None, former=None, person='Sam')
 		item = dict(former=9)
 		button = ownership_notice.former_button(item, view, 'label', True)
 		self.assertEqual((button.type.user_id.user_id, button.type.user_id.access_hash, button.text), (9, 0, 'label'))
@@ -579,14 +579,17 @@ class Reminders(Case):
 		tokens = [await self.item(501, acted=True, complete=True), await self.item(502, acted=False, complete=False)]
 		ownership_notice.working.clear()
 		ownership_store.views[2] = {tokens[0]: view}
-		text, rows = ownership_notice.render(2)
+		text, rows = ownership_notice.render(2, profile=False)
 		blocks = text.split('\n\n')
 
 		def say(key, **values):
 			return i18n.text(2, 'block_transfer.' + key, **values)
-		self.assertEqual(blocks[2].split('\n'), ['1. «chat 501»', say('protected_one'), say('yours_one'), say('previous', uid=9)])
-		self.assertEqual(blocks[3].split('\n'), ['2. «chat 502»', say('incomplete'), say('unverified_one'), say('previous', uid=9)])
-		self.assertEqual([row[0].text[:4] for row in rows], ['1 · '] * 3 + ['2 · '] * 3)
+		self.assertEqual(blocks[2].split('\n'), ['1. «chat 501»', say('protected_one'), say('yours_one'), say('previous', name='Sam')])
+		self.assertEqual(blocks[3].split('\n'), ['2. «chat 502»', say('incomplete'), say('unverified_one')])
+		self.assertEqual([row[0].text[:4] for row in rows], ['1 · '] * 2 + ['2 · '] * 2)
+		self.assertNotIn(say('previous', name='Sam'), ownership_notice.render(2)[0])
+		self.assertEqual([mark[2] for mark in text.marks], ['https://t.me/c/501/1', 'https://t.me/c/502/1'])
+		self.assertEqual(ownership_notice.render(2, buttons=False)[0].marks, ())
 
 	async def test_dropped_account_leaves_no_view(self):
 		token = await self.item()
@@ -609,7 +612,7 @@ class Reminders(Case):
 			await ownership_notice.deliver(2)
 		first, second = [call.kwargs for call in self.bot.send_message.await_args_list]
 		self.assertEqual((len(first['buttons']), len(second['buttons'])), (3, 2))
-		self.assertEqual((second['parse_mode'], second['link_preview'], second['silent']), (None, False, False))
+		self.assertEqual((len(second['formatting_entities']), second['link_preview'], second['silent']), (1, False, False))
 		self.bot.send_message.side_effect = [Record(id=6)]
 		await ownership_notice.deliver(2)
 		self.assertEqual(self.bot.send_message.await_count, 3)

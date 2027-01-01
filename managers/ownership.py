@@ -34,7 +34,7 @@ async def add(uid: int, chat: Any, former: int, person: Any, date: Any) -> str:
 			name=chat.title, at=int(date.timestamp()), former=former, former_hash=person and person.access_hash,
 			acted=False, complete=False, hold=False)
 		ownership_notice.working.add(token)
-		ownership_store.views.setdefault(uid, {})[token] = dict(link=ownership_check.public_name(chat), former=ownership_check.contact_name(person))
+		ownership_store.views.setdefault(uid, {})[token] = ownership_check.shown(chat, person)
 		await ownership_store.save()
 	return token
 

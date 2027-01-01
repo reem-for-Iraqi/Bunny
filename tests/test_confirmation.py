@@ -222,7 +222,7 @@ class Deletion(Actions):
 			task = asyncio.create_task(self.command(chat, 'delete'))
 			await self.reach(lambda: bot.send_message.await_count)
 			call = bot.send_message.await_args
-			self.assertEqual((call.args, call.kwargs['parse_mode']), ((ME, self.question(i18n.text(ME, 'delete.about', count=1))), None))
+			self.assertEqual((call.args, [mark.url for mark in call.kwargs["formatting_entities"]]), ((ME, self.question(i18n.text(ME, "delete.about", count=1))), ["https://t.me/c/5/1"]))
 			await confirmation.press(Row(sender_id=ME, data=data(call.kwargs['buttons'][0][0]), answer=AsyncMock()))
 			await task
 			private.delete.assert_awaited_once_with()
