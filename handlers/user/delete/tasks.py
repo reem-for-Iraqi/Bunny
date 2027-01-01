@@ -78,7 +78,7 @@ async def confirmed(client: Client, chat_id: int, user_id: int, name: str, scope
 	amount = i18n.text(user_id, 'delete.' + accuracy, count=count) if accuracy else count
 	key = 'delete.confirm_user' if scope.person else 'delete.confirm'
 	text = i18n.text(user_id, key, chat=name, count=amount, excluded=excluded, person=scope.person)
-	return await confirmation.in_chat(user_id, client, chat_id, text, scope.topic if scope.topic != scan.GENERAL else None)
+	return await confirmation.in_chat(user_id, client, chat_id, text, scope.topic if scope.topic != scan.GENERAL else None, yes='confirm.sweep')
 
 
 def redo_rows(user_id: int, chat_id: int, scope: scopes.Scope, stop: Any, ask: bool = False, chat: Any = None) -> list[list[Any]]:

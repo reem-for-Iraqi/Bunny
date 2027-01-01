@@ -18,14 +18,15 @@ pending: dict[Any, Any] = {}
 
 
 class Question:
-	def __init__(self, uid: int, text: str) -> None:
+	def __init__(self, uid: int, text: str, yes: str = 'confirm.yes') -> None:
 		self.uid = uid
+		self.yes = yes
 		self.text = text
 		self.token = secrets.token_hex(12)
 		self.answer = asyncio.get_running_loop().create_future()
 
 	def buttons(self) -> list[list[Any]]:
-		return [[Button.inline(i18n.text(self.uid, 'confirm.yes'), f'ask_yes_{self.token}'.encode()),
+		return [[Button.inline(i18n.text(self.uid, self.yes), f'ask_yes_{self.token}'.encode()),
 			Button.inline(i18n.text(self.uid, 'confirm.no'), f'ask_no_{self.token}'.encode())]]
 
 
@@ -73,19 +74,19 @@ async def decide(question: Question, post: Callable[..., Any], drop: Callable[..
 	return message if approved else None
 
 
-async def in_bot(uid: int, text: str, keep: bool = False) -> Any:
-	question = Question(uid, text)
+async def in_bot(uid: int, text: str, keep: bool = False, yes: str = 'confirm.yes') -> Any:
+	question = Question(uid, text, yes)
 	return await decide(question, lambda: post_bot(question), lambda message: message.delete(), keep)
 
 
-async def in_chat(uid: int, client: Client, chat_id: int, text: str, topic: int | None = None) -> bool:
-	question = Question(uid, text)
+async def in_chat(uid: int, client: Client, chat_id: int, text: str, topic: int | None = None, yes: str = 'confirm.yes') -> bool:
+	question = Question(uid, text, yes)
 	try:
 		return bool(await decide(question, lambda: post_inline(question, client, chat_id, topic),
 			lambda message: client.delete_messages(chat_id, [message.id])))
 	except Exception as exc:
 		logging.warning('Inline confirmation unavailable: %s', type(exc).__name__)
-	return bool(await in_bot(uid, text))
+	return bool(await in_bot(uid, text, yes=yes))
 
 
 async def supersede(uid: int, chat_id: int) -> None:

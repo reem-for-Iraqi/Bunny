@@ -239,7 +239,7 @@ class Deletion(Case):
 			ok = await engine.send_batch(self.client, types.Chat(42,'Team',types.ChatPhotoEmpty(),2,None,1), 42, [(None, [7])], (0, set(), set()), progress, False)
 		self.assertFalse(ok)
 		self.assertEqual(progress.reason, 'delete.refused')
-		self.assertIn('رفض تيليجرام', progress.summary(user_id=1))
+		self.assertIn('تيليجرام سحب المكنسة منك', progress.summary(user_id=1))
 
 	async def test_late_confirmation_counted(self):
 		from handlers.user.delete.progress import Progress
@@ -278,7 +278,7 @@ class Deletion(Case):
 			with patch.object(asyncio, 'sleep', AsyncMock()):
 				await toggles.handle_toggle_exclude(self.event, 2, 6)
 			self.assertEqual(self.client.get_messages.await_count, attempts)
-			self.assertEqual(self.notice.await_args.args[1], 'تعذّر تحديد الرسالة أو الألبوم، حاول مرة أخرى.')
+			self.assertEqual(self.notice.await_args.args[1], 'مكنسة غبية، ماعرفت أي رسالة أو ألبوم تقصد. جرب مرة ثانية.')
 		async with exclusions.shared(10) as entry:
 			self.assertEqual(entry[1], {6})
 
@@ -318,14 +318,14 @@ class Deletion(Case):
 			with patch.object(exclusions, 'change', side_effect=ValueError):
 				await toggles.handle_toggle_exclude(self.event, 2, 1)
 			self.assertEqual(entry[1], {1})
-			self.assertIn('تعذّر حفظ', self.notice.await_args.args[1])
+			self.assertIn('ماقدرت أحفظ الاستثناء', self.notice.await_args.args[1])
 
 	async def test_entity_backoff(self):
 		self.client.get_entity = AsyncMock(side_effect=TimeoutError)
 		with patch.object(asyncio, 'sleep', AsyncMock()) as sleep:
 			await tasks.handle_delete_messages(self.event, 2, cmd_msg_id=120)
 		self.assertEqual(sleep.await_args_list, [call(.2), call(.5), call(1)])
-		self.notice.assert_awaited_once_with(2, 'تعذّر التحقق من صلاحية الحذف، حاول مرة أخرى.', group='delete')
+		self.notice.assert_awaited_once_with(2, 'مكنسة غبية، ماعندك صلاحية حذف أو ماقدرت أتأكد منها.', group='delete')
 		self.event.delete.assert_not_awaited()
 
 	async def test_denied(self):
@@ -352,7 +352,7 @@ class Deletion(Case):
 		await tasks.handle_delete_messages(self.event,2)
 		self.client.delete_messages.assert_awaited_once()
 		self.assertIn('48 رسالة', self.notice.await_args.args[1])
-		self.assertIn('الصلاحية', self.notice.await_args.args[1])
+		self.assertIn('صلاحيتها', self.notice.await_args.args[1])
 
 	async def test_cancel_inflight(self):
 		sent = asyncio.Event()
@@ -370,7 +370,7 @@ class Deletion(Case):
 		await stop_cmd.process_stop_command(self.event,2,'stop','stop')
 		self.notice.assert_awaited_once()
 		text = self.notice.await_args.args[1]
-		self.assertIn('حذف 1 رسالة', text)
+		self.assertIn('تم كنس 1 رسالة', text)
 		self.assertIn('46 رسالة', text)
 		self.client.remove_event_handler.assert_called_once()
 
@@ -382,7 +382,7 @@ class Deletion(Case):
 			await asyncio.wait_for(sent.wait(), 2)
 			await manager.stop(2)
 		self.notice.assert_awaited_once()
-		self.assertIn('تأكيد حذف 48', self.notice.await_args.args[1])
+		self.assertIn('فيه 48 رسالة ماوصلنا تأكيد كنسها', self.notice.await_args.args[1])
 
 	async def test_delayed_confirmation(self):
 		progress = Progress('Test', 10)

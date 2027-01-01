@@ -438,7 +438,7 @@
 		"short_owner": "Owner"
 	},
 	"guide_summary": {
-		"online": "Online status depends on the connection and your privacy settings.",
+		"online": "{settings.keep_online} depends on the connection and your privacy settings.",
 		"new": "Name the list. Add one item per line or attach media. Check the total, save, then select {lists.set_active}.",
 		"stop": "Use `stop` in the chat to stop its task, or stop all your tasks from the dashboard. Completed actions cannot be undone.",
 		"former": "After a transfer is rejected, the notice has a button that opens the previous owner’s chat.",
@@ -460,7 +460,8 @@
 		"yes": "Proceed",
 		"no": "Cancel",
 		"other": "This button is not yours.",
-		"expired": "This button has expired."
+		"expired": "This button has expired.",
+		"sweep": "Proceed"
 	},
 	"paging": {
 		"previous": "Previous",

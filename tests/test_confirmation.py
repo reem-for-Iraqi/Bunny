@@ -97,7 +97,7 @@ class Deletion(Actions):
 		bot = await self.ask(chat, 'delete')
 		text, [buttons], options = bot.shown[0]
 		self.assertEqual(text, self.question(i18n.text(ME, 'delete.about', count=3), 1))
-		self.assertEqual([button.text for button in buttons], [i18n.text(ME, 'confirm.yes'), i18n.text(ME, 'confirm.no')])
+		self.assertEqual([button.text for button in buttons], ['كنس', 'إلغاء'])
 		self.assertEqual(options, dict(reply_to=None, silent=True))
 		self.assertEqual((chat.left, bot.removed), ([2], [900]))
 		self.assertEqual(confirmation.pending, {})
@@ -454,6 +454,13 @@ class Access(Case):
 		for handler, good, bad in ((confirmation.press, f'ask_no_{token}', f'ask_maybe_{token}'), (redo.press, f'redo_{token}', f'redo_{token}0')):
 			self.assertTrue(handlers[handler].match(good.encode()))
 			self.assertFalse(handlers[handler].match(bad.encode()))
+
+	async def test_sweep_button_belongs_to_deletion_only(self):
+		self.assertEqual(confirmation.Question(ME, 'x').buttons()[0][0].text, 'تنفيذ')
+		bot = AsyncMock()
+		with patch.object(session_manager, 'bot_client', bot), patch.object(confirmation, 'TTL', .01):
+			await confirmation.in_chat(ME, Row(inline_query=AsyncMock(side_effect=OSError)), 7, 'x', yes='confirm.sweep')
+		self.assertEqual(bot.send_message.await_args.kwargs['buttons'][0][0].text, 'كنس')
 
 	async def test_missing_inline_message_is_a_failure(self):
 		client = Row(inline_query=AsyncMock(return_value=[Row(click=AsyncMock(return_value=None))]))

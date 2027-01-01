@@ -33,7 +33,7 @@ class Commands(Case):
 			e.message = m
 			with patch.object(commands, 'send_notification', AsyncMock()) as send:
 				await commands.process_delete_command(e, 2, {}, True)
-				send.assert_awaited_once_with(2, 'يجب الرد على رسالة من نفس المحادثة.', group='delete')
+				send.assert_awaited_once_with(2, 'مكنسة غبية، رد على رسالة من نفس المحادثة.', group='delete')
 			e.delete.assert_not_awaited()
 			self.assertFalse(manager.is_running(2, m.chat_id))
 			self.assertNotIn((2, m.chat_id), commands.range_starts)

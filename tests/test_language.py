@@ -1,5 +1,6 @@
 import ast
 import asyncio
+import re
 from pathlib import Path
 from string import Formatter
 from types import SimpleNamespace
@@ -40,7 +41,8 @@ class Language(Case):
 			self.assertEqual([[button.text for button in row] for row in rows], [[label]])
 			url.assert_called_once_with(label, f'tg://resolve?domain={start.config.ADMIN_USERNAME_TO_CONNECT}')
 			for key in ('no_membership', 'user_dashboard', 'owner_dashboard'):
-				self.assertNotIn('@', i18n.text(uid, 'start.' + key))
+				# حساب المالك نص ثابت في العربية بطلبه. أي حساب غيره مرفوض.
+				self.assertEqual(re.findall(r'@\w*', i18n.text(uid, 'start.' + key)), ['@Abnllraq'] if uid == 31 else [])
 
 	async def test_menu(self):
 		await self.choose(2, b'language_menu')
@@ -103,7 +105,7 @@ class Language(Case):
 		task = Progress('Example', 123)
 		task.deleted = 3
 		self.assertIn('Confirmed deletions: 3', task.summary(user_id=2))
-		self.assertIn('تأكد حذف 3', task.summary(user_id=1))
+		self.assertIn('تم كنس 3', task.summary(user_id=1))
 
 	def test_catalogs(self):
 		def fields(value):
@@ -115,6 +117,9 @@ class Language(Case):
 		for key in ar:
 			self.assertEqual(fields(ar[key]), fields(en[key]), key)
 			value = ar[key]
+			if key == 'start.no_membership':
+				# وجه واحد بطلب المالك في هذه الرسالة وحدها.
+				value = value.replace('😭', '')
 			self.assertNotRegex(value + en[key], r'[\U0001F000-\U0001FAFF\u2600-\u27ff\ufe0f\u23f8\u25b6]')
 			if key not in ('settings.language', 'settings.arabic'):
 				self.assertNotRegex(en[key], '[ء-ي]')
