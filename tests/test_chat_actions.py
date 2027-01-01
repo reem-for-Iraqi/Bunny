@@ -550,6 +550,25 @@ class Muting(Actions):
 				self.assertEqual({key for key, task in tasks.items() if task.cancel.called}, set(tasks) - expected)
 				self.assertEqual(len(mute_incoming.pending), len(expected))
 
+	async def test_revoking_ready_lists_spares_a_reply_not_yet_prepared(self):
+		task = Mock(spec=['cancelling', 'cancel'], cancelling=lambda: 0)
+		mute_incoming.pending[task] = (ME, CHAT, 1)
+		mute_incoming.revoke('ready', ME)
+		task.cancel.assert_not_called()
+		self.assertIn(task, mute_incoming.pending)
+		mute_incoming.pending.clear()
+
+	async def test_group_mute_starts_at_a_whole_second_until_the_question_expires(self):
+		for late, muted in ((0, True), (1, False)):
+			client = object()
+			record = dict(user_id=ME, client=client, chat_id=CHAT, target_id=CHAT, message_id=5, command=('Team', 'Team'), expires=100)
+			mute_order.since.clear()
+			with patch.dict(sessions.clients, {ME: client}), patch.object(mute_confirm, 'time', Row(monotonic=lambda late=late: 100 + late)):
+				await mute_confirm.accept_mute(record)
+			self.assertEqual(bool(mute_order.since), muted)
+			for when, _ in mute_order.since.values():
+				self.assertEqual(when.microsecond, 0)
+
 	async def test_group_identity_waits_for_consent(self):
 		bot = AsyncMock()
 		await models.add_muted_user(ME, CHAT, 'Team', CHAT, 'Team')

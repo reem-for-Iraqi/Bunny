@@ -93,6 +93,7 @@ class Dashboard(ScreenCase):
 			await jobs.start(uid, 5, 'send', asyncio.Event().wait())
 			await start.start_handler(event(uid), self.bot)
 			self.assertEqual(self.buttons()[b'stop_all_processes'], t(uid, key))
+			self.assertEqual(colours(self.shown()[1])[b'stop_all_processes'], 'bg_danger')
 			click = event(uid)
 			await start.stop_all_handler(click, self.bot)
 			click.answer.assert_awaited_once_with()
@@ -399,12 +400,14 @@ class Members(ScreenCase):
 			await members.member_manage(event(1, b'member_show_2'), self.bot)
 			self.assertEqual((self.text(), self.rows()), ('member · 2', [[b'member_remove_2'], [b'member_purge_2'], [action], [b'member_perms_2'], [b'owner_members']]))
 			self.assertEqual(colours(self.shown()[1]), {b'member_remove_2': 'bg_danger', b'member_purge_2': 'bg_danger'})
-		await members.member_manage(event(1, b'member_purge_2'), self.bot)
+		with patch.object(members, 'time', Record(monotonic=lambda: 100)):
+			await members.member_manage(event(1, b'member_purge_2'), self.bot)
 		token = ui.get_data(1)['token']
 		self.assertRegex(token, r'^[0-9a-f]{24}$')
 		self.assertEqual(self.rows(), [[f'member_confirm_2_{token}'.encode()], [b'member_show_2']])
 		self.assertEqual(self.text(), t(1, 'owner.question', target=2))
-		self.assertAlmostEqual(ui.get_data(1)['expires'] - time.monotonic(), 60, delta=1)
+		self.assertEqual(ui.get_data(1)['expires'], 160)
+		self.assertEqual(colours(self.shown()[1]), {f'member_confirm_2_{token}'.encode(): 'bg_danger'})
 
 	async def test_individual_permission_screen(self):
 		permissions.restricted.add('kick')

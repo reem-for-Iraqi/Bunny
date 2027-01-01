@@ -1,6 +1,7 @@
 """البندان 197 و198: إشعار واحد لكل عملية، وحذف القديم بالجلسة عند تجاوز حد البوت."""
 import asyncio
 import json
+import os
 import time
 from datetime import UTC, datetime
 from types import SimpleNamespace as Row
@@ -8,6 +9,7 @@ from unittest.mock import AsyncMock, Mock, patch
 
 import config
 from database import models
+from handlers.user import monitor_notices
 from managers import command_check, notices, recovery
 from managers import session_manager as sessions
 from tests.support import Case
@@ -143,15 +145,17 @@ class OldNotices(Setup):
 	async def test_offline_or_missing_session_leaves_it(self):
 		item = dict(id=5, at=0, mark='x')
 		client = self.session(self.row(80, 0, 'x'), connected=False)
-		await notices.remove(self.bot, 2, item)
-		client.delete_messages.assert_not_awaited()
-		sessions.clients.clear()
-		await notices.remove(self.bot, 2, item)
+		with self.assertNoLogs(level='WARNING'):
+			await notices.remove(self.bot, 2, item)
+			client.delete_messages.assert_not_awaited()
+			sessions.clients.clear()
+			await notices.remove(self.bot, 2, item)
 
 	async def test_age_decides_who_deletes(self):
-		for age, by_bot in ((notices.BOT_LIMIT - 5, True), (notices.BOT_LIMIT + 5, False)):
-			with patch.object(notices, 'remove_by_session', AsyncMock()) as session, patch.object(self.bot, 'delete_messages', AsyncMock()) as bot:
-				await notices.remove(self.bot, 2, dict(id=5, at=time.time() - age, mark='x'))
+		now = time.time()
+		for age, by_bot in ((notices.BOT_LIMIT - 1, True), (notices.BOT_LIMIT, False)):
+			with patch.object(notices, 'time', Row(time=lambda: now)), patch.object(notices, 'remove_by_session', AsyncMock()) as session, patch.object(self.bot, 'delete_messages', AsyncMock()) as bot:
+				await notices.remove(self.bot, 2, dict(id=5, at=now - age, mark='x'))
 			self.assertEqual((bot.await_count, session.await_count), (int(by_bot), int(not by_bot)))
 
 
@@ -179,6 +183,38 @@ class Saved(Setup):
 			await notices.close()
 			save.assert_not_awaited()
 
+	async def test_every_change_is_saved_and_nothing_else(self):
+		message = await self.send('a')
+		with patch.object(notices, 'changed') as changed:
+			for work, expected in ((lambda: notices.retitle(2, message.id, 'b'), 1), (lambda: notices.retitle(2, 1, 'b'), 1),
+					(lambda: notices.forget(2, message.id), 2), (lambda: notices.forget(2, message.id), 2), (lambda: notices.drop(2), 3), (lambda: notices.drop(2), 3)):
+				work()
+				self.assertEqual(changed.call_count, expected)
+
+	async def test_writing_waits_then_finishes_with_the_bot(self):
+		with patch.object(notices, 'SAVE_DELAY', 60), patch.object(notices, 'write') as write:
+			await self.send('a')
+			writer = notices.state['writer']
+			await asyncio.sleep(.05)
+			write.assert_not_called()
+			await notices.close()
+			write.assert_called_once()
+			self.assertTrue(writer.done())
+
+	async def test_first_write_makes_a_private_folder(self):
+		with patch.object(config, 'NOTICES', str(self.root / 'new' / 'deep' / 'notices.json')):
+			for raw in ('{}', '{"2": {}}'):
+				notices.write(raw)
+				self.assertEqual(notices.store_path().read_text(encoding='utf-8'), raw)
+			if os.name != 'nt':
+				self.assertEqual(notices.store_path().parent.stat().st_mode & 0o777, 0o700)
+
+	async def test_loading_replaces_what_was_in_memory(self):
+		notices.entries[9] = {}
+		await notices.load()
+		self.assertEqual(notices.entries, {})
+		self.assertEqual(len(notices.mark('x')), 24)
+
 	async def test_damaged_or_unwritable_state_does_not_stop_the_bot(self):
 		for raw in ('{', '[]', '{"2": {"delete": {"id": 1}}}', '{"x": {}}', '{"2": 5}'):
 			notices.store_path().write_text(raw, encoding='utf-8')
@@ -196,6 +232,36 @@ class Saved(Setup):
 		notices.drop(2)
 		notices.drop(2)
 		self.assertEqual(set(notices.entries), {3})
+
+
+class Monitoring(Setup):
+	async def test_closing_a_notice_forgets_it(self):
+		message = await self.send('a', 'monitor:1:2')
+		event = Row(sender_id=2, message_id=message.id, delete=AsyncMock())
+		await monitor_notices.delete_notification(event, None)
+		self.assertEqual(notices.entries[2], {})
+		event.delete.assert_awaited_once_with()
+
+	async def test_memory_keeps_the_most_recent(self):
+		store = {}
+		for number in range(4096):
+			monitor_notices.note(store, number, number)
+		self.assertEqual(len(store), 4096)
+		monitor_notices.note(store, 0, 'again')
+		monitor_notices.note(store, 'new', 1)
+		self.assertEqual((len(store), 1 in store, store[0]), (4096, False, 'again'))
+
+	async def test_only_fast_messages_wait(self):
+		key = 2, 7, 50
+		with patch.object(monitor_notices, 'NOTICE_GAP', 5), patch.object(monitor_notices, 'time', Row(monotonic=lambda: 100)), \
+				patch.object(monitor_notices.asyncio, 'sleep', AsyncMock()) as sleep:
+			self.assertTrue(await monitor_notices.hold(key, object()))
+			monitor_notices.last_sent[key] = 95
+			self.assertTrue(await monitor_notices.hold(key, object()))
+			sleep.assert_not_awaited()
+			monitor_notices.last_sent[key] = 98
+			self.assertTrue(await monitor_notices.hold(key, object()))
+			sleep.assert_awaited_once_with(3)
 
 
 class Conflicts(Case):

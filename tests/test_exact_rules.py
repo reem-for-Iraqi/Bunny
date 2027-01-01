@@ -263,6 +263,13 @@ class Routing(Case):
 		notice.assert_not_awaited()
 		start.assert_not_awaited()
 
+	async def test_new_kick_closes_an_open_question(self):
+		commands = await models.get_commands()
+		with patch('handlers.user.confirmation.supersede', AsyncMock()) as supersede, patch.object(jobs, 'start', AsyncMock()) as start:
+			await command_router.outgoing(self.event(out=True, text=commands['kickall_keyword']), 2)
+			start.await_args.args[3].close()
+		supersede.assert_awaited_once_with(2, 20)
+
 	async def test_missing_command_row_reads_as_none(self):
 		await db.execute('DELETE FROM commands')
 		self.assertIsNone(await models.get_commands())
